@@ -43,8 +43,7 @@ ASSESSMENT_NOTE = ("the agent's assessment of each seller; the presenter's pick 
 def sample_note(seller: str) -> str:
     """Said wherever a seller's card is shown: how many of its deals are the sample history ``demo.py seed`` made."""
     return f"Its first {SAMPLE_DEALS[seller]} deals are sample history the operator made before this run."
-WITNESS_LINE = (f"time-stamped by {pt.WITNESS_NAME}. The operator, Action State, also runs every party here, so the "
-                "witness is not independent of the parties.")
+WITNESS_LINE = f"time-stamped by {pt.WITNESS_NAME}."
 #: The adjudicator's conflict determination, as the ruling records it and the dialog shows it.
 ADJUDICATOR_INDEPENDENCE = ("This adjudicator is run by the operator, who also runs every party here: it is not "
                             "independent of the parties.")
