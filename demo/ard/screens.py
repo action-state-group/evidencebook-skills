@@ -193,6 +193,13 @@ ROW_WORDS = {pt.PAID: "payment", pt.DELIVERED: "delivery"}
 UNKNOWN_ROW = "another part of the deal"
 
 
+def _open_row(row_id) -> str:
+    """An open row as the "still open to dispute" sentence names it: her payment, the delivery, or :data:`UNKNOWN_ROW`."""
+    if row_id not in ROW_WORDS:
+        return UNKNOWN_ROW
+    return ("your " if row_id == pt.PAID else "the ") + ROW_WORDS[row_id]
+
+
 def ruled_for_buyer(report: dict, seller: str, record=None) -> list[str]:
     """What a ruling for the buyer means for her, from capsulectl's report of her deal (evidencebook-skills#334,
     Sherlock2's words): who ruled, on what, the outcome, and that no refund follows, since every deal here is agreed as
@@ -203,19 +210,17 @@ def ruled_for_buyer(report: dict, seller: str, record=None) -> list[str]:
     While another row of the deal is still open (:data:`OPEN_ROWS`), the line says which, so her card's "still open to
     dispute" count reads with the ruling (Sherlock2 on #462): "Your payment is still open to dispute, so this deal is
     too." The buyer owes the payment row and the seller the delivery row (``party.Party.offer``). A row whose id
-    :data:`ROW_WORDS` does not know is left off the sentence, and a ruled one yields no line (#483)."""
+    :data:`ROW_WORDS` does not know reads :data:`UNKNOWN_ROW`, in the ruled line and in the open list: never its raw
+    id (#483), and never dropped (#487, Sherlock2 on #489: the same rule on both sides)."""
     rows = report.get("rows", [])
-    still = [("your " if row.get("id") == pt.PAID else "the ") + ROW_WORDS[row["id"]]
-             for row in rows if row.get("status") in OPEN_ROWS and row.get("id") in ROW_WORDS]
+    still = [_open_row(row.get("id")) for row in rows if row.get("status") in OPEN_ROWS]
     open_ = (f" {' and '.join(still).capitalize()} {'is' if len(still) == 1 else 'are'} still open to dispute, so this "
              "deal is too.") if still else ""
     out = []
     for row in rows:
         r = row.get("ruling") or {}
         if row.get("status") == "ruled" and r.get("against") == "seller" and r.get("value") == "not_met":
-            if row.get("id") not in ROW_WORDS:  # never print a row id a person cannot read (#483)
-                continue
-            what = ROW_WORDS[row["id"]]
+            what = ROW_WORDS.get(row.get("id"), UNKNOWN_ROW)  # never print a row id a person cannot read (#483)
             ground = _ground(row, record, f"{seller}'s")
             out.append((f"The adjudicator ruled for you {ground}{NO_REFUND}" if ground
                         else f"The adjudicator ruled for you: {what} not met, against {stop(seller)} {NO_REFUND}") + open_)
