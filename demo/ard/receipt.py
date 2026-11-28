@@ -24,6 +24,8 @@ STATUS = {
     "not_reached": "its date was never set",
 }
 ROWS = screens.ROW_WORDS
+#: What a row reads as when :data:`ROWS` does not know its id: never the raw id (#487).
+UNKNOWN_ROW = "another part of the deal"
 
 #: How long the receipt page waits for the witness to take the checkpoint it stamps first.
 PAGE_WAIT_S = 30
@@ -65,7 +67,7 @@ def row_lines(report: dict, seller: bool = False) -> list[str]:
     (``seller``), a ruling against it reads "against you" (#456)."""
     lines = []
     for row in report.get("rows", []):
-        what = ROWS.get(row["id"], row["id"])
+        what = ROWS.get(row["id"], UNKNOWN_ROW)
         status = STATUS.get(row.get("status", ""), row.get("status", ""))
         line = f"{what}: {status}"
         if row.get("status") == "ruled" and row.get("ruling"):

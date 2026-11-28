@@ -237,7 +237,8 @@ def ruled_for_seller(report: dict, stamped_at: str, record=None) -> list[str]:
     against it on the delivery, what it rests on as its own signed delivery record says it (``record``,
     :func:`flow.delivery_record`); the time Action State's witness stamped the ruling as the seller's agent noted it when
     it took the ruling (``stamped_at``, "" while it holds no receipt); and, for a ruling against it, the remedy Maya's card
-    shows (:data:`NO_REFUND`). Sherlock2 on #457 (buzz 7e446929, 79366361): "The adjudicator ruled against you on your
+    shows (:data:`NO_REFUND`). A ruled row whose id :data:`ROW_WORDS` does not know yields no line (#487), as on the
+    buyer's. Sherlock2 on #457 (buzz 7e446929, 79366361): "The adjudicator ruled against you on your
     own signed statement that the delivery was not met (150 of 200 badges delivered). Action State's witness
     time-stamped it at ..." (its agent had said the witness ruled, for not delivering, then "because")."""
     out = []
@@ -245,7 +246,9 @@ def ruled_for_seller(report: dict, stamped_at: str, record=None) -> list[str]:
         r = row.get("ruling") or {}
         if row.get("status") != "ruled" or not r:
             continue
-        what = {pt.DELIVERED: "delivery", pt.PAID: "payment"}.get(row.get("id"), row.get("id"))
+        if row.get("id") not in ROW_WORDS:  # never print a row id a person cannot read (#487)
+            continue
+        what = ROW_WORDS[row["id"]]
         found = "not met" if r.get("value") == "not_met" else "met"
         when = (f"{pt.WITNESS_NAME} time-stamped it at {local_time(stamped_at, date=True)}." if stamped_at
                 else f"{pt.WITNESS_NAME} has not time-stamped it yet.")
