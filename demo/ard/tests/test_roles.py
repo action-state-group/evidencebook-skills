@@ -303,9 +303,12 @@ def test_the_sellers_ruled_line_never_prints_a_row_id_it_cannot_read():  # #487
     odd = {"rows": [{"id": "x_row", "status": "ruled", "ruling": {"value": "not_met", "against": "seller"}},
                     {"id": "delivered", "status": "ruled", "ruling": {"value": "met", "against": "buyer"}}]}
     lines = screens.ruled_for_seller(odd, "")
-    assert lines == ["The adjudicator ruled for you: delivery met. Action State's witness has not time-stamped it yet."]
+    # a ruling against the seller on a row with no word is never dropped (Sherlock2 on #489): said in the fallback words
+    assert lines == [
+        "The adjudicator ruled against you: another part of the deal not met. Action State's witness has not "
+        f"time-stamped it yet. {screens.NO_REFUND}",
+        "The adjudicator ruled for you: delivery met. Action State's witness has not time-stamped it yet."]
     assert not any("x_row" in line for line in lines)
-    assert screens.ruled_for_seller({"rows": [odd["rows"][0]]}, "") == []
 
 
 def test_the_receipts_row_lines_name_an_unknown_row_in_words_never_its_id():  # #487
