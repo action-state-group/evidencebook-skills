@@ -26,18 +26,18 @@ The registry, the seller sites and the 25 sample deals are local stand-ins, and 
 
 ## Scenarios
 
-Three runs to show, each typed by hand in the windows, step numbers as in "The run". Do "Before each run" through step 8 first. Scenarios 2 and 3 each start from a reset and seed (scenario 3 cannot follow scenario 2: Kestrel has already answered); scenario 1 follows either.
+Three runs to show, each typed by hand in the windows, step numbers as in "The run". Do "Before each run" steps 1 to 8 first. Scenarios 2 and 3 each start from a reset and seed (scenario 3 cannot follow scenario 2: Kestrel has already answered); scenario 1 follows either.
 
-1. **Happy path: a stranger's agent buys safely on evidence alone.** Start from a finished scenario 2 or 3 (the ruling against Kestrel is in Maya's records). Steps 13 to 16: Maya orders again and Alder is the one that passes; she buys from Alder and says she received it; her History card and receipt (step 15); the countersign upgrade (step 16).
+1. **Happy path: a stranger's agent buys on evidence alone.** Start from a finished scenario 2 or 3 (the ruling against Kestrel is in Maya's records). Steps 13 to 16: Maya orders again and Alder is the one that passes; she buys from Alder and says she received it; her History card and receipt (step 15); the countersign upgrade (step 16).
    **Notice:** she buys on the sellers' signed cards and her own records alone, and the demo's countersigner countersigns her record of the deal (the operator runs it, so it is not independent of the parties).
    **Expect:** step 13's assessment reads Kestrel "NO: you hold a ruling against this seller …" and Alder "GO"; step 16 reads "Countersigned by the demo's countersigner at …" and the page's COUNTERSIGNED stamp says so.
 
 2. **The seller who admits a short delivery.** Steps 1 to 13.
-   **Notice:** the seller's own signed record decides the case, nobody has to rule, and the seller cannot take its admission back.
+   **Notice:** the seller's own signed record decides the case, no person has to rule (the operator runs the adjudicator, so it is not independent of the parties), and the seller cannot take its admission back.
    **Expect:** step 9's case lists "Maya answered at …" and "Kestrel Print answered at …" within seconds of each other, and its ruling reads "Ruled without a person: Kestrel Print stated in its own signed record that the delivery was not met …"; step 11 says each party entered it; step 12 reads "11 deals · you fell short on 1".
 
 3. **The seller who goes dark.** Steps 1 to 6, then close Kestrel's window, then steps 7 to 13 as below. (Close it before step 7, not before step 9: a window that is open answers the adjudicator's request within seconds of the dispute.)
-   **Notice:** a cheater cannot stall a dispute by going silent, because the buyer already holds its signed admission.
+   **Notice:** a cheater cannot stall a dispute by going silent, because the buyer already holds its signed admission (the operator runs the adjudicator, so it is not independent of the parties).
    1. Close Kestrel's window (its close button). **Expect:** its window is gone.
    2. Step 7: Maya disputes. Cmd+` to the adjudicator's window and type `Show me the case.`
       **Expect:** "Not ruled yet: the adjudicator rules once both sides have answered, or 2 minutes after asking, on the answers in by then.", "asked both sides for their books at …", "Maya answered at …" and "Kestrel Print: no answer yet (its own copy of its book not received; its records here come from the copy Maya holds)". If Maya has not answered yet, wait a minute and ask again.
