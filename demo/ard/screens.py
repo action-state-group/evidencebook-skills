@@ -189,6 +189,8 @@ OPEN_ROWS = frozenset({"in_disagreement", "in_dispute", "no_statement", "not_rea
 #: How a deal row reads to a person, by id: the one table the ruled line and the receipt share (#483). A row whose id is
 #: not here is left off the sentences that name rows rather than printed raw.
 ROW_WORDS = {pt.PAID: "payment", pt.DELIVERED: "delivery"}
+#: What a row reads as where a sentence must name it and :data:`ROW_WORDS` does not know its id: never the raw id (#487).
+UNKNOWN_ROW = "another part of the deal"
 
 
 def ruled_for_buyer(report: dict, seller: str, record=None) -> list[str]:
