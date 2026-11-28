@@ -200,7 +200,8 @@ def ruled_for_buyer(report: dict, seller: str, record=None) -> list[str]:
     and names what was signed, not our reading of it; her agent had said the seller "didn't deliver", then "because".
     While another row of the deal is still open (:data:`OPEN_ROWS`), the line says which, so her card's "still open to
     dispute" count reads with the ruling (Sherlock2 on #462): "Your payment is still open to dispute, so this deal is
-    too." The buyer owes the payment row and the seller the delivery row (``party.Party.offer``)."""
+    too." The buyer owes the payment row and the seller the delivery row (``party.Party.offer``). A row whose id
+    :data:`ROW_WORDS` does not know is left off the sentence, and a ruled one yields no line (#483)."""
     rows = report.get("rows", [])
     still = [("your " if row.get("id") == pt.PAID else "the ") + ROW_WORDS[row["id"]]
              for row in rows if row.get("status") in OPEN_ROWS and row.get("id") in ROW_WORDS]
