@@ -418,3 +418,10 @@ against the live services.
   hosted (its deals' files and the dispute refusal); a busy page read (`ard_get`) is retried a few times with a pause.
 - **Rollout and replacement:** the redeploy hands scaling back to Cloud Run (`--scaling=auto`) because a service scaled to 0 by the kill switch or a
   replacement keeps manual scaling over a revision's own limits.
+- **Review round 2 (Codex), applied:** a book that could not be written to the bucket is *kept* (not thrown away) and committed first by the next request,
+  because a stamp already given by the witness cannot be taken back (only a lost race reloads); a deal counts against the limit once the seller
+  *accepted* it (its `agreed` mark; the `offer` mark is written for a refused offer too), and the limit is enforced where a deal becomes accepted,
+  so two bindings made at 99 deals cannot both be accepted; a deal begins with its `from`: an offer with none (or after the binding was dropped, 15
+  minutes) is refused with "start the deal again" and spends no allowance; the redeploy passes `--scaling=auto` in the deploy command itself, so the new
+  revision and automatic scaling arrive together (an earlier separate step would have switched the old revision on first). If a replacement run fails
+  after that, scale the service back to 0 by hand before anything else (DEPLOY.md 8).

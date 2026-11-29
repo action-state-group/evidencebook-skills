@@ -131,19 +131,9 @@ jobs:
             PREV[$s]=$prev
             # registered BEFORE the deploy: a deploy that changed the service and then returned an error is rolled back too
             DEPLOYED="$DEPLOYED $s"
-            # a service the kill switch or a replacement set to manual scaling (0) keeps that mode over the revision's own limits:
-            # the deploy must hand scaling back to Cloud Run, or the health check below fails against a service with no instance
-            gcloud run services update "$s" --project "$PROJECT_ID" --region "$REGION" --scaling=auto
-            # the service's own run.app names (a service has more than one) and its mapped name, exact: the endpoint accepts
-            # only these Hosts, and a request signed for another seller's host fails
-            hosts=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" \
-              --format 'value(metadata.annotations."run.googleapis.com/urls")' \
-              | python3 -c 'import json,sys; print(",".join(u.split("://",1)[1] for u in json.load(sys.stdin)))')
-            [ -n "$hosts" ] || { echo "$s lists no run.app URL"; exit 1; }
-            hosts="$s-svc.yzhang.io,$hosts"
-            # every flag of DEPLOY.md section 4 but the invoker-IAM one, which a redeploy keeps from the first deploy
             gcloud run deploy "$s" --project "$PROJECT_ID" --region "$REGION" --image "$DIGEST" --args "serve,$s" \
               --min-instances 0 --max-instances 1 --concurrency 20 --timeout 120 --cpu 1 --memory 2Gi \
+              --scaling=auto \
               --service-account "$RUNTIME_SA" --labels app=ard-demo \
               --set-env-vars "^|^ARD_HOSTED_BUCKET=$BUCKET|ARD_HOSTED_ORIGIN=https://$s-svc.yzhang.io|ARD_HOSTED_HOSTS=$hosts|ARD_HOSTED_BOOK=shared"
             # a rolled-back service keeps its traffic pinned: a new deploy must serve again

@@ -36,9 +36,10 @@ CARD = re.compile(r"/cards/([a-z0-9-]+)\.json")
 
 
 def _handled(home: Path, seller: str, deal_id: str) -> bool:
-    """Whether the seller took this deal's offer: its own mark (``flow.SellerAgent`` writes it only for an offer it verified). A junk
-    offer a key can write for free is never handled, so it never counts against the limit and is dropped."""
-    return (home / seller / "handled" / f"{deal_id}.offer").is_file()
+    """Whether the seller accepted this deal: its ``agreed`` mark, which ``flow.SellerAgent`` writes only after it has received the
+    offer (a verified, signed one) and sealed its agreement. The ``offer`` mark is no proof: it is also written for an offer that was
+    refused. A junk offer a key can write for free is never accepted, so it never counts against the limit and is dropped."""
+    return (home / seller / "handled" / f"{deal_id}.agreed").is_file()
 
 
 def _bindings(home: Path, seller: str) -> dict[str, tuple[str, float]]:
@@ -76,10 +77,12 @@ def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: fl
     _prune_bare_bindings(home, seller, now)
     bound = _bindings(home, seller)
     offered = sum(1 for d in bound if _handled(home, seller, d))
-    if kind in ("from", "offer") and deal_id not in bound:
+    if kind in ("from", "offer") and not _handled(home, seller, deal_id):
+        # the limit is enforced where a deal becomes accepted, not only where it is bound: two bindings made at 99 deals must not both
+        # go on to be accepted. A deal already accepted goes on to its end (a retry of its files is not a new deal).
         if offered >= MAX_GUEST_DEALS:
             raise Refused(LIMIT_LINE.format(n=MAX_GUEST_DEALS))
-        if sum(1 for k, t in bound.values() if k == caller and now - t < DAY_S) >= MAX_DEALS_PER_KEY_DAY:
+        if deal_id not in bound and sum(1 for k, t in bound.values() if k == caller and now - t < DAY_S) >= MAX_DEALS_PER_KEY_DAY:
             raise Refused(KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY))
     wire = home / "stage" / "wire" / seller
     mine = sum(1 for f in wire.glob("deal-*.json") if bound.get(f.name.split(".")[0], ("",))[0] == caller) if wire.is_dir() else 0
@@ -125,7 +128,13 @@ class HostedEndpoint(SellerEndpoint):
         binding = kind in ("from", "offer")
 
         def work(inner: SellerEndpoint) -> str:
-            new = kind == "from" and not (inner.home / "stage" / "wire" / self.seller / f"{deal_id}.key.bound").is_file()
+            _prune_bare_bindings(inner.home, self.seller, time.time())  # first: a binding that expired is no binding
+            bound = (inner.home / "stage" / "wire" / self.seller / f"{deal_id}.key.bound").is_file()
+            if kind == "offer" and not bound:
+                # a deal is begun by its ``from`` (the buyer sends it first); an offer with none (it was dropped after 15 minutes without
+                # one, or never sent) would be bound with no buyer name and could not be answered: the buyer starts the deal again
+                raise Refused(RESTARTED)
+            new = kind == "from" and not bound
             _caps(inner.home, self.seller, kind, deal_id, self._caller(caller))
             if new and not self.starts.allow(self.address()):
                 raise Refused("This demo seller is starting too many deals from this address today; try again later.")

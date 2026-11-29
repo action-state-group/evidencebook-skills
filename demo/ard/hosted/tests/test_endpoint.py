@@ -118,9 +118,9 @@ def test_the_per_key_day_window_slides(tmp_path):
     ep._caps(home_of(p), "alder", "from", "deal-000000aa", K1, now=time.time() + ep.DAY_S + 5)  # a day later: allowed
 
 
-def _offer(p, deal):  # a deal counts against the limit once the seller took its offer (its own mark, written for a verified offer only)
+def _offer(p, deal):  # a deal counts against the limit once the seller accepted it (its `agreed` mark, written for a verified offer only)
     (home_of(p) / "alder" / "handled").mkdir(parents=True, exist_ok=True)
-    (home_of(p) / "alder" / "handled" / f"{deal}.offer").write_text("")
+    (home_of(p) / "alder" / "handled" / f"{deal}.agreed").write_text("")
 
 
 def test_the_shared_book_stops_at_its_guest_deal_limit_with_a_plain_line(tmp_path, monkeypatch):
@@ -233,3 +233,43 @@ def test_a_retry_of_a_file_already_held_is_not_refused_at_the_file_cap(tmp_path,
     wire = home_of(p) / "stage" / "wire" / "alder"
     (wire / "deal-00000001.paid.json").write_text("{}")  # the second file: the key is at its cap
     e.put("deal-00000001", "from", FROM, K1)  # the first file again (an acknowledgement was lost): accepted, not a new file
+
+
+def test_a_refused_offer_is_not_an_accepted_deal(tmp_path):
+    """The seller writes its `offer` mark for a refused offer too (a wrong price, an unreadable file): that is not an accepted deal."""
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    (home_of(p) / "alder" / "handled").mkdir(parents=True, exist_ok=True)
+    (home_of(p) / "alder" / "handled" / "deal-00000001.offer").write_text("rejected")
+    ep._caps(home_of(p), "alder", "from", "deal-00000002", K2, now=time.time() + ep.BARE_BINDING_S + 5)
+    assert not (home_of(p) / "stage" / "wire" / "alder" / "deal-00000001.key.bound").exists()
+
+
+def test_two_bindings_made_below_the_limit_cannot_both_be_accepted_past_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(ep, "MAX_GUEST_DEALS", 1)
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)  # two bare bindings, made while the book is below its limit
+    e.put("deal-00000002", "from", FROM, K2)
+    offer = lambda k: json.dumps({"record": {"key_id": k}})  # noqa: E731
+    e.put("deal-00000001", "offer", offer(K1), K1)
+    _offer(p, "deal-00000001")  # the seller accepts the first: the book is at its limit
+    with pytest.raises(Refused, match="has reached its limit of 1 guest deals"):
+        e.put("deal-00000002", "offer", offer(K2), K2)  # the second's offer is refused where it would become accepted
+    e.put("deal-00000001", "offer", offer(K1), K1)  # the accepted deal goes on (a retry of its file)
+
+
+def test_an_offer_needs_the_deal_to_have_been_begun_by_a_from(tmp_path):
+    e, _ = make(tmp_path)
+    with pytest.raises(Refused, match="start the deal again"):
+        e.put("deal-00000001", "offer", json.dumps({"record": {"key_id": K1}}), K1)  # offer first: no binding, no allowance spent
+    e.put("deal-00000001", "from", FROM, K1)
+    e.put("deal-00000001", "offer", json.dumps({"record": {"key_id": K1}}), K1)
+
+
+def test_an_offer_arriving_after_its_binding_expired_is_refused_not_stranded(tmp_path, monkeypatch):
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    real = time.time
+    monkeypatch.setattr(ep.time, "time", lambda: real() + ep.BARE_BINDING_S + 5)  # the connection was down for 15 minutes
+    with pytest.raises(Refused, match="start the deal again"):
+        e.put("deal-00000001", "offer", json.dumps({"record": {"key_id": K1}}), K1)

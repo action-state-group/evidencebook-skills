@@ -220,16 +220,18 @@ def test_a_book_is_never_evicted_between_being_picked_and_locked(tmp_path, monke
     p._unpin(name, e)
 
 
-def test_a_failed_snapshot_leaves_no_uncommitted_state_to_the_next_request(tmp_path, monkeypatch):
+def test_a_failed_snapshot_is_committed_by_the_next_request_and_acknowledged_by_none_before(tmp_path, monkeypatch):
     p, store = provider(tmp_path)
     p.serve(K1, True, write_deal(None, "deal-00000001"))
     real = store.put
     store.put = lambda *a, **k: (_ for _ in ()).throw(OSError("upload failed"))
-    with pytest.raises(OSError):
+    with pytest.raises(bk.CommitFailed):  # the guest is not told it worked
         p.serve(K1, False, write_deal(None, "deal-00000002"))
     store.put = real
-    p.serve(K1, False, lambda h: None)
-    assert has(p, K1, "deal-00000001") and not has(p, K1, "deal-00000002")  # the unacknowledged write is gone
+    p.serve(K1, False, lambda h: None)  # the next request commits what the failed one left (a retry of the write is idempotent)
+    p2, _ = provider(tmp_path, store, root=tmp_path / "inst2")
+    p2.serve(K1, False, lambda h: None)
+    assert has(p2, K1, "deal-00000001") and has(p2, K1, "deal-00000002")
 
 
 def test_a_book_over_its_byte_budget_is_refused_and_not_stored(tmp_path, monkeypatch):
@@ -299,16 +301,14 @@ def test_a_stalled_load_wedges_instead_of_outliving_the_request(tmp_path, monkey
     release.set()
 
 
-def test_a_failed_first_request_refunds_the_allowance_and_frees_its_slot(tmp_path):
+def test_a_failed_first_request_refunds_the_allowance(tmp_path):
     charged = []
     p, store = provider(tmp_path, new_book_allowed=lambda a: charged.append(a) or True,
                         new_book_refund=lambda a: charged.remove(a))
-    store.put_orig = store.put
     store.put = lambda *a, **k: (_ for _ in ()).throw(OSError("upload failed"))
-    with pytest.raises(OSError):
+    with pytest.raises(bk.CommitFailed):
         p.serve(K1, True, write_deal(None, "deal-00000001"), "9.9.9.9")
-    assert charged == [] and not p._loaded  # nothing charged, no slot kept
-
+    assert charged == []  # nothing charged for a book that was never stored
 
 def test_a_request_that_finds_the_instance_wedged_after_waiting_releases_the_lock(tmp_path):
     p, _ = provider(tmp_path, on_wedged=lambda: None)
@@ -371,3 +371,36 @@ def test_what_building_the_agent_stamped_is_committed_even_if_the_request_then_f
     p2 = bk.BookProvider(store, "alder", tmp_path / "i2", FakeAgent, mode="shared")  # the next instance
     p2.serve(K1, False, lambda h: None)
     assert (p2._loaded["shared"].book.home / "alder" / "stamped-at-construction").read_text() == "checkpoint 137"
+
+
+def test_a_book_that_could_not_be_saved_after_a_stamp_is_kept_and_committed_by_the_next_request(tmp_path):
+    """The agent's construction stamped (the witness's chain moved on) and the bucket refused the write: throwing the book away would
+    put it behind the witness for good. It is kept, and committed first by the next request."""
+    class Stamps(FakeAgent):
+        def __init__(self, home):
+            super().__init__(home)
+            (home / "alder" / "stamped-at-construction").write_text("checkpoint 137")
+    store = state.LocalStore(tmp_path / "bucket")
+    make_home(tmp_path / "seed")
+    state.Book(store, "alder", tmp_path / "seed").publish_base()
+    p = bk.BookProvider(store, "alder", tmp_path / "i1", Stamps, mode="shared")
+    real = store.put
+    store.put = lambda *a, **k: (_ for _ in ()).throw(OSError("bucket down"))
+    with pytest.raises(bk.CommitFailed):
+        p.serve(K1, True, lambda h: None)
+    assert p._loaded["shared"].dirty and (p._loaded["shared"].book.home / "alder" / "stamped-at-construction").is_file()  # kept
+    store.put = real  # the bucket is back
+    p.serve(K1, False, lambda h: None)  # the next request commits it first
+    p2 = bk.BookProvider(store, "alder", tmp_path / "i2", FakeAgent, mode="shared")
+    p2.serve(K1, False, lambda h: None)
+    assert (p2._loaded["shared"].book.home / "alder" / "stamped-at-construction").read_text() == "checkpoint 137"
+
+
+def test_a_lost_race_still_reloads_what_the_other_instance_wrote(tmp_path):
+    """Only a lost race wipes the book: a commit that fails for another reason keeps it (the test above)."""
+    store = state.LocalStore(tmp_path / "bucket")
+    make_home(tmp_path / "seed")
+    state.Book(store, "alder", tmp_path / "seed").publish_base()
+    a = bk.BookProvider(store, "alder", tmp_path / "A", FakeAgent, mode="shared")
+    a.serve(K1, True, write_deal(None, "deal-00000001"))
+    assert not a._loaded["shared"].dirty

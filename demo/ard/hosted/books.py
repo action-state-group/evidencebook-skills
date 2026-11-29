@@ -42,6 +42,11 @@ class Unavailable(Exception):
     """Another instance wrote the book first: this instance reloads and answers 503; nothing was acknowledged."""
 
 
+class CommitFailed(Unavailable):
+    """The book could not be written to the bucket (not a lost race): what is on this instance is kept, and committed by the next
+    request. Throwing it away would put the book behind the witness for good if it holds a stamp (409 for every guest)."""
+
+
 class Wedge(Unavailable):
     """An operation outlived the request's deadline: the instance stops (the next one restores from the bucket)."""
 
@@ -60,6 +65,7 @@ class Loaded:
     lock: threading.Lock = field(default_factory=threading.Lock)
     used: float = 0.0
     pins: int = 0
+    dirty: bool = False  # the last commit failed (not a lost race): the book on this instance is ahead of the bucket
 
 
 def fingerprint(home: Path, rels: list[str]) -> str:
@@ -173,6 +179,9 @@ class BookProvider:
                 raise
             except NoBook:
                 raise
+            except CommitFailed:
+                e.dirty = True  # keep the book as it is: it is committed first on the next request
+                raise
             except BaseException:
                 if e.agent is not None:  # state may be partly changed in memory or on disk: reload what is committed
                     e.agent.close()
@@ -218,6 +227,9 @@ class BookProvider:
             if expired and not binding:
                 state.wipe(book.home, book.rels)
                 raise NoBook(key)
+        if e.dirty and e.agent is not None:  # commit what the last request could not, before anything else is done
+            self._bounded(lambda: self._commit(book), deadline)
+            e.dirty = False
         charged = False
         if e.agent is None:
             made = not self._bounded(book.exists, deadline)
@@ -267,3 +279,7 @@ class BookProvider:
                 book.snapshot(MAX_BOOK_BYTES)
             except state.Conflict:
                 raise Unavailable("another instance wrote this book first") from None
+            except state.TooLarge:
+                raise
+            except Exception as exc:  # noqa: BLE001 -- the bucket did not take it: keep the book, say so
+                raise CommitFailed(f"the book could not be saved ({type(exc).__name__})") from None
