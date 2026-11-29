@@ -175,11 +175,11 @@ $ scripts/report.sh --spec demo/airline-support-outcomes/compiled.json \
     --attach-input-originals
 ```
 
-Run it once per book and day. `run_daily.py` closes the day it judges, and at
-the pinned commit a second run of the same day, by hand or through `report.sh`,
-stops with `missing or mistyped 'reconciliation'` (later commits tolerate the
-closed day). To judge again, redo steps 4 and 5 for
-a fresh book.
+`run_daily.py` closes the day it judges. A second run of the same day finds the
+day already closed and seals nothing new; `report.sh` then stops at the last
+step only because `report.html` already exists and is never overwritten, so give
+it another `--out` path. To judge the same conversations afresh, redo steps 4
+and 5 for a new book.
 
 The last lines show `"verification":"pass"`, `"verdict":"VALID"` and
 `"unsupported_claims":0`. That checks the evidence chain, not the judging:
@@ -223,4 +223,5 @@ Verdicts and counts always come from the signed claims.
   [`jev-judge.md`](jev-judge.md). A judged `met` is the judge's reading, not
   ground truth.
 - **A tagged `evidencebook-skills`.** This repository has no tags or release
-  process, so the pin above is a commit. When it tags a release, pin to that.
+  process, so step 2 takes `main`. Someone who must hold a fixed version of it
+  checks out a commit of their own choosing and keeps it.
