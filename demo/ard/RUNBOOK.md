@@ -846,10 +846,10 @@ To check the records are live (from a terminal that can reach the internet):
 ```
 dig NS yzhang.io +short
 dig @<one of those nameservers> TXT _index._agents.yzhang.io +short
-dig @<that nameserver> SVCB alder.yzhang.io +short
+dig @<that nameserver> -t TYPE64 alder.yzhang.io +short
 ```
 
-then the same without `@<nameserver>`, then Maya's search (step 2): it says "found through DNS-AID". A change to a record can take its TTL to show everywhere.
+The macOS `dig` (9.10) does not know the name SVCB, so `dig SVCB ...` prints nothing: `-t TYPE64` (SVCB's number) prints the record in its raw form (the port and the address hint as hex), and `curl -s -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name=alder.yzhang.io&type=SVCB'` prints it readable. Then the same without `@<nameserver>`, then Maya's search (step 2): it says "found through DNS-AID". A change to a record can take its TTL to show everywhere.
 
 ## Quit and re-entry
 
