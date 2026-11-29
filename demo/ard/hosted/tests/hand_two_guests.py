@@ -81,9 +81,11 @@ def main(store_dir: str, seller: str, work: str) -> None:
                                                stdin=subprocess.DEVNULL)
     try:
         url = remote or f"http://127.0.0.1:{port}/mcp"
+        from urllib.parse import urlparse
+        ready = urlparse(url)  # the server being used: the one started here, or the one ARD_HAND_URL names
         for _ in range(60):
             try:
-                socket.create_connection(("127.0.0.1", port), 1).close()
+                socket.create_connection((ready.hostname, ready.port or 80), 1).close()
                 break
             except OSError:
                 time.sleep(0.5)
