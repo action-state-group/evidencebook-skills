@@ -129,7 +129,7 @@ As a guest does it, on a Mac with only the buyer side installed by the README: i
 says it found the sellers through DNS-AID and that they are demo sellers run by Action State; run one deal to the end on the
 simulated rail; open Maya's view of the seller's card and check that after the witness stamps the deal (about a minute) the card shows N+1 deals, 1 still open (a guest's deal is counted on the card as still open to dispute for 7 days; the guest screen says so, and that the seller's history is shared by every guest); try a dispute and read the plain refusal; then repeat from a second Mac or
 a second home folder at the same time; stop in the middle of a deal, wait for the instance to scale to zero, and continue.
-Record each screen's text and every defect. Not run until the services are live and Steven has given his go.
+Record each screen's text and every defect. Status (2026-11-29): the sellers are live on their run.app names, but the guest path starts with the DNS-AID lookup, which needs the `yzhang.io` records and domain mappings of section 5 (Ethan's); until they exist the whole of this section is NOT RUN, and what has been run is scripted, not by hand: `hosted/tests/hand_guests.py` (N guests at once over signed MCP against the live hosts, card counts read back) and `hosted/signed_check.py`.
 
 ## 8. Replacing a seller (the guest-deal limit, rolling out the shared book, or any reason to start over) — manual, needs Ethan's approval each time
 
@@ -149,3 +149,14 @@ seed is not possible (the witness refuses checkpoints that do not continue its l
    `gcloud run services update SELLER --region us-central1 --scaling=auto` once you know which revision holds the traffic. By hand, follow the same
    order. Then the hand run (section 7).
 Open deals of guests in the old seller are lost; say so in the guest text.
+
+**What a guest sees while a redeploy runs (and one thing not yet explained).** For about three minutes per seller the service is scaled to 0 and
+answers HTTP 503; after `--scaling=auto` it then answered HTTP 500 for about another minute before the first 200, with no log line at all, so a
+call made during the whole window, roughly four minutes, fails. Seen twice: alder-00004-pjm in run 46318518909 (traffic shifted 22:40:03Z, 500s from
+22:40:06Z to 22:40:31Z, when the old 30 s check gave up and rolled back) and kestrel-00003-cfh in run 46322199588 (traffic shifted 23:24:34Z, 500s from
+23:24:38Z to 23:25:33Z, then 200 and the signed check passed). Cloud Run's system log shows the instance starting and its startup probe passing
+and nothing else, and the app cannot answer `/health` with a 500, so what answers is not known: https://github.com/action-state-group/evidencebook-skills/issues/550.
+The workflow now retries for two minutes and prints the last answer and the revision's log if it still fails. A guest's buyer treats such an
+answer as an endpoint that is down and retries it (`link.py`); how long it retries before the guest sees an error was not measured here, and a
+guest who does see one repeats the step afterwards (the seller's steps are idempotent and a deal already begun is kept: the book is saved before every answer). Say a redeploy is on
+(a notice on the page that tells guests about the demo) when you run one.
