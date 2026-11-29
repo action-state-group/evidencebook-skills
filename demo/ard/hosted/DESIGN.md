@@ -138,6 +138,30 @@ limits layer, `/healthz` (no state), `/.well-known/ard.json` and `/commitments/.
 must pass the MCP transport's host check (`streamable_http_app(host="127.0.0.1")` in #524 may reject
 `alder-svc.yzhang.io`); checked in a test, with a request to the discovery lane for a parameter if it does.
 
+## 3b. Whether guests' deals count on the card: a configuration
+
+Sherlock2's call so far is yes (counts only, with the reset above); it is still open with her. The book sits behind one seam,
+`BookProvider.book_for(key_id) -> directory`: `shared` (built now) returns the seller's one book; `fork` returns a per-key copy
+of the base (the earlier draft: a guest's deals count in that guest's card alone, nothing is shared, no reset needed). The
+choice is the environment variable `ARD_HOSTED_BOOK=shared|fork`; the rest (limits, snapshot, rounds) works on whichever
+directory the provider returns. `fork` is only the provider interface until she rules.
+
+## 3c. Version skew: a guest's released buyer against the hosted sellers
+
+A guest installs the latest published capsulectl release (`setup.sh` default); the hosted image is built from this repository
+and the same rule resolves its capsulectl, so skew arises when a release is published after the last image build, or when
+`main` changes the demo's own wire (tool names, `httpsig`) after a guest's checkout. Compatibility stated:
+
+- Deal records are capsulectl-deal's x-deal-v1 files; capsulectl and its plugins check each file they receive and refuse an
+  incompatible one with their own message, so a skewed pair fails at a file, never silently.
+- The demo's own wire (the five MCP tools and the signature profile) carries a `WIRE` integer the seller reports in
+  `ard_get /build.json` (with the capsulectl version and demo commit); the buyer compares it before the first deal and says
+  in one plain line when it differs, instead of failing at a file (a change in the discovery lane's files, section 8).
+- The seller image is rebuilt and redeployed whenever a new capsulectl release is published: a nightly check
+  (`hosted/check_skew.py`, no secrets, a read of the release list) prints the latest release and the image's; a difference is
+  a `ci-red` issue, so the hosted sellers never stay behind a release a guest installs. The image's versions are in
+  `/etc/ard-hosted-build` and `/build.json`.
+
 ## Gate: nothing live before Steven's go
 
 Sherlock2 asked Steven for his go: a public service is a public surface and Cloud Run is spend. This lane builds and tests
@@ -180,7 +204,7 @@ real binaries, tar it, restore it at a different absolute path, run one deal ste
 the time of a round with several guests at once. If the profile pins the absolute path, restore at the same path (the
 container's path is fixed, so that is free).
 
-## 8. Requests to the discovery lane (exact; its files, not edited here)
+## 8. Changes to the discovery lane's files (made in this PR after #524 merges and this branch is rebased; the coordinator widens the Files line then; none are made now)
 
 0. Sherlock2's condition: every hosted seller's listing and screen says it is a demo seller run by Action State on a demo
    domain, not an independent business (the ARD entry's description or displayName from `ard.manifest`, and the buyer's screen
