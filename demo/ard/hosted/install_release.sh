@@ -9,7 +9,12 @@ set -euo pipefail
 LATEST=$1 ENGINE_BUILD=$2
 . "$LATEST"
 resolve_latest_capsulectl
-V=$CAPSULECTL_VERSION PLATFORM=linux-amd64
+V=$CAPSULECTL_VERSION
+case "$(uname -m)" in  # Cloud Run runs amd64; a laptop build (Colima) is arm64: the release has both
+  x86_64) PLATFORM=linux-amd64 ;;
+  aarch64|arm64) PLATFORM=linux-arm64 ;;
+  *) echo "no capsulectl release for $(uname -m)" >&2; exit 1 ;;
+esac
 BIN="$HOME/.local/bin" PLUGINS="$HOME/.local/lib/capsulectl/plugins" D=$(mktemp -d)
 mkdir -p "$BIN" "$PLUGINS"
 fetch() {  # fetch <url> <file>...: each file checked against that release's SHA256SUMS

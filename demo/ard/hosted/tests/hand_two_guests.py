@@ -4,6 +4,8 @@
     ARD_EVIDENCEBOOK=... CAPSULECTL_DEAL=... CAPSULE_ENGINE=... ARD_WITNESS=off ARD_TRANSPORT=mcp ARD_DNSAID=off \\
     python hosted/tests/hand_two_guests.py <store dir> <seller> <work dir>
 
+With ``ARD_HAND_URL=http://host:port/mcp`` it uses a server already running (the built image) instead of starting one.
+
 The store holds the seller's ``base/`` (``server.py seed``). The script serves it on localhost with the real entrypoint,
 runs two guests through offer, agreement, payment, delivery and both statements using only signed MCP requests (the buyer's own
 code: ``link.SellerLink``), then checks that each guest sees only its own deal and that each guest's card counts its own deal."""
@@ -74,9 +76,11 @@ def main(store_dir: str, seller: str, work: str) -> None:
     port = free_port()
     env = {**os.environ, "ARD_HOSTED_STORE_DIR": store_dir, "ARD_HOSTED_ROOT": str(work / "server"), "PORT": str(port),
            "ARD_HOSTED_ORIGIN": f"http://127.0.0.1:{port}", "ARD_TRANSPORT": "mcp"}
-    srv = subprocess.Popen([sys.executable, str(HERE / "server.py"), "serve", seller], env=env, stdin=subprocess.DEVNULL)
+    remote = os.environ.get("ARD_HAND_URL")  # an already running server (the built image), instead of starting one here
+    srv = None if remote else subprocess.Popen([sys.executable, str(HERE / "server.py"), "serve", seller], env=env,
+                                               stdin=subprocess.DEVNULL)
     try:
-        url = f"http://127.0.0.1:{port}/mcp"
+        url = remote or f"http://127.0.0.1:{port}/mcp"
         for _ in range(60):
             try:
                 socket.create_connection(("127.0.0.1", port), 1).close()
@@ -114,8 +118,9 @@ def main(store_dir: str, seller: str, work: str) -> None:
                       json.dumps(card.get("in_window")))
         print("OK")
     finally:
-        srv.terminate()
-        srv.wait(10)
+        if srv is not None:
+            srv.terminate()
+            srv.wait(10)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,9 @@
 # The image holds no key, no seed and no state: those come from the private bucket at run time.
 
 # capsule-engine at its newest go/vX.Y.Z tag (the seller's admission decision is its), built from source as setup.sh does.
-FROM golang:1.24 AS engine
+# capsule-engine's go.mod asks for Go 1.27 today; GOTOOLCHAIN=auto fetches whatever newer toolchain a later tag asks for.
+FROM golang:1.27 AS engine
+ENV GOTOOLCHAIN=auto
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY scripts/latest_release.sh /latest_release.sh
 RUN set -eu; . /latest_release.sh; resolve_latest_engine; \

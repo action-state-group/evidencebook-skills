@@ -222,6 +222,11 @@ fixed state root. Measured with the real binaries and the entrypoint (`tests/han
 deals): the seeded base is 1.9 MB; a guest's book object after a full deal (offer, agreement, payment, delivery, both
 statements) is 2.0 to 2.1 MB; a whole guest deal took 3 s of requests; two guests at once ran through the real server with each
 seeing only its own deal. So a snapshot per changed round is about 2 MB and the 16 MiB per-book budget is 8 times the real size.
+The image was built (Docker on Colima, `linux/arm64`: the installer takes the platform from the machine; a `linux/amd64` build under emulation
+crashes Go itself, an environment artifact) and run against the seeded base: `/healthz` ok, `/build.json` names the demo commit,
+capsulectl v0.1.3 and capsule-engine go/v0.8.0, the public `ard.json` is served, an unsigned MCP request gets 401, the process is
+non-root, and two guests at once each completed a full deal against it over signed MCP (16 s). That build also found that
+capsule-engine needs Go 1.27 (the Dockerfile had 1.24). Not built or run: the `linux/amd64` image Cloud Run runs.
 Not measured: the same with the hosted witness (each stamp adds its network time), Alder's 15 deals, and a card that counts the
 guest's own deal: by the card code a /3 card counts a deal once the witness has timed any of its records
 (`capsulectl/internal/deal/deal_standard_history3.go:276-289`, else it is left out as `no_witness_time`), and counts it as
