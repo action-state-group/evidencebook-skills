@@ -235,3 +235,20 @@ def test_the_seller_tools_return_lines_say_none_of_the_words(tmp_path, monkeypat
     assert outs["receipt page"].startswith("Kestrel Print: your receipt page")
     for what, out in outs.items():
         assert not clean(out), (what, clean(out))
+
+
+@pytest.mark.parametrize("finding", [None, "not_countersigned", "self_countersigned", "unverified", "other"])
+def test_a_sellers_witness_and_countersign_lines_say_your_book(monkeypatch, finding):
+    # the shop's name in the possessive ("Kestrel Print's own book") read as the agent speaking about someone else
+    # in the v0.1.3 rerun's seller receipt (#456); the buyer's receipt still names her
+    monkeypatch.setattr(receipt.pt, "witnessed", lambda: True)
+    cs = None if finding is None else {"finding": finding}
+    for name, own in ((receipt.YOU, True), ("Kestrel Print", False)):
+        lines = [receipt.countersign_line(cs, name, "the other side"),
+                 receipt.witness_line({"status": "verified", "at": "2026-11-29T09:00:00Z"}, name),
+                 receipt.witness_line({"status": "failed"}, name), receipt.witness_line({"status": "withheld"}, name),
+                 receipt.witness_line({"status": "withheld", "reason": "no witness receipt is held"}, name)]
+        text = "\n".join(lines)
+        assert ("your" in text and "Kestrel Print's" not in text) if own else ("Kestrel Print's" in text), text
+        assert not clean(text), clean(text)
+    assert receipt.whose(receipt.YOU) == "your" and receipt.whose("Maya") == "Maya's"
