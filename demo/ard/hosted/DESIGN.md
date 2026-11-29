@@ -223,11 +223,19 @@ deals): the seeded base is 1.9 MB; a guest's book object after a full deal (offe
 statements) is 2.0 to 2.1 MB; a whole guest deal took 3 s of requests; two guests at once ran through the real server with each
 seeing only its own deal. So a snapshot per changed round is about 2 MB and the 16 MiB per-book budget is 8 times the real size.
 Not measured: the same with the hosted witness (each stamp adds its network time), Alder's 15 deals, and a card that counts the
-guest's own deal (a card counts a deal only once it is witnessed and past its contest window, so this needs the witness and is
-checked in the hosted hand run).
+guest's own deal: by the card code a /3 card counts a deal once the witness has timed any of its records
+(`capsulectl/internal/deal/deal_standard_history3.go:276-289`, else it is left out as `no_witness_time`), and counts it as
+undecided, "not final yet", while its rows are `agreed_so_far` inside the contest window (`rowstatus/rowstatus.go:24`,
+`go/standardhistory/standardhistory.go:603-610` in agent-action-capsule); `held` moves only after the window (7 days from
+`party.offer`'s `window_s`, `demo/ard/party.py:340-346`). Sherlock2's ruling: the guest's deal is counted at once with the card's
+own words, "N deals, 0 didn't go as agreed, 1 not final yet", and the deal's own line keeps "Still open to dispute"; no hidden
+record, no shortened window, no demo-only setting. This needs the witness, so it is checked in the hosted hand run.
 
 ## 8. Changes to the discovery lane's files (made in this PR after #524 merges and this branch is rebased; the coordinator widens the Files line then; none are made now)
 
+0a. Guest receipt or screen, one added line (wording through the twin, then Sherlock2, with the other guest text): when the
+   deal becomes final (the 7-day contest window) and that this demo book is gone 24 hours after the last write, so the guest will
+   not see it turn final. Sherlock2: buzz://message?channel=0d760ea3-529d-4dec-b309-24184967f8e0&id=870d3ec35caf3c305e2d0632689a026d5595a7fc16b9ef28de3df0833384a4eb&thread=3beeb4c5d2733a991aa1789034f4f22119dff53ec707f89957be09eacb043d2d
 0. Sherlock2's condition: every hosted seller's listing and screen says it is a demo seller run by Action State on a demo
    domain, not an independent business (the ARD entry's description or displayName from `ard.manifest`, and the buyer's screen
    line that names the seller); and the guest screen says disputes are not in the guest run.
