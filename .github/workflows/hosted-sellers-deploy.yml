@@ -116,6 +116,10 @@ jobs:
           rollback() {  # both services run one image or neither: a service this run deployed goes back to the revision it served
             for d in $DEPLOYED; do
               echo "rolling $d back to ${PREV[$d]}"
+              # the service stays DISABLED (scaling 0) after a failed run: its old revision is not switched back on against a book the new
+              # image may have stamped; the next run, or demo/ard/hosted/DEPLOY.md 6, brings it back
+              gcloud run services update "$d" --project "$PROJECT_ID" --region "$REGION" --scaling=0 \
+                || echo "could not disable $d: do it by hand (gcloud run services update $d --region $REGION --scaling=0)"
               gcloud run services update-traffic "$d" --project "$PROJECT_ID" --region "$REGION" --to-revisions "${PREV[$d]}=100" \
                 || echo "could not roll $d back: do it by hand (gcloud run services update-traffic $d --to-revisions ${PREV[$d]}=100)"
             done
@@ -136,15 +140,24 @@ jobs:
               | python3 -c 'import json,sys; print(",".join(u.split("://",1)[1] for u in json.load(sys.stdin)))')
             [ -n "$hosts" ] || { echo "$s lists no run.app URL"; exit 1; }
             hosts="$s-svc.yzhang.io,$hosts"
+            # NO OVERLAP: two instances stamping one book at once split it from the witness's chain for good. The service is turned off
+            # (manual scaling 0: no new request reaches an instance). A seller stamps only inside a request, and the code bounds every
+            # request: its whole work has a 100 s deadline (books.REQUEST_S) after which the instance answers 503 and exits (the
+            # wedge exit, 1 s later); Cloud Run's own timeout is 120 s and its stop signal gives 10 s. 180 s is longer than all three.
+            # Then the new revision is deployed and takes all traffic while nothing runs, and only then is automatic scaling
+            # restored: the first instance that can start is the new revision's.
+            gcloud run services update "$s" --project "$PROJECT_ID" --region "$REGION" --scaling=0
+            sleep 180
             # registered BEFORE the deploy: a deploy that changed the service and then returned an error is rolled back too
             DEPLOYED="$DEPLOYED $s"
             gcloud run deploy "$s" --project "$PROJECT_ID" --region "$REGION" --image "$DIGEST" --args "serve,$s" \
               --min-instances 0 --max-instances 1 --concurrency 20 --timeout 120 --cpu 1 --memory 2Gi \
-              --scaling=auto \
+              --no-traffic \
               --service-account "$RUNTIME_SA" --labels app=ard-demo \
               --set-env-vars "^|^ARD_HOSTED_BUCKET=$BUCKET|ARD_HOSTED_ORIGIN=https://$s-svc.yzhang.io|ARD_HOSTED_HOSTS=$hosts|ARD_HOSTED_BOOK=shared"
             # a rolled-back service keeps its traffic pinned: a new deploy must serve again
             gcloud run services update-traffic "$s" --project "$PROJECT_ID" --region "$REGION" --to-latest
+            gcloud run services update "$s" --project "$PROJECT_ID" --region "$REGION" --scaling=auto
             url=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
             case ",$hosts," in *",${url#https://},"*) ;; *) echo "$s's URL $url is not in its host list $hosts"; exit 1 ;; esac
             curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "$url/health" >/dev/null
