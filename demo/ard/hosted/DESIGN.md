@@ -390,3 +390,14 @@ the end-to-end test has passed, and is owed after it; the twin's and her answers
 5. A dispute against a hosted seller: "The guest run does not include disputes: this is a demo seller."
 The twin also noted the one open point, which the ruling already settles: guests see counts that include other guests' deals; the real Sherlock2's ruling
 is followed, and the screens say "counts only, never keys, ids or files".
+
+## 8b. State of section 8 (the changes to the buyer side), 2026-11-29
+
+Done in the shared-book PR: 1 (`dnsaid.decide` takes a hosted record: MCP at port 443 on a host under the zone's own domain, https; every other
+host is refused; the loopback path is unchanged), 2 (a hosted seller's card is read through its endpoint, `flow.fetch_card(..., remote)`, and the endpoint
+stamps first), 3 (the public hosts; done earlier), 4 (a dispute against a hosted seller is refused: "The guest run does not include disputes: this is a
+demo seller."), 6 (`link`: a `REFUSED: busy` answer is retried, a hosted call may take 130 s), the demo-seller listing note, the discovery lines for a hosted
+find, the after-deal line, and the RUNBOOK section "Hosted sellers: a guest's run with only the buyer side". Tests: `tests/test_hosted_buyer.py`,
+`tests/test_dnsaid.py`. Not done: 7 (`SellerAgent.round()` public: the hosted layer still calls the private steps), 8 (`ard.publisher` is still
+`alder.test`, so a hosted listing's identity is `alder.test`, not the DNS name it was found under), the README, Goose Desktop by hand, and the DNS path
+against the live services.
