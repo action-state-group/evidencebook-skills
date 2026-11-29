@@ -256,10 +256,14 @@ class SellerEndpoint:
         # session opened under one key could otherwise carry requests signed by another)
         security = None
         if self.public_hosts:
-            # With public hosts the host check is :class:`_Signed`'s, before the transport sees the request (this computer's
-            # names and the exact public names); the transport's own one is then redundant
+            # The transport keeps its Host and Origin checks, now with the exact public names added to this computer's (a request
+            # with another Host or an Origin that is not ours is refused); :class:`_Signed` refuses an unlisted Host first
             from mcp.server.transport_security import TransportSecuritySettings
-            security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+            security = TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*", *self.public_hosts],
+                allowed_origins=["http://127.0.0.1:*", "http://localhost:*", "http://[::1]:*",
+                                 *(f"https://{h}" for h in self.public_hosts)])
         app = server.streamable_http_app(host="127.0.0.1", stateless_http=True, transport_security=security)
         return _Signed(app, self.public_hosts) if self.require else app
 

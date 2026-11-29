@@ -255,7 +255,7 @@ record, no shortened window, no demo-only setting. This needs the witness, so it
    signed for `http://`, 421 from the MCP transport's host check, which allowed only 127.0.0.1). A Host in `public_hosts`
    (`ARD_HOSTED_HOSTS` plus the origin's host: the exact names `SELLER-svc.yzhang.io` and both `run.app` names of the service; the first redeploy run
    failed its signed check at the hash `run.app` URL, a service's second name, which the project-number host list did not have) is signed and
-   checked as `https://<Host>`, and the endpoint itself refuses any other Host with 421 (the transport's own check is then redundant); every other request is judged as on this computer, so #528's local path is unchanged. Tests:
+   checked as `https://<Host>`, and the endpoint itself refuses any other Host with 421 (the transport keeps its own Host and Origin checks, with these exact names added to this computer's); every other request is judged as on this computer, so #528's local path is unchanged. Tests:
    `hosted/tests/test_signed_https.py` (both public hosts accepted; the old behaviour reproduced as 401/421 without the hosts; an
    unlisted host not trusted as https; the local case unchanged; a signature for another path refused) and `signed_check.py` (a signed
    `deal_list` and `ard_get` with a throwaway key), run by `smoke.sh` against the container served as a public https host and by the
@@ -318,4 +318,6 @@ other Cloud Run service's name and gives no defence in depth, so the endpoint ta
 URLs after the fact (the `run.googleapis.com/urls` annotation lists both) and sets `ARD_HOSTED_HOSTS` in the same deploy, from the existing
 service; no second revision is needed because the URLs of an existing service are stable. A failed check puts every service this run
 deployed back on the revision it served (`update-traffic --to-revisions`), so alder and kestrel never end on different images; the next
-deploy restores the traffic (`--to-latest`).
+deploy restores the traffic (`--to-latest`). The revision rolled back to is the one traffic is allocated to (`status.traffic`), read before the
+deploy, not the latest ready one, so a second failed run goes back to the good revision, and a service is registered for rollback before its
+deploy runs, so a deploy that applied its change and then errored is put back too.

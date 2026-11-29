@@ -132,3 +132,39 @@ def test_the_host_check_is_the_endpoints_when_public_hosts_are_set_and_the_local
     key = Ed25519PrivateKey.generate()
     got = statuses(app, [("localhost:8080", "http://localhost:8080/mcp", key), ("[::1]:9", "http://[::1]:9/mcp", key)])
     assert all(s not in (401, 421) for s in got), got
+
+
+def test_an_origin_that_is_not_ours_is_still_refused(tmp_path):
+    """A signed request with an allowed Host and a foreign Origin is refused by the transport (the MCP spec requires the
+    Origin check); a request with our own Origin, or none, passes."""
+    app = endpoint(tmp_path, (PUBLIC,))
+    key = Ed25519PrivateKey.generate()
+
+    async def with_origin(origin):
+        sent = []
+        h = {"host": PUBLIC, "content-type": "application/json", "accept": "application/json, text/event-stream",
+             **httpsig.sign(key, "POST", f"https://{PUBLIC}/mcp", BODY), **({"origin": origin} if origin else {})}
+        scope = {"type": "http", "method": "POST", "path": "/mcp", "query_string": b"", "scheme": "http",
+                 "headers": [(k.lower().encode(), v.encode()) for k, v in h.items()], "client": ("1.1.1.1", 1), "server": ("x", 80)}
+        done = False
+
+        async def receive():
+            nonlocal done
+            if not done:
+                done = True
+                return {"type": "http.request", "body": BODY, "more_body": False}
+            await asyncio.sleep(30)
+
+        async def send(m):
+            sent.append(m)
+        try:
+            await asyncio.wait_for(app(scope, receive, send), 10)
+        except asyncio.TimeoutError:
+            pass
+        return next(m["status"] for m in sent if m["type"] == "http.response.start")
+
+    async def main():
+        async with app.app.router.lifespan_context(app.app):
+            return [await with_origin(o) for o in ("https://evil.example", f"https://{PUBLIC}", None)]
+    foreign, ours, none = asyncio.run(main())
+    assert foreign == 403 and ours not in (401, 403, 421) and none not in (401, 403, 421), (foreign, ours, none)
