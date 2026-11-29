@@ -458,7 +458,7 @@ job_tau2_live() {
 # seeded one on a laptop, never on CI; ~/ard-demo) are never read or written by a job (evidencebook-skills#357).
 demo_homes() {
   local var d
-  for var in ARD_HOME ARD_GOOSE_ROOT ARD_TESTBED ARD_ACP_PREFIX ARD_CAPSULE_ANCHOR; do
+  for var in ARD_HOME ARD_GOOSE_ROOT ARD_TESTBED ARD_ACP_PREFIX ARD_CAPSULE_ANCHOR ARD_DEMO_DIR; do
     d=$tmp/homes/$1/$var
     mkdir -p "$d"
     export "$var=$d"

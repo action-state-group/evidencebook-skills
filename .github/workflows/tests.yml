@@ -32,10 +32,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ard-demo:
-    # The ARD two-seller demo (demo/ard): its tests, against the current main of the three repositories it depends on
-    # (evidencebook-skills#513): an evidencebook checkout (the Goose reference's Ctl and Node) and the capsulectl-deal
-    # built from it, which every party and the adjudicator run, capsulectl built from capsule-cli, and a capsule-engine;
-    # the receipt page is capsulectl's own. The commits each run resolved are in its job summary. A main that does
+    # The ARD two-seller demo (demo/ard): its tests, against the current main of the four repositories it depends on
+    # (evidencebook-skills#513, #525): an evidencebook checkout (the Goose reference's Ctl and Node) and the capsulectl-deal
+    # built from it with capsule-viewer/go replaced by a capsule-viewer main checkout (the receipt page is capsulectl's own,
+    # drawn by that commit), which every party and the adjudicator run, capsulectl built from capsule-cli, a capsule-engine,
+    # and the History page's script built from the same capsule-viewer checkout (ARD_VIEWER_MAIN, which pages.py reads, as
+    # setup.sh --main does on a Mac). The commits each run resolved are in its job summary. A main that does
     # not build fails the run naming the repository: there is no pin to fall back to. People outside Action State
     # still install the RUNBOOK's pinned releases (tests/test_pins.py).
     # Two legs (evidencebook-skills#378). `local`, on every trigger: the end-to-end test stamps on a witness this job
@@ -87,25 +89,42 @@ jobs:
           ref: main
           path: .deps/capsule-engine
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: action-state-group/capsule-viewer
+          ref: main
+          path: .deps/capsule-viewer
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: .deps/evidencebook/capsulectl/go.mod
           cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install cryptography pyyaml rfc8785 "mcp==2.3.0" "dns-aid==0.28.1" pytest pytest-xdist
-      - name: capsulectl, capsulectl-deal and capsule-engine, built from main; the commits are recorded
-        # No binary cache: a cache key could only name main, and a hit would build nothing from today's main.
+      - name: capsulectl, capsulectl-deal and capsule-engine, built from main with capsule-viewer main; the commits are recorded
+        # No binary cache: a cache key could only name main, and a hit would build nothing from today's main. The
+        # deal plugin and the History script come from demo/ard/main_viewer.sh, the helper setup.sh --main uses.
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
-          for repo in evidencebook capsule-cli capsule-engine; do
+          for repo in evidencebook capsule-cli capsule-engine capsule-viewer; do
             sha=$(git -C ".deps/$repo" rev-parse HEAD)
             echo "- $repo main at \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
           done
+          . demo/ard/main_viewer.sh
           (cd .deps/capsule-cli && go build -o "$RUNNER_TEMP/bin/capsulectl" ./cmd/capsulectl)
-          (cd .deps/evidencebook/capsulectl && go build -o "$RUNNER_TEMP/bin/capsulectl-deal" ./cmd/capsulectl-deal)
+          viewer_modfile "$GITHUB_WORKSPACE/.deps/evidencebook/capsulectl" "$GITHUB_WORKSPACE/.deps/capsule-viewer" "$RUNNER_TEMP/modfile"
+          (cd .deps/evidencebook/capsulectl && GOFLAGS="-modfile=$RUNNER_TEMP/modfile/go.mod" go build -o "$RUNNER_TEMP/bin/capsulectl-deal" ./cmd/capsulectl-deal)
+          # the plugin really carries capsule-viewer main (go lists the replacement's folder), not evidencebook's pin of it, and evidencebook's own go.mod is unchanged
+          go version -m "$RUNNER_TEMP/bin/capsulectl-deal" | grep -F "$GITHUB_WORKSPACE/.deps/capsule-viewer/go"
+          git -C .deps/evidencebook diff --exit-code -- capsulectl/go.mod capsulectl/go.sum
           (cd .deps/capsule-engine/go && go build -o "$RUNNER_TEMP/bin/capsule-engine" ./cmd/capsule-engine)
+          viewer_history_bundle "$GITHUB_WORKSPACE/.deps/capsule-viewer" "$RUNNER_TEMP/viewer-main"
+          echo "ARD_VIEWER_MAIN=$RUNNER_TEMP/viewer-main" >> "$GITHUB_ENV"
       - name: the demo's tests
         if: matrix.witness == 'local'  # the same in both legs: run once
         run: |
