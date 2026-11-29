@@ -279,9 +279,16 @@ LAG = ("A ruling above was entered after that checkpoint, so this card does not 
        "checkpoint will.")
 
 
-@pytest.mark.parametrize("stamped,lags", [("2026-11-27T21:16:00Z", True), ("2026-11-27T21:14:00Z", False), ("", False)])
-def test_the_activity_says_when_the_card_lags_a_ruling(tmp_path, monkeypatch, stamped, lags):  # #474
+@pytest.mark.parametrize("entered,stamped,lags", [
+    ("2026-11-27T21:16:00Z", "2026-11-27T21:16:00Z", True), ("2026-11-27T21:14:00Z", "2026-11-27T21:14:00Z", False),
+    # entered after the checkpoint, its witness stamp (which came back later) before it: the card still lacks it
+    ("2026-11-27T21:16:00Z", "2026-11-27T21:14:00Z", True),
+    # entered before the checkpoint, stamped after it: the card has it
+    ("2026-11-27T21:14:00Z", "2026-11-27T21:16:00Z", False), ("", "", False)])
+def test_the_activity_says_when_the_card_lags_a_ruling(tmp_path, monkeypatch, entered, stamped, lags):  # #474
     agent = _Agent(tmp_path)
+    agent.party.notes = lambda kind: ([{"statement": {"deal_id": "deal-fedcba9876543210"}, "committed_at": entered}]
+                                      if kind == flow.RULING_ENTERED else [])
     (tmp_path / "kestrel").mkdir()
     monkeypatch.setattr(ds, "ROLE", "kestrel")
     monkeypatch.setattr(ds, "seller", lambda: agent)
@@ -306,6 +313,7 @@ def test_the_buyer_is_told_to_search_before_asking_the_limit():  # #476
 
 def test_the_lag_line_is_not_printed_when_no_ruling_line_was_shown(tmp_path, monkeypatch):  # #474, Codex round 1
     agent = _Agent(tmp_path)
+    agent.party.notes = lambda kind: [{"statement": {"deal_id": "deal-fedcba9876543210"}, "committed_at": "2026-11-27T21:16:00Z"}]
     (tmp_path / "kestrel").mkdir()
     monkeypatch.setattr(ds, "ROLE", "kestrel")
     monkeypatch.setattr(ds, "seller", lambda: agent)

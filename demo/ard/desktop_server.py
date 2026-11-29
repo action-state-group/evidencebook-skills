@@ -1189,7 +1189,7 @@ def ard_help() -> None:
 
 
 def _later(stamp: str, checkpoint: str) -> bool:
-    """Whether a witness stamp time is after a checkpoint time (both ISO); "" or unreadable is not later."""
+    """Whether a record time is after a checkpoint time (both ISO); "" or unreadable is not later."""
     from datetime import datetime
     try:
         return datetime.fromisoformat(stamp.replace("Z", "+00:00")) > datetime.fromisoformat(checkpoint.replace("Z", "+00:00"))
@@ -1206,7 +1206,9 @@ def ard_seller_activity() -> None:
     print(f"{sel.label}: your own profile, keys and records (this window only)")
     for line in list(sel.log):
         print("  " + line)
-    shown = []  # the stamps of the rulings whose lines are printed below: the lag line speaks of those only
+    shown = []  # when each ruling whose lines are printed below was entered: the lag line speaks of those only
+    # the note's own commit time, not the witness's stamp of the ruling, which can come later than the entry (Codex on #474)
+    entered_at = {n["statement"]["deal_id"]: n.get("committed_at", "") for n in sel.party.notes(flow.RULING_ENTERED)}
     for deal_id, stamped_at in flow.rulings_entered(sel.party).items():  # read now, so a stamp that came late shows
         try:
             rep = sel.party.report(deal_id)
@@ -1217,7 +1219,7 @@ def ard_seller_activity() -> None:
         for line in screens.ruled_for_seller(rep.get("report", rep), stamped_at,
                                              flow.delivery_record(sel.party, deal_id)):
             print(f"  ruling on deal {deal_id[5:13]}: {line}")
-            shown.append(stamped_at)
+            shown.append(entered_at.get(deal_id, ""))
     # the card as of its last checkpoint, said with that time: it can lag the lines above by one stamp, and a line
     # that read "now" beside a deal it does not count yet read as a contradiction (#456's hand run)
     card, as_of, _ = flow.read_card(sel.party.card_bundle(shared=True))
@@ -1225,7 +1227,7 @@ def ard_seller_activity() -> None:
     when = f", as of your checkpoint at {screens.local_time(at, date=True)}" if at else ""
     print(f"your History card{when}: {screens.card_line(card, own=True)}")
     if at and any(_later(stamp, at) for stamp in shown):
-        # a ruling stamped after the card's checkpoint: the card cannot count it yet (#474); said here so the agent
+        # a ruling entered after the card's checkpoint: the card cannot count it yet (#474); said here so the agent
         # never explains the difference with a cause no tool gave
         print("  A ruling above was entered after that checkpoint, so this card does not count it yet. A card "
               "from a later checkpoint will.")
