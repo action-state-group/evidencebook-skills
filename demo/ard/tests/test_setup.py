@@ -780,6 +780,29 @@ def test_the_tau2_readme_finds_the_same_common_release(fresh):
     assert run.stdout.strip() == "V=", "a failed probe leaves V empty, never an older version"
 
 
+@pytest.mark.parametrize("shell", ["bash", "zsh"])
+@pytest.mark.parametrize("failure", ["no-network", "nothing-published"])
+def test_the_tau2_readme_installs_nothing_when_no_release_is_found(fresh, shell, failure, tmp_path):
+    """The README's whole install block, run in a shell as a person pastes it: when the release cannot be found it
+    exits non-zero and installs nothing (no capsule-engine, no capsulectl), where an empty V once let it go on."""
+    sh = shutil.which(shell, path="/bin:/usr/bin:/opt/homebrew/bin")
+    if not sh:
+        pytest.skip(f"no {shell}")
+    readme = (HERE.parent / "tau2-live" / "README.md").read_text()
+    start = readme.index("  (\n    set -e\n    # V:")
+    block = readme[start:readme.index("  ) \\\n  && export PATH", start) + len("  )")]
+    mac = fresh
+    if failure == "no-network":
+        (mac.stubs / "curl-fail").write_text("github.com")
+    else:
+        shutil.rmtree(mac.stubs / "releases")
+    work = tmp_path / "tau2"
+    work.mkdir()
+    run = subprocess.run([sh, "-c", block + "\necho done-rc=$?"], cwd=work, env=mac.env, capture_output=True, text=True)
+    assert "done-rc=0" not in run.stdout, run.stdout + run.stderr
+    assert not (work / ".tools").exists() and not [c for c in mac.calls() if c.startswith("go install") or "install" in c.split()[:1]]
+
+
 def test_no_published_release_stops_the_set_up_naming_it(fresh):
     shutil.rmtree(fresh.stubs / "releases")
     run = fresh.run()
