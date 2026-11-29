@@ -250,10 +250,15 @@ record, no shortened window, no demo-only setting. This needs the witness, so it
    keep the 127.0.0.1 path.
 2. `seller_mcp.ard`: also serve `/cards/<seller>.json`; `flow.fetch_card` reads it through `link.ard_get` when the seller is
    reached through a remote endpoint (today it reads the card from the local stage folder).
-3. `seller_mcp`: the hosted request target is `https://<public host>/mcp` while the server sees plain HTTP behind Google's
-   TLS termination, and `_Signed` rebuilds the signed target as `http://<Host>...` (seller_mcp.py:279-283), so every signed
-   hosted request would be 401. Needed: `_Signed` takes the public origin (a constructor parameter, or `X-Forwarded-Proto`
-   when set by the hosting layer) and the Host the MCP transport accepts; the local HTTP path stays as is.
+3. DONE in this PR (`seller_mcp.SellerEndpoint(public_hosts=...)`, `_Signed(app, public_hosts)`): found live on the first deploy, where every
+   signed request was refused (401: the signed target was rebuilt as `http://<Host>` while the buyer signs `https://<Host>/mcp`; and,
+   signed for `http://`, 421 from the MCP transport's host check, which allowed only 127.0.0.1). A Host in `public_hosts`
+   (`ARD_HOSTED_HOSTS` plus the origin's host: the `*.run.app` name and `SELLER-svc.yzhang.io`) is signed and checked as `https://<Host>`,
+   and the transport allows it; every other request is judged as on this computer, so #528's local path is unchanged. Tests:
+   `hosted/tests/test_signed_https.py` (both public hosts accepted; the old behaviour reproduced as 401/421 without the hosts; an
+   unlisted host not trusted as https; the local case unchanged; a signature for another path refused) and `signed_check.py` (a signed
+   `deal_list` and `ard_get` with a throwaway key), run by `smoke.sh` against the container served as a public https host and by the
+   redeploy workflow against each deployed URL. The localhost tests and the unsigned smoke could not see this.
 4. `buyer.dispute`: against a hosted seller, one plain refusal line (section 4).
 5. README/RUNBOOK guest section (buyer-only install, what a guest sees, the limits in plain words); asked of the twin and
    Sherlock2 before it is written, since a guest reads it.

@@ -39,10 +39,11 @@ def _caps(home: Path, seller: str, kind: str, deal_id: str) -> None:
 
 class HostedEndpoint(SellerEndpoint):
     def __init__(self, provider: bk.BookProvider, seller: str, base_get: Callable[[str], bytes | None],
-                 key_limiter: limits.RateLimiter | None = None, address: Callable[[], str] = lambda: ""):
+                 key_limiter: limits.RateLimiter | None = None, address: Callable[[], str] = lambda: "",
+                 public_hosts: tuple[str, ...] = ()):
         """``base_get(path)`` is the seller's public page from its base (ard.json, commitment); ``address()`` the client
         address of the request being served (the ASGI layer sets it)."""
-        super().__init__(provider.root, seller, require_signature=True, origin_get=base_get)
+        super().__init__(provider.root, seller, require_signature=True, origin_get=base_get, public_hosts=public_hosts)
         self.provider, self.base_get = provider, base_get
         self.key_limiter = key_limiter or limits.RateLimiter(limits.KEY_PER_MIN)
         self.address = address

@@ -8,7 +8,7 @@
 sample history inside GCP (the key is generated here and never printed) and publishes ``base/`` create-only.
 
 Environment: ``ARD_HOSTED_BUCKET`` (the bucket; with ``ARD_HOSTED_STORE_DIR`` a local directory stands in for it),
-``ARD_HOSTED_ROOT`` (state root on local disk, default ``/srv/ard``), ``ARD_HOSTED_ORIGIN`` (the public ``https://<host>``),
+``ARD_HOSTED_ROOT`` (state root on local disk, default ``/srv/ard``), ``ARD_HOSTED_ORIGIN`` (the public ``https://<host>``), ``ARD_HOSTED_HOSTS`` (more host names it answers to),
 ``ARD_HOSTED_BOOK`` (``fork`` or ``shared``), ``PORT``. No key, seed or file content is printed or logged: only names and sizes."""
 from __future__ import annotations
 
@@ -122,6 +122,19 @@ class PublicPages:
         await self.app(scope, receive, send)
 
 
+def public_hosts(origin: str) -> tuple[str, ...]:
+    """The host names the seller is reached at over HTTPS: the origin's, and any in ``ARD_HOSTED_HOSTS`` (comma separated; the
+    service's own ``*.run.app`` name, which works before and without a domain mapping). An ``http://`` origin (a test on this
+    computer) has none: that is the endpoint's plain-http case."""
+    from urllib.parse import urlparse
+
+    u = urlparse(origin)
+    if u.scheme != "https" or not u.hostname:
+        return ()
+    extra = [h.strip().lower() for h in os.environ.get("ARD_HOSTED_HOSTS", "").split(",") if h.strip()]
+    return tuple(dict.fromkeys([u.hostname.lower(), *extra]))
+
+
 def build_app(seller: str, store: state.ObjectStore, root: Path, origin: str, mode: str = "fork"):
     from endpoint import HostedEndpoint
 
@@ -135,7 +148,7 @@ def build_app(seller: str, store: state.ObjectStore, root: Path, origin: str, mo
     provider = bk.BookProvider(store, seller, root, lambda home: HostedAgent(home, seller), mode=mode,
                                new_book_allowed=new_books.allow, new_book_refund=new_books.refund, on_wedged=lambda: threading.Timer(1, os._exit, (3,)).start())
     get = base_pages(root, seller, origin)
-    ep = HostedEndpoint(provider, seller, get, address=hostlimits.ADDRESS.get)
+    ep = HostedEndpoint(provider, seller, get, address=hostlimits.ADDRESS.get, public_hosts=public_hosts(origin))
     return hostlimits.IpLimits(PublicPages(ep.app(), get))
 
 

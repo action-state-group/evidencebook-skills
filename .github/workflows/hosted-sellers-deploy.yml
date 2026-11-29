@@ -59,6 +59,7 @@ jobs:
     env:
       PROJECT_ID: fluxxom
       REGION: us-central1
+      PROJECT_NUMBER: "1020437450833"
       BUCKET: fluxxom-ard-demo-state
       REGISTRY: us-central1-docker.pkg.dev/fluxxom/ard-demo
       # The services run as a bucket-only account, not the project's default editor account, and carry the label the 20 USD
@@ -103,6 +104,11 @@ jobs:
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
           echo "DIGEST=$digest" >> "$GITHUB_ENV"
           echo "Image $digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Python for the signed check
+        run: pip install cryptography "mcp==2.3.0"
       - name: Redeploy each service that exists, and check it before the next one
         run: |
           set -euo pipefail
@@ -113,10 +119,12 @@ jobs:
             gcloud run deploy "$s" --project "$PROJECT_ID" --region "$REGION" --image "$DIGEST" --args "serve,$s" \
               --min-instances 0 --max-instances 1 --concurrency 20 --timeout 120 --cpu 1 --memory 2Gi \
               --service-account "$RUNTIME_SA" --labels app=ard-demo \
-              --set-env-vars "ARD_HOSTED_BUCKET=$BUCKET,ARD_HOSTED_ORIGIN=https://$s-svc.yzhang.io,ARD_HOSTED_BOOK=fork"
+              --set-env-vars "^|^ARD_HOSTED_BUCKET=$BUCKET|ARD_HOSTED_ORIGIN=https://$s-svc.yzhang.io|ARD_HOSTED_HOSTS=$s-svc.yzhang.io,$s-$PROJECT_NUMBER.$REGION.run.app|ARD_HOSTED_BOOK=fork"
             url=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
             curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "$url/health" >/dev/null
             curl -fsS "$url/build.json" | grep -F "evidencebook-skills: $DEMO_SHA" >/dev/null \
               || { echo "$s does not report $DEMO_SHA in /build.json"; exit 1; }
+            # a signed deal_list and ard_get as a buyer sends them to the https endpoint: the check the first deploy lacked
+            python3 demo/ard/hosted/signed_check.py "$url"
             echo "$s ok: $url" | tee -a "$GITHUB_STEP_SUMMARY"
           done

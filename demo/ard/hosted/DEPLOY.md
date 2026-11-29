@@ -68,13 +68,18 @@ rerun the job, scale up.
 gcloud run deploy SELLER --image $IMAGE --region us-central1 --args serve,SELLER \
   --min-instances 0 --max-instances 1 --concurrency 20 --timeout 120 --cpu 1 --memory 2Gi \
   --service-account ard-seller-runtime@fluxxom.iam.gserviceaccount.com --labels app=ard-demo \
-  --set-env-vars ARD_HOSTED_BUCKET=fluxxom-ard-demo-state,ARD_HOSTED_ORIGIN=https://SELLER-svc.yzhang.io,ARD_HOSTED_BOOK=fork \
+  --set-env-vars "^|^ARD_HOSTED_BUCKET=fluxxom-ard-demo-state|ARD_HOSTED_ORIGIN=https://SELLER-svc.yzhang.io|ARD_HOSTED_HOSTS=SELLER-svc.yzhang.io,SELLER-1020437450833.us-central1.run.app|ARD_HOSTED_BOOK=fork" \
   --no-invoker-iam-check
 ```
 
 Every service and job carries `--labels app=ard-demo`: the 20 USD budget `ard-demo-sellers` filters on that label, so without it the alert never fires. They run as `ard-seller-runtime@fluxxom.iam.gserviceaccount.com`, an account with object admin on the state bucket only, not the project's default compute account (which has Editor). Request-based billing (the default): no CPU outside a request, which is why all work happens inside the request. If
 `--no-invoker-iam-check` is refused, deploy without it and ask Steven for `allUsers` `roles/run.invoker` on the service.
-Check: `curl https://<the *.run.app URL>/health` answers `ok`, and `/build.json` names the release.
+The service answers to both its `*.run.app` name and `SELLER-svc.yzhang.io` (`ARD_HOSTED_HOSTS`): a signed request is judged against the
+`https://` target of the Host it arrived with, and the MCP transport accepts both Hosts.
+Check: `curl https://<the *.run.app URL>/health` answers `ok`, `/build.json` names the release, and
+`python3 demo/ard/hosted/signed_check.py https://<the *.run.app URL>` (needs `mcp` and `cryptography`) answers `SIGNED CHECK OK`: a
+signed `deal_list` and `ard_get`, as a buyer sends them. The unsigned checks alone passed on the first deploy while every signed
+request was refused.
 
 ## 5. Names and DNS (Ethan)
 

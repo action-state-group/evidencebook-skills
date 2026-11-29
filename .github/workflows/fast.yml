@@ -105,6 +105,13 @@ jobs:
       - name: "Build the image (no layer cache, it resolves the latest releases)"
         if: steps.changed.outputs.run == 'true'
         run: docker build --no-cache --build-arg "DEMO_SHA=$(git rev-parse HEAD)" -f demo/ard/hosted/Dockerfile -t ard-hosted-ci .
+      - uses: actions/setup-python@v5
+        if: steps.changed.outputs.run == 'true'
+        with:
+          python-version: "3.12"
+      - name: Python for the signed check
+        if: steps.changed.outputs.run == 'true'
+        run: pip install cryptography "mcp==2.3.0"
       - name: Seed, serve and smoke-check the container
         if: steps.changed.outputs.run == 'true'
         run: demo/ard/hosted/smoke.sh ard-hosted-ci "$(git rev-parse HEAD)"
