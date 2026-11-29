@@ -115,7 +115,7 @@ jobs:
               --service-account "$RUNTIME_SA" --labels app=ard-demo \
               --set-env-vars "ARD_HOSTED_BUCKET=$BUCKET,ARD_HOSTED_ORIGIN=https://$s-svc.yzhang.io,ARD_HOSTED_BOOK=fork"
             url=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
-            curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "$url/healthz" >/dev/null
+            curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "$url/health" >/dev/null
             curl -fsS "$url/build.json" | grep -F "evidencebook-skills: $DEMO_SHA" >/dev/null \
               || { echo "$s does not report $DEMO_SHA in /build.json"; exit 1; }
             echo "$s ok: $url" | tee -a "$GITHUB_STEP_SUMMARY"

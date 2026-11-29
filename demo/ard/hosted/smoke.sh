@@ -16,8 +16,8 @@ echo "seed $SELLER in the image ..."
 docker run --rm -v "$VOL":/bucket -e ARD_HOSTED_STORE_DIR=/bucket -e ARD_WITNESS=off "$IMAGE" seed "$SELLER"
 docker run -d --name "$NAME" -p "$PORT":8080 -v "$VOL":/bucket -e ARD_HOSTED_STORE_DIR=/bucket \
   -e ARD_HOSTED_ORIGIN="http://127.0.0.1:$PORT" "$IMAGE" serve "$SELLER" >/dev/null
-for _ in $(seq 1 60); do curl -fsS -m 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1 && break; sleep 1; done
-[ "$(curl -fsS -m 5 "http://127.0.0.1:$PORT/healthz")" = ok ] || fail "/healthz did not answer ok"
+for _ in $(seq 1 60); do curl -fsS -m 3 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break; sleep 1; done
+[ "$(curl -fsS -m 5 "http://127.0.0.1:$PORT/health")" = ok ] || fail "/health did not answer ok"
 build=$(curl -fsS -m 5 "http://127.0.0.1:$PORT/build.json")
 case "$build" in *"evidencebook-skills: $SHA"*) ;; *) fail "/build.json does not name commit $SHA: $build" ;; esac
 case "$build" in *"capsulectl: v"*) ;; *) fail "/build.json names no capsulectl version: $build" ;; esac
@@ -27,4 +27,4 @@ code=$(curl -sS -m 5 -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$P
 [ "$code" = 401 ] || fail "an unsigned MCP request got $code, not 401"
 uid=$(docker exec "$NAME" id -u)
 [ "$uid" != 0 ] || fail "the process runs as root"
-echo "SMOKE OK: $IMAGE ($(docker image inspect --format '{{.Architecture}}' "$IMAGE")): healthz ok, build.json names $SHA, ard.json served, unsigned MCP 401, uid $uid"
+echo "SMOKE OK: $IMAGE ($(docker image inspect --format '{{.Architecture}}' "$IMAGE")): health ok, build.json names $SHA, ard.json served, unsigned MCP 401, uid $uid"

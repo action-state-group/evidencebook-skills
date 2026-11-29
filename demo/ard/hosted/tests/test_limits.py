@@ -50,12 +50,12 @@ def _call(app, path="/mcp", headers=None, peer="1.1.1.1"):
     return sent[0]["status"]
 
 
-def test_ip_limits_429_413_and_healthz_exempt():
+def test_ip_limits_429_413_and_health_exempt():
     async def ok(scope, receive, send):
         await send({"type": "http.response.start", "status": 200, "headers": []})
     app = limits.IpLimits(ok, limits.RateLimiter(2))
     assert [_call(app) for _ in range(3)] == [200, 200, 429]
-    assert _call(app, "/healthz") == 200
+    assert _call(app, "/health") == 200
     assert _call(app, headers={"content-length": str(limits.MAX_BODY + 1)}, peer="2.2.2.2") == 413
     assert _call(app, headers={"x-forwarded-for": "7.7.7.7"}) == 200  # another address has its own allowance
 

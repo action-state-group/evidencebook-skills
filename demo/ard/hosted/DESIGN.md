@@ -151,7 +151,7 @@ seller is refused by the buyer with one plain line that says disputes are not in
 book and deal plugins (capsule-cli and evidencebook releases, as `setup.sh` resolves them; the resolved versions and SHAs are
 printed by the build and written to `/etc/ard-hosted-build`), and the evidencebook Goose reference the demo's `_paths.py` needs,
 then copies `demo/ard`. `hosted/server.py` is the entrypoint: `serve <seller>` (start the ASGI app on `$PORT`), `seed <seller>`
-(the seed job). The ASGI app wraps `SellerEndpoint.app()` with the limits layer, `/healthz` (no state), `/build.json`, and
+(the seed job). The ASGI app wraps `SellerEndpoint.app()` with the limits layer, `/health` (no state; not `/healthz`: Cloud Run reserves URL paths ending in `z`, so a request to `/healthz` never reaches the container and gets Google's own 404, found on the first deploy), `/build.json`, and
 `/.well-known/ard.json` and `/commitments/...` from the base. The hosted Host header must pass the MCP transport's host check
 (`streamable_http_app(host="127.0.0.1")` in #524 may reject `alder-svc.yzhang.io`); checked in a test, with a request to the
 discovery lane's files if it does (section 8 item 3).
@@ -203,7 +203,7 @@ Verified later against a measured bill and the pricing calculator before the dep
 Offline (CI): 
 Rate limiter and the new-book, per-key and per-book caps, the request path (per-guest lock, generation check, snapshot before answer, 503 for the losing instance with nothing acknowledged), the book provider (fork and shared), eviction of an idle book and its lossless reload, expiry, the wedged-round exit, snapshot scope and a restart between every handoff, tmp cleanup under repeated polling, key isolation of two guests, the limits layer over ASGI with the real
 `httpsig`, the state store against a local-directory stand-in for the bucket (restore, upload, no key bytes in any log
-line), host header acceptance, `/healthz`, refusal of every unsigned path, and a check that the image's files and the
+line), host header acceptance, `/health`, refusal of every unsigned path, and a check that the image's files and the
 repository hold no seed or key (`git ls-files` scan), a signature verified behind TLS termination (client signs the
 `https://<host>/mcp` target, server sees `http` plus `X-Forwarded-Proto`), snapshot generation-match refusal between two instances, the per-seller lock under overlapping
 calls, a stalled step against the 100 s join, create-only seed.
@@ -223,7 +223,7 @@ deals): the seeded base is 1.9 MB; a guest's book object after a full deal (offe
 statements) is 2.0 to 2.1 MB; a whole guest deal took 3 s of requests; two guests at once ran through the real server with each
 seeing only its own deal. So a snapshot per changed round is about 2 MB and the 16 MiB per-book budget is 8 times the real size.
 The image was built (Docker on Colima, `linux/arm64`: the installer takes the platform from the machine; a `linux/amd64` build under emulation
-crashes Go itself, an environment artifact) and run against the seeded base: `/healthz` ok, `/build.json` names the demo commit,
+crashes Go itself, an environment artifact) and run against the seeded base: `/health` ok, `/build.json` names the demo commit,
 capsulectl v0.1.3 and capsule-engine go/v0.8.0, the public `ard.json` is served, an unsigned MCP request gets 401, the process is
 non-root, and two guests at once each completed a full deal against it over signed MCP (16 s). That build also found that
 capsule-engine needs Go 1.27 (the Dockerfile had 1.24). Not built or run: the `linux/amd64` image Cloud Run runs.
@@ -269,7 +269,7 @@ kestrel). It builds the image from that ref on the runner (no layer cache, the l
 `/build.json`), pushes it to Artifact Registry, redeploys each service that already exists with the flags of DEPLOY.md section 4 except the invoker-IAM one (a redeploy keeps
 it from the first deploy; adding it would break the path where Steven grants `allUsers` instead)
 (it refuses a service that is not deployed: the first deploy, the seed jobs and the mappings stay DEPLOY.md's, after Steven's go),
-and checks `/healthz` and that `/build.json` names the deployed commit, service by service in the same loop (so a later service's
+and checks `/health` and that `/build.json` names the deployed commit, service by service in the same loop (so a later service's
 failure never leaves an earlier one's new revision unchecked). The commit is resolved by a first job before the environment approval
 and shown in its summary, and the deploy job builds exactly that commit; the image is built before the auth step runs, and the
 auth action's credential file is excluded from the image context. Its existence is not a go to deploy, and this lane never

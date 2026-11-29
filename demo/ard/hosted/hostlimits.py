@@ -88,13 +88,13 @@ class BodyRefused(Exception):
 
 class IpLimits:
     """ASGI middleware: refuses a request body over :data:`MAX_BODY` (413, by its declared length) and a client address over
-    its rate (429 with ``Retry-After``), before anything else reads the request. ``/healthz`` is never limited."""
+    its rate (429 with ``Retry-After``), before anything else reads the request. ``/health`` is never limited."""
 
     def __init__(self, app, limiter: RateLimiter | None = None):
         self.app, self.limiter = app, limiter or RateLimiter(IP_PER_MIN)
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] == "/healthz":
+        if scope["type"] != "http" or scope["path"] == "/health":
             return await self.app(scope, receive, send)
         headers = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
         peer = (scope.get("client") or ("",))[0]

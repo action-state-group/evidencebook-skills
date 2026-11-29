@@ -28,7 +28,7 @@ def test_public_pages_are_unsigned_and_the_rest_goes_to_the_signed_app(tmp_path,
         await send({"type": "http.response.start", "status": 401, "headers": []})
     pages = {"/.well-known/ard.json": b'{"entries": []}', "/commitments/alder.json": b"{}"}
     app = server.PublicPages(mcp, pages.get)
-    assert call(app, "/healthz") == (200, b"ok")
+    assert call(app, "/health") == (200, b"ok")
     status, body = call(app, "/build.json")
     assert status == 200 and json.loads(body)["build"][0] == "capsulectl: v0.1.3"
     assert call(app, "/.well-known/ard.json") == (200, b'{"entries": []}')

@@ -74,7 +74,7 @@ gcloud run deploy SELLER --image $IMAGE --region us-central1 --args serve,SELLER
 
 Every service and job carries `--labels app=ard-demo`: the 20 USD budget `ard-demo-sellers` filters on that label, so without it the alert never fires. They run as `ard-seller-runtime@fluxxom.iam.gserviceaccount.com`, an account with object admin on the state bucket only, not the project's default compute account (which has Editor). Request-based billing (the default): no CPU outside a request, which is why all work happens inside the request. If
 `--no-invoker-iam-check` is refused, deploy without it and ask Steven for `allUsers` `roles/run.invoker` on the service.
-Check: `curl https://<the *.run.app URL>/healthz` answers `ok`, and `/build.json` names the release.
+Check: `curl https://<the *.run.app URL>/health` answers `ok`, and `/build.json` names the release.
 
 ## 5. Names and DNS (Ethan)
 

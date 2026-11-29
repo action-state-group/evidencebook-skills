@@ -4,7 +4,7 @@
 
 ``serve`` restores the seller's public base from the private bucket, then serves its signed MCP endpoint (one book per guest,
 :mod:`endpoint`), its public ``/.well-known/ard.json`` and ``/commitments/...`` (from the base, never changed after the seed),
-``/build.json`` and ``/healthz``, behind the per-address limits (:mod:`hostlimits`). ``seed`` makes the seller's profile and its
+``/build.json`` and ``/health``, behind the per-address limits (:mod:`hostlimits`). ``seed`` makes the seller's profile and its
 sample history inside GCP (the key is generated here and never printed) and publishes ``base/`` create-only.
 
 Environment: ``ARD_HOSTED_BUCKET`` (the bucket; with ``ARD_HOSTED_STORE_DIR`` a local directory stands in for it),
@@ -28,7 +28,7 @@ import hostlimits  # noqa: E402
 import state  # noqa: E402
 
 BUILD_FILE = Path(os.environ.get("ARD_HOSTED_BUILD_FILE", "/etc/ard-hosted-build"))
-HEALTHZ, BUILD = "/healthz", "/build.json"
+HEALTH, BUILD = "/health", "/build.json"
 STEP_MARGIN_S = 15  # DESIGN.md 3 step 3
 
 
@@ -104,7 +104,7 @@ def base_pages(root: Path, seller: str, origin: str):
 
 
 class PublicPages:
-    """ASGI: the unsigned public pages (and ``/healthz``); everything else goes to the signed MCP app."""
+    """ASGI: the unsigned public pages (and ``/health``); everything else goes to the signed MCP app."""
 
     def __init__(self, app, get):
         self.app, self.get = app, get
@@ -112,10 +112,10 @@ class PublicPages:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http" and scope["method"] == "GET":
             path = scope["path"]
-            body = b"ok" if path == HEALTHZ else build_info() if path == BUILD else (
+            body = b"ok" if path == HEALTH else build_info() if path == BUILD else (
                 self.get(path) if path == "/.well-known/ard.json" or path.startswith("/commitments/") else None)
             if body is not None:
-                ctype = b"text/plain" if path == HEALTHZ else b"application/json"
+                ctype = b"text/plain" if path == HEALTH else b"application/json"
                 await send({"type": "http.response.start", "status": 200, "headers": [
                     (b"content-type", ctype), (b"content-length", str(len(body)).encode()), (b"cache-control", b"no-store")]})
                 return await send({"type": "http.response.body", "body": body})
