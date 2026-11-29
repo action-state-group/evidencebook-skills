@@ -1283,6 +1283,7 @@ def test_calls_during_the_start_up_wait_share_one_build_and_a_failed_build_can_b
         t.join(10)
     assert len(made) == 1 and len(got) == 3 and got[0] is got[1] is got[2]
 
+    ds._seller_lock.close()  # the first build's hold on the store, as a window's end releases it
     monkeypatch.setattr(ds, "_seller", None)
     monkeypatch.setattr(ds, "_seller_lock", None)
     boom = {"on": True}
