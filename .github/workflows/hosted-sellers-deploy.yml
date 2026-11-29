@@ -160,7 +160,15 @@ jobs:
             gcloud run services update "$s" --project "$PROJECT_ID" --region "$REGION" --scaling=auto
             url=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
             case ",$hosts," in *",${url#https://},"*) ;; *) echo "$s's URL $url is not in its host list $hosts"; exit 1 ;; esac
-            curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "$url/health" >/dev/null
+            # a revision that has just taken its traffic may need a while: two minutes of retries, and on failure the last answer in full
+            # and the revision's own log lines (the service writes little: an empty log is itself the finding)
+            if ! curl -fsS --retry 24 --retry-delay 5 --retry-all-errors "$url/health" >/dev/null; then
+              echo "--- last answer of $url/health"; curl -sS -i -m 20 "$url/health" | head -20 || true
+              echo "--- log of the new revision"
+              gcloud logging read "resource.type=cloud_run_revision AND resource.labels.service_name=$s AND timestamp>=\"$(date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)\"" \
+                --project "$PROJECT_ID" --limit 40 --order asc --format 'value(timestamp,resource.labels.revision_name,textPayload)' || true
+              exit 1
+            fi
             curl -fsS "$url/build.json" | grep -F "evidencebook-skills: $DEMO_SHA" >/dev/null \
               || { echo "$s does not report $DEMO_SHA in /build.json"; exit 1; }
             # a signed deal_list and ard_get as a buyer sends them to the https endpoint: the check the first deploy lacked
