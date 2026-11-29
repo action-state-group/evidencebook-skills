@@ -51,7 +51,7 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   opens under). The commands below download the latest published capsulectl and both plugins from their releases,
   check each against its release's SHA256SUMS, and only then install them in this directory's
   `.tools`, so nothing outside it changes; the `export` line is needed in every shell you run
-  the demo from. Use `P=linux-amd64` or `P=linux-arm64` on Linux.
+  the demo from. If capsule-cli has published a release that evidencebook has not yet, the plugin downloads fail with a 404 and nothing is installed: run it again later. Use `P=linux-amd64` or `P=linux-arm64` on Linux.
 
   ```sh
   cd demo/tau2-live

@@ -102,7 +102,7 @@ On a Mac that already has `~/ard-demo/evidencebook-skills`, this does the same: 
 
 Action State's own runs, hand runs included, add `--main` (or set `ARD_SETUP_MAIN=1`; `testbed.sh --main` passes it on): the set-up then resolves evidencebook, capsule-cli and capsule-engine at their current `origin/main`, builds capsulectl, the book and deal plugins and capsule-engine from those checkouts (it installs GNU tar for the plugins' build if it is missing), and prints the three commits and records them in `~/ard-demo/resolved.txt`. A main that does not build stops the set-up and names the repository; it never falls back to a release or an older main. Without `--main`, which is how a person outside Action State runs it, the set-up installs the latest published releases and records what it resolved in the same file.
 
-It prints one line for each thing it checks or does, and stops once for you (step 8 below). If something fails, it says which step and where the details are; once that is fixed, run it again. Run it again at any time: it skips everything already done, so on a set-up Mac it changes nothing.
+It prints one line for each thing it checks or does, and stops once for you (step 8 below). If something fails, it says which step and where the details are; once that is fixed, run it again. Run it again at any time: it skips everything already done, so on a set-up Mac it changes nothing until a newer release is published; it asks GitHub which release is the latest, so it needs the network.
 
 **Expect:** it ends with one line naming what it set up (`Set-up is done at evidencebook-skills …, capsulectl vX.Y.Z (capsule-cli …, evidencebook …), capsule-engine …, Goose Desktop 1.59.2, provider …`, with the versions and commits it resolved), then `Next: "Before each run" in the RUNBOOK.`
 
@@ -110,9 +110,9 @@ What it does, in order (you do not type these):
 
 1. Installs what is missing (What you need, item 1) with Homebrew.
 
-2. Gets the code into `~/ard-demo`: evidencebook-skills at main, and evidencebook and capsule-engine at the pins in this guide's header. It clones what is missing and moves what is already there, so it is the same on a new Mac and on one that ran an earlier version of this guide. A checkout with changes of its own is neither moved nor built from: the script stops and says so.
+2. Gets the code into `~/ard-demo`: evidencebook-skills at main, and evidencebook and capsule-engine at the commits of the latest releases it resolved (with `--main`: evidencebook, capsule-cli and capsule-engine at their main). It clones what is missing and moves what is already there, so it is the same on a new Mac and on one that ran an earlier version of this guide. A checkout with changes of its own is neither moved nor built from: the script stops and says so.
 
-3. Downloads the latest published capsulectl release (capsule-cli's and evidencebook's `capsulectl/` release of the same version) and its book and deal plugins into `~/ard-demo/dist`, checks each file against its release's SHA256SUMS, and installs them into `~/.local`. A checkout of capsule-cli that an earlier set-up left in `~/ard-demo` is no longer used; it can stay.
+3. Downloads the latest published capsulectl release (capsule-cli's and evidencebook's `capsulectl/` release of the same version) and its book and deal plugins into `~/ard-demo/dist`, checks each file against its release's SHA256SUMS, and installs them into `~/.local`. A checkout of capsule-cli that an earlier set-up left in `~/ard-demo` is not used by this step; it can stay. With `--main` this step instead builds capsulectl from the capsule-cli checkout and the book and deal plugins from the evidencebook checkout, and downloads nothing.
 
 4. Builds capsule-engine into `~/ard-demo/bin`, and makes the Python environment (`.venv` in evidencebook-skills). A capsule-viewer package an earlier set-up left in `.venv` is no longer used; it can stay.
 

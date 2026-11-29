@@ -9,7 +9,8 @@
 #
 # It checks what the demo needs and installs what is missing, installs the pinned tools, and stops once for the one
 # step only a person can do: choosing the demo Goose's model and signing in. Run it again at any time: it skips
-# everything already done, so on a set-up Mac it changes nothing.
+# everything already done, so on a set-up Mac it changes nothing until a newer release is published (it asks GitHub
+# which is the latest, so it needs the network).
 #
 # Two modes (evidencebook-skills#513). The default installs the latest published releases: what a person outside Action
 # State gets. --main (or ARD_SETUP_MAIN=1) is for our own runs: it resolves evidencebook, capsule-cli and
@@ -151,7 +152,8 @@ semver_tags() {  # semver_tags <repository> <tag prefix>: its vX.Y.Z tags under 
 }
 # The newest version that both capsule-cli and evidencebook have published (one release gives both the same number),
 # and capsule-engine's newest go/ tag; their commits are what the checkouts and the binaries are checked against. A
-# repository that has nothing to give stops the set-up naming it: nothing falls back to an older release.
+# repository that has nothing to give stops the set-up naming it. The version is the newest both have published, which can be
+# older than a tag only one of them has so far; nothing else falls back to an older release.
 resolve_latest_release() {
   local v t
   DOING="finding the latest capsulectl release"
@@ -160,7 +162,7 @@ resolve_latest_release() {
   done
   [ -n "$CAPSULECTL_VERSION" ] \
     || stop "found no capsulectl release that both capsule-cli and evidencebook have published. Check the network, then run this again."
-  t=$(semver_tags capsule-engine go/ | head -1)
+  t=$(semver_tags capsule-engine go/ | head -1) || t=""
   [ -n "$t" ] || stop "capsule-engine has no go/vX.Y.Z tag to build."
   CAPSULE_ENGINE_TAG=go/$t
   CORE_V=$CAPSULECTL_VERSION
