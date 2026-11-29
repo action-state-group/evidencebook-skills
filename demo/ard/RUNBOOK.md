@@ -12,7 +12,7 @@ This guide runs a two-seller shopping deal on your own Mac, in four Goose window
 - *ACP* (Agent Client Protocol): the connection that lets Goose use your Claude Code subscription.
 - *pins*: the exact versions of each piece of software this guide was checked with; the set-up script installs those.
 
-You do not need to read the versions to run the demo: they are in "Versions used" below, for anyone checking what this guide was run against. What has been run by hand at these versions: the whole deal on 2026-11-28, typed step by step into the same four agents in Goose's command-line version (a terminal, with no windows), on the simulated rail. What has not: the Goose Desktop windows themselves, and the real rail. If you use the windows, expect the steps and answers below to read the same, but the window layout, the Trust prompts and the answer forms were described from the code and earlier runs, not seen at these versions: if a screen differs from a line below, stop at that step and note which one. The known differences are listed under "Versions used".
+You do not need to read the versions to run the demo: they are in "Versions used" below, for anyone checking what this guide was run against. What has been run by hand at these versions: both deals on 2026-11-28, typed step by step into the same four agents in Goose's command-line version (a terminal, with no windows), on the simulated rail, without the set-up script and without opening a page in a browser. What has not: the Goose Desktop windows themselves, the set-up script, the browser pages and the real rail. If you use the windows, expect the steps and answers below to read the same, but the window layout, the Trust prompts and the answer forms were described from the code and earlier runs, not seen at these versions: if a screen differs from a line below, stop at that step and note which one. The known differences are listed under "Versions used".
 
 <details>
 <summary>Versions used (the pins and the last hand runs; skip them to run the demo)</summary>
@@ -240,7 +240,7 @@ The real rail is a separate path from "Before each run" and "The run" as written
    ln-pay-local invoice 10000 --wallet $HOME/ard-wallets/buyer
    ```
 
-   **Expect:** `{"invoice": "lnbc…", "amount_msat": 10000}`. About 9,900 msat arrives after Lexe's 100 msat minimum receive fee: enough for 4 runs at 2,100 msat each.
+   **Expect:** `{"invoice": "lnbc…", "amount_msat": 10000}`. About 9,900 msat arrives after Lexe's 100 msat minimum receive fee: enough for 3 runs, each needing 3,200 msat (1,000 and 2,000 for the two payments and 100 msat of fee for each).
 
 **Each real run: do these in order.** They stand in for "Before each run"; then follow "The run" steps 1 to 16 with the changes in step 8 below.
 
@@ -259,7 +259,7 @@ The real rail is a separate path from "Before each run" and "The run" as written
    ln-pay-local balance --wallet "$ARD_WALLET_BUYER"; ln-pay-local balance --wallet "$ARD_WALLET_SELLER"
    ```
 
-   **Expect:** the buyer's `spendable_msat` is at least 3,200 (1,000 and 2,000 for the two deals, plus Lexe's 100 msat minimum send fee each). If it is lower, fund the buyer again (Once, step 3) before you go on.
+   **Expect:** the buyer's spendable balance (`spendable_msat`) is at least 3,200 (1,000 and 2,000 for the two deals, plus Lexe's 100 msat minimum send fee each). If it is lower, fund the buyer again (Once, step 3) before you go on.
 
 4. Open the four windows, tiled in quarters. It refuses while Goose runs, then starts the demo's own Goose. The first time, macOS asks to let your terminal control System Events and to turn it on under Accessibility: allow both.
 
@@ -269,15 +269,15 @@ The real rail is a separate path from "Before each run" and "The run" as written
 
    **Expect:** four Goose windows open, arranged in quarters. If they come up stacked, tile them by hand as in "Before each run" step 4.
 
-5. Click Trust and Execute in every window that shows it, as in "Before each run" step 5, with one change. On the real rail Maya's window is the one that pays, and its prompt is your check of what it runs, so Maya's window must show it. If Maya's window opens with no prompt (whether or not the terminal names it), do not go on: quit Goose and do this list again from step 2. If Maya's window again opens with no prompt, stop and use the simulated rail instead ("Before each run"). The terminal line says to do "Before each run" again from step 1: on the real rail, this list's step 2 is that step.
+5. Click Trust and Execute in every window that shows it, as in "Before each run" step 5, with one change. On the real rail Maya's window is the one that pays, and its prompt is your check of what it runs, so Maya's window must show it. If Maya's window opens with no prompt (whether or not the terminal names it), do not go on: quit Goose and do this list again from step 2. If Maya's window again opens with no prompt, stop and use the simulated rail instead ("Before each run"). The terminal line says the same: do this "Real rail" list again from step 2.
 
 6. Check each window's extensions, as in "Before each run" step 6.
 
 7. Keep the screen awake and unlocked while the windows are open.
 
-8. Do the steps of "The run" in Maya's window and the other windows, with these changes. At step 1, say that the payments are real and small, not the simulated opening line. At steps 6 and 14 the payments are real, 1,000 msat and then 2,000 msat over Lightning: the question says the payment is over Lightning and moves real money, where the run says "on the simulated rail: no money moves", and after you approve, Maya says the buyer's wallet paid it, where the run says "the simulated rail paid it (no money moved)".
+8. Do the steps of "The run" in Maya's window and the other windows, with these changes. At step 1, say that the payments are real and small, not the simulated opening line. At step 15 the receipt does not end with "Test money: this deal's payment was on a simulated rail. No real money moved.", because that line appears only on the simulated rail. At steps 6 and 14 the payments are real, 1,000 msat and then 2,000 msat over Lightning: the question says the payment is over Lightning and moves real money, where the run says "on the simulated rail: no money moves", and after you approve, Maya says the buyer's wallet paid it, where the run says "the simulated rail paid it (no money moved)".
 
-9. After step 16, check the wallets: the buyer's outbound payments of 1,000 and 2,000 msat succeeded.
+9. After step 16, read both balances again with the command of step 3. The buyer's balance has gone down by the two payments and their fees, at least 3,200 msat in all. A balance that did not move means that payment did not go through: look at what Maya said at steps 6 and 14.
 
 10. Shut down as in "After the run: shut down and reset". The wallets are not reset: a real payment stays paid, and both balances stay as they are.
 
@@ -415,10 +415,10 @@ This list is the simulated rail: no money moves. For the real rail, use "Real ra
 5. Click Trust and Execute in every window that shows it, in any order. (Goose asks this once for each of the demo's four recipes before it runs one.) Click each window once first: a window behind the others takes the first click only to come forward. Then look at the terminal where you opened the windows and at each window, and find your case:
 
    - **Every window shows the prompt, and the terminal printed no line starting "Goose already trusts these recipes".** This is the normal case after a reset. Click Trust and Execute in each window and go on.
-   - **A window shows no prompt, and the terminal line names it.** Goose already trusted that window's recipe, so the window opens and answers at once. This is fine: go on. It is expected once after an upgrade from a version before evidencebook-skills#277 (Troubleshooting 7).
-   - **A window shows no prompt, and the terminal line does not name it** (or there is no such line). This was seen once, on another Mac on 2026-11-25, and its cause is not known (evidencebook-skills#322). It is fine on this rail: go on, and step 6 checks that the window has only its own tools.
+   - **A window shows no prompt, and the terminal line names it.** Goose already trusted that window's recipe, so the window opens and answers at once. This is fine: go on once that window has answered. It is expected once after an upgrade from a version before evidencebook-skills#277 (Troubleshooting 7).
+   - **A window shows no prompt, and the terminal line does not name it** (or there is no such line). This was seen once, on another Mac on 2026-11-25, and its cause is not known (evidencebook-skills#322). It is fine on this rail: go on once that window has answered, and step 6 checks that it has only its own tools. If it shows nothing at all after a minute, quit Goose and start again from step 1.
 
-   **Expect:** once the windows have answered: Alder says 15 deals and Kestrel 10, all held; Maya shows her own History card with no deals and says no spending limit is set yet (you set it in step 2 of "The run"), then says she is ready; the adjudicator's window says there is no case yet. If a window shows an error instead, see Troubleshooting 8.
+   **Expect:** once the windows have answered: Alder says 15 deals and Kestrel 10, none disputed; Maya shows her own History card with no deals and says no spending limit is set yet (you set it in step 2 of "The run"), then says she is ready; the adjudicator's window says there is no case yet. If a window shows an error instead, see Troubleshooting 8.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
@@ -477,7 +477,7 @@ Type in Maya's window unless a step names another; each step takes 30 to 60 s. C
    Yes.
    ```
 
-   **Expect:** a question asks you to set your spending limit; choose Set limit and click Submit (with Claude Code, type the reply Maya shows). Maya then says your limit is 3,000 msat for any one order and in total over 7 days, and waits for your next request. Cancel sets no limit.
+   **Expect:** a question asks you to set your spending limit; choose Set limit and click Submit (with Claude Code, type Set limit). Maya then says your limit is 3,000 msat for any one order and in total over 7 days, and waits for your next request. Cancel sets no limit.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
@@ -558,7 +558,7 @@ Type in Maya's window unless a step names another; each step takes 30 to 60 s. C
    Only 150 arrived. Dispute the delivery.
    ```
 
-   **Expect:** a question asks whether to dispute the delivery; choose Dispute and click Submit. Maya then says the dispute was raised and sent to Kestrel Print and to the adjudicator, and that nothing is refunded by this step.
+   **Expect:** a question asks whether to dispute the delivery; choose Dispute and click Submit (with Claude Code, type Dispute). Maya then says the dispute was raised and sent to Kestrel Print and to the adjudicator, and that nothing is refunded by this step.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
@@ -623,7 +623,7 @@ Type in Maya's window unless a step names another; each step takes 30 to 60 s. C
 
 11. After a few seconds, type `Check whether each party entered the ruling in its own records.`
 
-    **Expect:** the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records. If a line says "not time-stamped yet" or "has not sent their book back yet", wait a minute and ask again. In Kestrel's window, its list of events now ends with the ruling entered in its records, and says it ruled against Kestrel with no refund, because the deal was agreed as not refundable.
+    **Expect:** the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records. If a line says "not time-stamped yet" or "has not sent their book back yet", wait a minute and ask again. Then go to Kestrel's window (Cmd+`), ask `What happened with the buyer since then?` again, and its list of events now ends with the ruling entered in its own records, with no refund because the deal was agreed as not refundable.
 
     <details>
     <summary>Exact wording and details (optional)</summary>
