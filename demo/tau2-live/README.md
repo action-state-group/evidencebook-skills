@@ -51,12 +51,22 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   opens under). The commands below download the latest published capsulectl and both plugins from their releases,
   check each against its release's SHA256SUMS, and only then install them in this directory's
   `.tools`, so nothing outside it changes; the `export` line is needed in every shell you run
-  the demo from. If capsule-cli has published a release that evidencebook has not yet, the plugin downloads fail with a 404 and nothing is installed: run it again later. Use `P=linux-amd64` or `P=linux-arm64` on Linux.
+  the demo from. Use `P=linux-amd64` or `P=linux-arm64` on Linux.
 
   ```sh
   cd demo/tau2-live
-  # the latest published capsulectl release when you run this (capsule-cli's, and evidencebook's capsulectl/ of the same version)
-  V=$(curl -fsSIL -o /dev/null -w '%{url_effective}' https://github.com/action-state-group/capsule-cli/releases/latest); V=${V##*/}; P=darwin-arm64
+  # V: the newest capsulectl version that capsule-cli and evidencebook have both published, found when you run this
+  # (a failed lookup, such as no network, leaves V empty: the check below stops there)
+  V=$(for t in $(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*' \
+        | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
+      a=$(curl -sSIL -o /dev/null -w '%{http_code}' https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$t/SHA256SUMS) || exit 1
+      [ "$a" = 404 ] && continue; [ "$a" = 200 ] || exit 1
+      b=$(curl -sSIL -o /dev/null -w '%{http_code}' https://github.com/action-state-group/capsule-cli/releases/download/$t/SHA256SUMS) || exit 1
+      [ "$b" = 404 ] && continue; [ "$b" = 200 ] || exit 1
+      echo "$t"; break
+    done)
+  [ -n "$V" ] || { echo "no capsulectl release that both repositories have published was found"; false; }
+  P=darwin-arm64
   CLI=https://github.com/action-state-group/capsule-cli/releases/download/$V
   EB=https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$V
   mkdir -p .tools/bin .tools/plugins .tools/dl/cli .tools/dl/eb

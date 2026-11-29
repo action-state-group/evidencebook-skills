@@ -49,8 +49,11 @@ n=$(( $(cat "$STUB_DIR/opened" 2>/dev/null || echo 0) + 1 )); echo $n >"$STUB_DI
     "ditto": 'echo "ditto $*" >>"$STUB_LOG"; exit 1',
     # a release file under $STUB_DIR/releases/<repository>/<tag>/ is served; anything else is not reached
     "curl": r'''echo "curl $*" >>"$STUB_LOG"
-url=${!#}; out=""; while [ $# -gt 0 ]; do [ "$1" != -o ] || out=$2; shift; done
+args=" $* "; url=${!#}; out=""; while [ $# -gt 0 ]; do [ "$1" != -o ] || out=$2; shift; done
 rel=${url#https://github.com/action-state-group/}; rel=${rel/\/releases\/download\//\/}
+# $STUB_DIR/curl-fail holds a URL fragment that cannot be reached (no network); -w asks for the status code of a probe
+[ ! -s "$STUB_DIR/curl-fail" ] || case "$url" in *"$(cat "$STUB_DIR/curl-fail")"*) echo "curl: (6) Could not resolve host" >&2; exit 6 ;; esac
+case "$args" in *" -w "*) if [ "$rel" != "$url" ] && [ -f "$STUB_DIR/releases/$rel" ]; then printf 200; else printf 404; fi; exit 0 ;; esac
 if [ "$rel" != "$url" ] && [ -f "$STUB_DIR/releases/$rel" ]; then cp "$STUB_DIR/releases/$rel" "$out"; exit 0; fi
 echo "curl: (6) Could not resolve host" >&2; exit 6''',
     "npm": 'echo "npm $*" >>"$STUB_LOG"',
@@ -306,7 +309,7 @@ def fresh(mac):
     return mac
 
 
-CHANGES = re.compile(r"^(brew install|git clone|git -C \S+ checkout|go build|curl (?!-fsSIL )|npm install|osascript|ditto"
+CHANGES = re.compile(r"^(brew install|git clone|git -C \S+ checkout|go build|curl (?!-sSIL )|npm install|osascript|ditto"
                      r"|capsulectl plugin install)")
 
 
@@ -358,7 +361,7 @@ def test_a_repository_off_its_pin_is_moved(mac):
 
 # ---- capsulectl from its release (#435) -------------------------------------------------------------------------------
 def _downloads(mac) -> list[str]:
-    return [c.split()[-1] for c in mac.calls() if c.startswith("curl ") and "/releases/download/" in c and "-fsSIL" not in c]
+    return [c.split()[-1] for c in mac.calls() if c.startswith("curl ") and "/releases/download/" in c and " -w " not in c]
 
 
 def _release_urls() -> list[str]:
@@ -741,6 +744,40 @@ def test_the_latest_release_both_repositories_published_is_resolved_when_it_runs
     assert _resolved(mac)["capsulectl"] == "v0.1.8" and _resolved(mac)["capsule-cli"] == "a" * 40
     assert _resolved(mac)["evidencebook"] == "b" * 40 and _resolved(mac)["capsule-engine"] == PIN["CAPSULE_ENGINE_PIN"]
     assert "Latest published: capsulectl v0.1.8" in run.stdout
+
+
+def test_a_common_release_beyond_the_fifth_newest_tag_is_found(fresh):
+    mac = fresh
+    for n in range(8, 14):  # six newer tags that only evidencebook has
+        mac.tag("evidencebook", f"capsulectl/v0.1.{n}", "9" * 40)
+    run = mac.run()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _resolved(mac)["capsulectl"] == CORE_V
+
+
+def test_a_probe_that_fails_stops_the_set_up_and_never_picks_an_older_release(fresh):
+    mac = fresh
+    mac.add_release("v0.1.8", "a" * 40, "b" * 40)
+    (mac.stubs / "curl-fail").write_text("capsulectl/v0.1.8/")  # the newest release cannot be asked about: no network
+    run = mac.run()
+    assert run.returncode != 0 and "could not ask GitHub whether evidencebook capsulectl/v0.1.8 is published" in run.stderr
+    assert not (mac.demo / "resolved.txt").exists() and not [c for c in mac.calls() if CHANGES.match(c)]
+
+
+def test_the_tau2_readme_finds_the_same_common_release(fresh):
+    """demo/tau2-live/README.md's V=$(...) block, run on the stand-in GitHub: the newest version both published."""
+    readme = (HERE.parent / "tau2-live" / "README.md").read_text()
+    block = readme[readme.index("  V=$(for t in"):readme.index("    done)", readme.index("  V=$(for t in")) + len("    done)")]
+    mac = fresh
+    mac.tag("evidencebook", "capsulectl/v0.1.8", "8" * 40)  # tagged by evidencebook only, nothing published
+    run = subprocess.run(["/bin/bash", "-c", block + '\necho "V=$V"'], env=mac.env, capture_output=True, text=True)
+    assert run.stdout.strip() == f"V={CORE_V}", run.stdout + run.stderr
+    mac.add_release("v0.1.8", "a" * 40, "b" * 40)
+    run = subprocess.run(["/bin/bash", "-c", block + '\necho "V=$V"'], env=mac.env, capture_output=True, text=True)
+    assert run.stdout.strip() == "V=v0.1.8", run.stdout + run.stderr
+    (mac.stubs / "curl-fail").write_text("capsulectl/v0.1.8/")
+    run = subprocess.run(["/bin/bash", "-c", block + '\necho "V=$V"'], env=mac.env, capture_output=True, text=True)
+    assert run.stdout.strip() == "V=", "a failed probe leaves V empty, never an older version"
 
 
 def test_no_published_release_stops_the_set_up_naming_it(fresh):
