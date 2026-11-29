@@ -26,8 +26,8 @@ jobs:
   unit:
     runs-on: ubuntu-latest
     env:
-      # tests/test_terms_studio.py checks the dataset `terms run` cites against AAC's own checker.
-      AAC_REF: 09d2a9cb6174baa4b66ee39fda3b8b8830e244c9
+      # tests/test_terms_studio.py checks the dataset `terms run` cites against AAC's own checker, at AAC's current main
+      # (evidencebook-skills#513: our own runs follow the siblings' main and print the commits they used).
       AAC_CHECKOUT: ${{ github.workspace }}/.deps/agent-action-capsule
     steps:
       - uses: actions/checkout@v4
@@ -36,9 +36,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/agent-action-capsule
-          ref: ${{ env.AAC_REF }}
+          ref: main
           path: .deps/agent-action-capsule
           persist-credentials: false
+      - name: the commit of agent-action-capsule main this run uses
+        run: |
+          echo "agent-action-capsule main at $(git -C .deps/agent-action-capsule rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -59,10 +62,8 @@ jobs:
       - run: python demo/ard/viewer_drift.py
 
   admission-engine:
-    # `terms test` on an admission pack, decided by a real capsule-engine build at a pinned commit.
+    # `terms test` on an admission pack, decided by a real capsule-engine built from capsule-engine's current main.
     runs-on: ubuntu-latest
-    env:
-      CAPSULE_ENGINE_REF: 08ac9fbe7dcc549056c58e584a6e509e6496bb74
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,7 +71,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/capsule-engine
-          ref: ${{ env.CAPSULE_ENGINE_REF }}
+          ref: main
           path: .deps/capsule-engine
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -83,6 +84,10 @@ jobs:
       - run: pip install -r requirements.txt
       - name: build capsule-engine
         run: |
+          # the test checks that every decision names this commit
+          sha=$(git -C .deps/capsule-engine rev-parse HEAD)
+          echo "CAPSULE_ENGINE_REF=$sha" >> "$GITHUB_ENV"
+          echo "capsule-engine main at $sha" | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/bin"
           (cd .deps/capsule-engine/go && go build -o "$RUNNER_TEMP/bin/capsule-engine" ./cmd/capsule-engine)
       - name: the admission sample, decided by the engine
@@ -91,11 +96,8 @@ jobs:
             python -m unittest tests.test_pack_schema.RealAdmissionEngine -v
 
   live-engine:
-    # `terms test` on a live pack, decided by the Python capsule-engine installed from a pinned
-    # commit (`packs evaluate` is on main, in no release yet).
+    # `terms test` on a live pack, decided by the Python capsule-engine installed from capsule-engine's current main.
     runs-on: ubuntu-latest
-    env:
-      CAPSULE_ENGINE_PY_REF: ef03127fef07c002187bd28999a6c09bd63c3f97
     steps:
       - uses: actions/checkout@v4
         with:
@@ -104,11 +106,16 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - name: install capsule-engine at the pinned commit
+      - name: install capsule-engine from main
         run: |
+          # resolved once, so the install and the test's check of the commit the engine names agree
+          sha=$(git ls-remote https://github.com/action-state-group/capsule-engine.git refs/heads/main | cut -f1)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "CAPSULE_ENGINE_PY_REF=$sha" >> "$GITHUB_ENV"
+          echo "capsule-engine main at $sha" | tee -a "$GITHUB_STEP_SUMMARY"
           python -m venv "$RUNNER_TEMP/engine"
           "$RUNNER_TEMP/engine/bin/pip" install \
-            "git+https://github.com/action-state-group/capsule-engine@${CAPSULE_ENGINE_PY_REF}#subdirectory=python"
+            "git+https://github.com/action-state-group/capsule-engine@${sha}#subdirectory=python"
       - name: the live sample, decided by the engine
         run: |
           CAPSULE_LIVE_ENGINE="$RUNNER_TEMP/engine/bin/capsule-engine" \
@@ -116,16 +123,8 @@ jobs:
 
   report-grades:
     runs-on: ubuntu-latest
-    env:
-      # `book report build --seal`, `book report check` and `--wording` are in
-      # capsulectl-book v0.1.0-rc46. The page check in tests/fresh_env_deals.sh
-      # needs a viewer that draws the contract report's row words, and the claim
-      # member `reason` (AAC evidence-result-v0 section 4.4) needs a capsule-cli
-      # whose vendored schema has it (rc48) and the viewer that draws it (go
-      # v0.20.0): evidencebook#740 moved capsulectl to both. capsule-cli is the
-      # release that plugin pairs with.
-      EVIDENCEBOOK_REF: ffba5c6832cd6130472234b0765f20fd746a15e8  # evidencebook#740: capsule-cli rc48, capsule-viewer go v0.20.0
-      CAPSULE_CLI_REF: 518d285cccf0a79c13581710ab1d9e4e3135524d  # v0.1.0-rc48
+    # evidencebook's capsulectl-book and capsule-cli's capsulectl, both built from their current main (evidencebook-skills#513);
+    # the commits are in the job summary. A main that does not build fails the job; there is no pin to fall back to.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -133,13 +132,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/evidencebook
-          ref: ${{ env.EVIDENCEBOOK_REF }}
+          ref: main
           path: .deps/evidencebook
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/capsule-cli
-          ref: ${{ env.CAPSULE_CLI_REF }}
+          ref: main
           path: .deps/capsule-cli
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -152,6 +151,9 @@ jobs:
       - run: pip install pyyaml rfc8785
       - name: build capsulectl and the capsulectl-book plugin
         run: |
+          for repo in evidencebook capsule-cli; do
+            echo "$repo main at $(git -C ".deps/$repo" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
           mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/plugins"
           chmod 755 "$RUNNER_TEMP/plugins"
           (cd .deps/capsule-cli && go build -o "$RUNNER_TEMP/bin/capsulectl" ./cmd/capsulectl)
@@ -169,16 +171,27 @@ jobs:
     # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh):
     # tests/bookfixture seeds a closed day into a book, report.sh builds the
     # eu-ai-act-obligations-report/v2 page with the mock judge, and headless Chrome shows its
-    # finding rows. Pinned to the released capsulectl and capsulectl-book the fixture's book
-    # log format is written for (tests/bookfixture/go.mod holds the library versions of that
-    # release).
+    # finding rows. capsulectl and capsulectl-book are built from capsule-cli's and evidencebook's current
+    # main (evidencebook-skills#513), so a change to the book log format that the fixture does not follow shows here
+    # first. tests/bookfixture/go.mod stays at fixed library versions: it is a library manifest between published
+    # libraries (a Go module builds only from versions its go.mod names, and `go mod tidy` rewrites it), not a run pin.
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      CAPSULECTL_VERSION: v0.1.0-rc52  # capsule-cli release and evidencebook release capsulectl/v0.1.0-rc52
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: action-state-group/evidencebook
+          ref: main
+          path: .deps/evidencebook
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: action-state-group/capsule-cli
+          ref: main
+          path: .deps/capsule-cli
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -187,21 +200,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: fetch capsulectl and the capsulectl-book plugin (released binaries, checked against SHA256SUMS)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: build capsulectl and the capsulectl-book plugin from main
         run: |
-          V="$CAPSULECTL_VERSION"; P=linux-amd64
-          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/plugins" "$RUNNER_TEMP/dl/cli" "$RUNNER_TEMP/dl/eb"
+          for repo in evidencebook capsule-cli; do
+            echo "$repo main at $(git -C ".deps/$repo" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/plugins"
           chmod 755 "$RUNNER_TEMP/plugins"
-          gh release download "$V" -R action-state-group/capsule-cli -D "$RUNNER_TEMP/dl/cli" \
-            -p SHA256SUMS -p "capsulectl-$V-$P"
-          (cd "$RUNNER_TEMP/dl/cli" && grep " capsulectl-$V-$P\$" SHA256SUMS | sha256sum -c -)
-          gh release download "capsulectl/$V" -R action-state-group/evidencebook -D "$RUNNER_TEMP/dl/eb" \
-            -p SHA256SUMS -p "capsulectl-book-$V-$P"
-          (cd "$RUNNER_TEMP/dl/eb" && grep " capsulectl-book-$V-$P\$" SHA256SUMS | sha256sum -c -)
-          install -m 755 "$RUNNER_TEMP/dl/cli/capsulectl-$V-$P" "$RUNNER_TEMP/bin/capsulectl"
-          install -m 755 "$RUNNER_TEMP/dl/eb/capsulectl-book-$V-$P" "$RUNNER_TEMP/plugins/capsulectl-book"
+          (cd .deps/capsule-cli && go build -o "$RUNNER_TEMP/bin/capsulectl" ./cmd/capsulectl)
+          (cd .deps/evidencebook/capsulectl && go build -o "$RUNNER_TEMP/plugins/capsulectl-book" ./cmd/capsulectl-book)
       - name: the eu-ai-act-obligations report, seeded, closed, built and drawn
         run: |
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
