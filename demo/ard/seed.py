@@ -186,9 +186,9 @@ def sample_made_line(took_s: float, held_from: float) -> str:
     windows end, a minute or two ahead of the clock; a seller's agent waits for it before it publishes its card
     (``flow.SellerAgent.wait_sample_held``). It names no "windows": the same command opens the Goose windows
     (evidencebook-skills#518)."""
-    at = datetime.fromtimestamp(held_from).astimezone().strftime("%H:%M:%S %Z")
-    return (f"Sample history made in {took_s:.0f} s. Each seller's card counts it from {at}; a seller window opened "
-            f"before then waits until {at.rsplit(' ', 1)[0]} to publish its card.")
+    when = datetime.fromtimestamp(held_from).astimezone()
+    return (f"Sample history made in {took_s:.0f} s. Each seller's card counts it from {when:%H:%M:%S %Z}; a seller "
+            f"window opened before then waits until {when:%H:%M:%S} to publish its card.")
 
 
 def _floor_minute(at: float) -> int:
