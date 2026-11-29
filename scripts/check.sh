@@ -292,7 +292,7 @@ ard_setup() {
   # and the History script built from it, through the helper setup.sh --main uses too (demo/ard/main_viewer.sh).
   mods="$deps/modfile/${eb_sha:0:12}-${viewer_sha:0:12}"
   deal=$(. demo/ard/main_viewer.sh
-    [[ -f "$mods/go.mod" ]] || viewer_modfile "$eb/capsulectl" "$vw" "$mods" >&2
+    if [[ ! -f "$mods/go.mod" ]]; then deps_lock; [[ -f "$mods/go.mod" ]] || viewer_modfile "$eb/capsulectl" "$vw" "$mods" >&2; deps_unlock; fi
     GOFLAGS="-modfile=$mods/go.mod" gobuild "$eb/capsulectl" capsulectl-deal "$eb_sha-$viewer_sha" ./cmd/capsulectl-deal)
   vm="$deps/viewer-main/$viewer_sha"
   if [[ ! -f "$vm/history-view.iife.js.sha256" ]]; then

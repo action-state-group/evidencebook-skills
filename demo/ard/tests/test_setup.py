@@ -91,6 +91,10 @@ fi
 if [ "$1" = install ] && [ -n "${GOBIN:-}" ]; then  # go install pkg@version: the binary reports that module version
   mkdir -p "$GOBIN"; last=${!#}; case "$last" in *@*) printf '%s\n' "${last##*@}" >"$GOBIN/capsule-engine" ;; esac
 fi
+if [ "$1 $2" = "mod edit" ]; then  # go mod edit -modfile=F -replace M=P: F gets the replace line (or the edit fails)
+  [ ! -f "$STUB_DIR/fail-modedit" ] || { echo "go: cannot edit" >&2; exit 1; }
+  f=${3#-modfile=}; echo "replace ${5%%=*} => ${5#*=}" >>"$f"
+fi
 if [ "$1" = build ]; then
   repo=$(basename "$PWD"); [ "$repo" != go ] || repo=$(basename "$(dirname "$PWD")")
   [ ! -f "$STUB_DIR/fail-build-$repo" ] || { echo "go build: $repo does not compile" >&2; exit 1; }
@@ -696,8 +700,9 @@ def test_main_builds_from_each_repositorys_main_and_records_the_commits(mainmac)
     # capsule-viewer main is what the receipt page and the History page are built from (#525): the plugins are built with
     # capsule-viewer/go replaced by its checkout (an alternate modfile, so evidencebook's own go.mod is never written), and
     # the History script is the one built from the same commit
-    assert any(c == f"go mod edit -modfile={mac.demo}/dist/modfile/go.mod -replace "
-                    f"github.com/action-state-group/capsule-viewer/go={mac.demo}/capsule-viewer/go" for c in mac.calls()), mac.calls()
+    assert any(re.fullmatch(re.escape(f"go mod edit -modfile={mac.demo}/dist/modfile.partial.") + r"\d+/go\.mod -replace "
+                            + re.escape(f"github.com/action-state-group/capsule-viewer/go={mac.demo}/capsule-viewer/go"), c)
+               for c in mac.calls()), mac.calls()
     assert any(c == f"release-build GOFLAGS=-modfile={mac.demo}/dist/modfile/go.mod" for c in mac.calls())
     assert (mac.demo / "evidencebook" / "capsulectl" / "go.mod").read_text() == "stand-in go.mod\n"
     assert mac.viewer_script() == f"script-{MAIN_SHA['capsule-viewer']}"
@@ -780,6 +785,16 @@ def test_a_build_stopped_midway_is_built_again_and_a_script_without_its_stamp_is
     assert run.returncode == 0, run.stdout + run.stderr
     assert any(c.startswith("release-build ") for c in mac.calls()) and "already built (capsule-cli" not in run.stdout
     assert (mac.demo / "viewer-main" / "built").read_text().strip() == MAIN_SHA["capsule-viewer"]
+
+
+def test_a_modfile_edit_that_fails_leaves_no_modfile_and_stops_the_set_up(mainmac):
+    mac = mainmac
+    _clone_capsule_cli(mac, MAIN_SHA["capsule-cli"])
+    (mac.stubs / "fail-modedit").write_text("")
+    run = mac.run(None, "--main")
+    assert run.returncode != 0 and "against capsule-viewer main" in run.stderr
+    assert not (mac.demo / "dist" / "modfile").exists() and not list((mac.demo / "dist").glob("modfile.partial*"))
+    assert not [c for c in mac.calls() if c.startswith("release-build")], "no plugin was built without the replacement"
 
 
 @pytest.mark.parametrize("fault", ["corrupted script", "checksum gone"])

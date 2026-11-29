@@ -13,10 +13,15 @@
 
 VIEWER_GO_MODULE=github.com/action-state-group/capsule-viewer/go
 
-viewer_modfile() {
-  local ctl=$1 viewer=$2 out=$3
-  mkdir -p "$out" && cp "$ctl/go.mod" "$ctl/go.sum" "$out/" \
-    && (cd "$ctl" && go mod edit -modfile="$out/go.mod" -replace "$VIEWER_GO_MODULE=$viewer/go")
+viewer_modfile() {  # built beside OUT_DIR, checked, and moved in whole: a stop midway never leaves a go.mod without its replacement
+  local ctl=$1 viewer=$2 out=$3 stage="$3.partial.$$"
+  rm -rf "$stage" && mkdir -p "$stage" && cp "$ctl/go.mod" "$ctl/go.sum" "$stage/" \
+    && (cd "$ctl" && go mod edit -modfile="$stage/go.mod" -replace "$VIEWER_GO_MODULE=$viewer/go") \
+    && grep -qF "$VIEWER_GO_MODULE => $viewer/go" "$stage/go.mod" \
+    && rm -rf "$out" && mv "$stage" "$out"
+  local rc=$?
+  rm -rf "$stage"
+  return $rc
 }
 
 viewer_history_bundle() {
