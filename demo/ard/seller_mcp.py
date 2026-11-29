@@ -189,12 +189,12 @@ class SellerEndpoint:
     def withdraw(self, deal_id: str, caller: str | None = None) -> str:
         wire.check_names(deal_id)
         caller = self._caller(caller)
-        if caller is not None and self._binding(deal_id) is None:
-            # nothing of this deal has reached this seller: no owner to protect, but an offer still on its way is refused
-            wire.tombstone(self.home, self.seller, deal_id)
-            return "unknown"
-        self._owner(deal_id, caller)
-        return wire.withdraw(self.home, self.seller, deal_id)
+
+        def mine() -> None:  # inside the deal's lock: a deal bound to another key is not this caller's to withdraw
+            b = self._binding(deal_id)
+            if caller is not None and b is not None and b["key"] != caller:
+                raise Refused("this deal is not bound to the key that signed the request")
+        return wire.withdraw(self.home, self.seller, deal_id, mine)
 
     # -- serving -----------------------------------------------------------------------------------------------
 

@@ -483,3 +483,16 @@ def test_a_withdrawal_that_comes_before_the_offer_refuses_the_offer_when_it_arri
         with pytest.raises(Refused, match="withdrawn"):
             a.put("alder", DEAL, kind, body)  # the upload that was on its way
     assert not wire.path(tmp_path, "alder", DEAL, "offer").exists()
+
+
+def test_a_withdrawal_is_one_step_under_the_deals_lock(tmp_path, signed):
+    a, b = _signed_link(tmp_path, signed, KEY_A), _signed_link(tmp_path, signed, KEY_B)
+    a.put("alder", DEAL, "from", b'{"buyer": "maya"}')
+    a.put("alder", DEAL, "offer", _offer(A))
+    assert wire.claim(tmp_path, "alder", DEAL) is True  # the seller took it
+    assert b.withdraw("alder", DEAL) == "uncertain"  # another key: refused, nothing touched
+    assert a.withdraw("alder", DEAL) == "already_accepted" and wire.path(tmp_path, "alder", DEAL, "offer").is_file()
+    ran = []
+    with pytest.raises(Refused, match="no"):
+        wire.withdraw(tmp_path, "alder", OTHER, check=lambda: (ran.append(1), (_ for _ in ()).throw(Refused("no")))[1])
+    assert ran == [1] and not wire.withdrawn(tmp_path, "alder", OTHER)  # a refused check leaves no mark

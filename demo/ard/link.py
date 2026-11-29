@@ -123,11 +123,12 @@ class SellerLink:
                 wire.write_atomic(self._queue(seller) / name, data)
                 names.append(name)
         self.flush(seller, FLUSH_S)
-        for name in names:  # refused by this flush or by another one that got there first
-            rejected = (self._queue(seller) / name).with_suffix(".rejected")
-            if rejected.exists():
-                raise Refused(f"{seller} did not take the {name.split('.')[2]}: {rejected.read_text()}")
-        return not any((self._queue(seller) / n).exists() for n in names)
+        with self._flushing(seller):  # nobody refuses or sends between these looks
+            for name in names:  # refused by this flush or by another one that got there first
+                rejected = (self._queue(seller) / name).with_suffix(".rejected")
+                if rejected.exists():
+                    raise Refused(f"{seller} did not take the {name.split('.')[2]}: {rejected.read_text()}")
+            return not any((self._queue(seller) / n).exists() for n in names)
 
     def put_file(self, seller: str, deal_id: str, kind: str, file: str | Path) -> bool:
         return self.put(seller, deal_id, kind, Path(file).read_bytes())

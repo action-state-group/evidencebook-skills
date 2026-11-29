@@ -173,12 +173,6 @@ def claim(home: Path, seller: str, deal_id: str) -> bool:
         return True
 
 
-def tombstone(home: Path, seller: str, deal_id: str) -> None:
-    """The buyer withdrew a deal that has nothing at this seller yet: an offer still on its way is refused when it arrives."""
-    with slot(home, seller, deal_id):
-        _withdrawn_mark(home, seller, deal_id).touch()
-
-
 def release(home: Path, seller: str, deal_id: str) -> None:
     """The seller did not take the offer it claimed (it refused it): the buyer may withdraw it again."""
     with slot(home, seller, deal_id):
@@ -199,9 +193,14 @@ def store(home: Path, seller: str, deal_id: str, kind: str, data: bytes) -> bool
         return True
 
 
-def withdraw(home: Path, seller: str, deal_id: str) -> str:
-    """The buyer takes its offer back: ``withdrawn``, ``already_accepted`` (the seller claimed it) or ``unknown``."""
+def withdraw(home: Path, seller: str, deal_id: str, check=None) -> str:
+    """The buyer takes its offer back: ``withdrawn``, ``already_accepted`` (the seller claimed it) or ``unknown`` (no offer
+    was there). All under the deal's lock, so an upload cannot land between the look and the removal: the offer and its
+    ``from`` go, and a mark makes any still on their way refused. ``check()``, if given, runs first, inside the lock, and
+    may refuse the withdrawal (it raises)."""
     with slot(home, seller, deal_id):
+        if check is not None:
+            check()
         if _claim_mark(home, seller, deal_id).exists():
             return "already_accepted"
         offer = path(home, seller, deal_id, "offer")
