@@ -48,9 +48,26 @@ def test_capsulectl_is_the_header_release():
     assert "CORE_V=$CAPSULECTL_VERSION" in SETUP
 
 
-def test_ci_runs_the_header_evidencebook():
-    m = re.search(r"EVIDENCEBOOK_REF: ([0-9a-f]{40})", CI.split("ard-demo:", 1)[1])
-    assert m and m.group(1) == _commit("evidencebook")
+def test_ci_runs_main_of_the_three_dependencies():
+    """evidencebook-skills#513: our own runs (CI included) build evidencebook, capsule-cli and capsule-engine from
+    their main and record the commits; the header's pins are the release set a person outside Action State installs.
+    The ard-demo job therefore carries no pin of those three, and no binary cache that a pin-shaped key could keep."""
+    job = CI.split("  ard-demo:", 1)[1].split("\n  tau2-live:", 1)[0]
+    for repo in ("evidencebook", "capsule-cli", "capsule-engine"):
+        assert re.search(rf"repository: action-state-group/{repo}\n\s+ref: main\n", job), f"ard-demo does not check out {repo} at main"
+    assert not re.search(r"(EVIDENCEBOOK_REF|CAPSULE_ENGINE_TAG|CAPSULECTL_VERSION):", job)
+    assert "actions/cache" not in job.split("steps:", 1)[1], "a binary cache would serve an older main"
+    assert "rev-parse HEAD" in job and "GITHUB_STEP_SUMMARY" in job, "the job must record the commits it built"
+
+
+def test_setup_main_mode_is_the_internal_path_and_never_falls_back():
+    """setup.sh --main resolves the three repositories at origin/main and records them; the default stays the pins."""
+    assert re.search(r"--main\) MAIN_MODE=1", SETUP) and "ARD_SETUP_MAIN" in SETUP
+    assert "if [ \"$MAIN_MODE\" = 1 ]; then capsulectl_main_step; else capsulectl_step; fi" in SETUP
+    for repo in ("evidencebook", "capsule-cli", "capsule-engine"):
+        assert f"at_commit {repo} origin/main built" in SETUP
+    assert "--main" in RUNBOOK and "resolved.txt" in RUNBOOK and "never falls back" in RUNBOOK
+    assert "--main" in (HERE / "testbed.sh").read_text()
 
 
 def test_the_code_pins_are_in_the_header():
@@ -71,12 +88,10 @@ def test_the_testbed_starts_the_witness_the_local_check_starts():
     assert pins == {"LOCAL_WITNESS_REF": testbed.CAPSULE_ANCHOR_PIN, "LOCAL_WITNESS_START_REF": testbed.LOCAL_WITNESS_START_PIN}
 
 
-def test_ci_installs_the_header_capsulectl():
-    """#383: the countersign upgrade's `countersign request` is capsulectl's own, the RUNBOOK's release (#435); the
-    tau2-live job installs the same one."""
-    for job in ("ard-demo:", "tau2-live:"):
-        m = re.search(r"CAPSULECTL_VERSION: (\S+)", CI.split(f"\n  {job}", 1)[1])
-        assert m and m.group(1) == _pin("CAPSULECTL_VERSION"), job
+def test_tau2_live_installs_the_header_capsulectl():
+    """#383: tau2-live installs the RUNBOOK's capsulectl release (#435); ard-demo builds main instead (#513, test above)."""
+    m = re.search(r"CAPSULECTL_VERSION: (\S+)", CI.split("\n  tau2-live:", 1)[1])
+    assert m and m.group(1) == _pin("CAPSULECTL_VERSION")
     tau2 = (HERE.parent / "tau2-live" / "README.md").read_text()
     assert f"V={_pin('CAPSULECTL_VERSION')};" in tau2, "tau2-live's README installs another capsulectl release"
 

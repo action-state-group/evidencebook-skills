@@ -72,6 +72,18 @@ esac''',
 if [ "$1 $2" = "version -m" ]; then
   [ -f "$3" ] || exit 1
   echo "	build	vcs.revision=$(cat "$3")"; echo "	build	vcs.modified=false"
+fi
+if [ "$1" = build ]; then
+  repo=$(basename "$PWD"); [ "$repo" != go ] || repo=$(basename "$(dirname "$PWD")")
+  [ ! -f "$STUB_DIR/fail-build-$repo" ] || { echo "go build: $repo does not compile" >&2; exit 1; }
+  out=""; ld=""; shift
+  while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; -ldflags) ld=$2; shift ;; esac; shift; done
+  if [ "$repo" = capsule-cli ]; then  # capsulectl: its version and commit are the -X flags
+    v=$(sed -n 's/.*CLIVersion=\([^ ]*\).*/\1/p' <<<"$ld"); c=$(sed -n 's/.*CLICommit=\([^ ]*\).*/\1/p' <<<"$ld")
+    mkdir -p "$(dirname "$out")"; printf '#!/bin/bash\n%s\n' "$(cat "$STUB_DIR/core-body" | sed "s/@V@/$v/; s/@C@/$c/")" >"$out"; chmod +x "$out"
+  else  # capsule-engine: the binary holds the commit it was built at
+    cat ../.git/HEAD-stub >"$out"
+  fi
 fi''',
     # a checkout is a folder with .git/HEAD-stub (its commit) and, when it has changes, .git/dirty
     "git": r'''echo "git $*" >>"$STUB_LOG"
@@ -79,12 +91,12 @@ if [ "$1" = clone ]; then d=${!#}; mkdir -p "$d/.git"; echo 0000 >"$d/.git/HEAD-
 [ "$1" = -C ] || exit 0
 d=$2; shift 2
 case "$1" in
-  rev-parse) if [ "$2" = HEAD ]; then cat "$d/.git/HEAD-stub"; elif [ "$2" = --short=7 ]; then cut -c1-7 "$d/.git/HEAD-stub"; else echo "$STUB_MAIN"; fi ;;
+  rev-parse) if [ "$2" = HEAD ]; then cat "$d/.git/HEAD-stub"; elif [ "$2" = --short=7 ]; then cut -c1-7 "$d/.git/HEAD-stub"; else cat "$d/.git/main-stub" 2>/dev/null || echo "$STUB_MAIN"; fi ;;
   status) cat "$d/.git/dirty" 2>/dev/null; true ;;
   checkout) echo "${!#}" >"$d/.git/HEAD-stub" ;;
 esac''',
 }
-FORMULA = {"node": "node npm", "rust": "cargo", "tmux": "tmux"}
+FORMULA = {"node": "node npm", "rust": "cargo", "tmux": "tmux", "gnu-tar": "gtar"}
 EXTENSIONS = ("developer", "computercontroller", "skills")
 
 
@@ -178,8 +190,9 @@ def mac(tmp_path):
         _exe(stubs / "templates" / name, STUBS.get(name, "exit 0"))
     for formula, cmds in FORMULA.items():
         (stubs / "templates" / f"formula-{formula}").write_text(cmds)
-    for name in ("node", "tmux"):
+    for name in ("node", "tmux", "gtar"):
         _exe(stubs / name, "exit 0")
+    (stubs / "core-body").write_text(_core("@V@", "@C@"))
     (stubs / "goose-version").write_text(PIN["GOOSE_VERSION"] + "\n")
 
     demo = home / "ard-demo"
@@ -190,7 +203,7 @@ def mac(tmp_path):
     (skills / ".venv" / "bin").mkdir(parents=True)
     # with $STUB_DIR/venv-cut the venv was cut short: no pip and no packages, until pip installs them
     # the witness check (witness_check.py) says $STUB_DIR/witness-out and exits with $STUB_DIR/witness-rc
-    _exe(skills / ".venv" / "bin" / "python", f'''case "${{1:-}}" in */witness_check.py)
+    _exe(skills / ".venv" / "bin" / "python", f'''case "${{1:-}}" in */testbed.py) echo "testbed.py $*" >>"$STUB_LOG"; exit 0 ;; */witness_check.py)
   echo "witness-check $ARD_EVIDENCEBOOK $CAPSULECTL_DEAL" >>"$STUB_LOG"
   cat "$STUB_DIR/witness-out" 2>/dev/null || echo "Action State's witness took a test stamp."
   exit "$(cat "$STUB_DIR/witness-rc" 2>/dev/null || echo 0)" ;;
@@ -247,9 +260,9 @@ exec {sys.executable} "$@"''')
     m.home, m.demo, m.stubs, m.log, m.env, m.goose_config = home, demo, stubs, log, env, goose / "config.yaml"
     m.local_bin, m.plugins, m.release = local_bin, plugins, _release(stubs)
 
-    def run(stdin: str | None = None) -> subprocess.CompletedProcess:
+    def run(stdin: str | None = None, *args: str, script: Path = SCRIPT) -> subprocess.CompletedProcess:
         log.write_text("")
-        return subprocess.run(["/bin/bash", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=120,
+        return subprocess.run(["/bin/bash", str(script), *args], env=env, capture_output=True, text=True, timeout=120,
                               input=stdin if stdin is not None else "")
     m.run = run
     m.calls = lambda: log.read_text().splitlines()
@@ -545,3 +558,144 @@ def test_a_witness_that_takes_no_stamp_stops_the_set_up(mac):
     assert "Set-up stopped: Action State's witness answered but refused a test stamp (HTTP 409)." in run.stderr
     assert "The details are in /tmp/x.log." in run.stderr
     assert "Set-up is done" not in run.stdout
+
+
+# ---- --main: our own runs build from the three repositories' main (#513) ----------------------------------------------
+MAIN_SHA = {"evidencebook": "1" * 40, "capsule-cli": "2" * 40, "capsule-engine": "3" * 40}
+DEPS = ("evidencebook", "capsule-cli", "capsule-engine")
+
+
+def _release_build_stub(mac) -> None:
+    """evidencebook's capsulectl/scripts/release-build.sh as a stand-in: it writes the launchers and the two view
+    archives at VERSION, stamped with COMMIT, as the real one does; $STUB_DIR/fail-build-evidencebook makes it fail."""
+    d = mac.demo / "evidencebook" / "capsulectl" / "scripts"
+    d.mkdir(parents=True, exist_ok=True)
+    out = mac.stubs / "views"
+    out.mkdir(exist_ok=True)
+    (out / "standard-history.tgz").write_bytes(_tgz("standard-history-module"))
+    (out / "deal-view.tgz").write_bytes(_tgz("capsulectl-deal.d"))
+    _exe(d / "release-build.sh", r'''echo "release-build $*" >>"$STUB_LOG"
+[ ! -f "$STUB_DIR/fail-build-evidencebook" ] || { echo "release-build: does not compile" >&2; exit 1; }
+v=$1; c=$2; o=$3; mkdir -p "$o"
+for n in book deal; do printf '#!/bin/bash\necho "capsulectl-%s %s (commit %s)"\n' $n "$v" "$c" >"$o/capsulectl-$n-$v-darwin-arm64"
+  chmod +x "$o/capsulectl-$n-$v-darwin-arm64"; done
+cp "$STUB_DIR/views/standard-history.tgz" "$o/standard-history-$v.tar.gz"; cp "$STUB_DIR/views/deal-view.tgz" "$o/deal-view-$v.tar.gz"''')
+
+
+@pytest.fixture
+def mainmac(mac):
+    """A Mac whose three repositories' mains are ahead of the pins and that has not built them yet (capsule-cli is
+    not cloned at all)."""
+    for repo, sha in MAIN_SHA.items():
+        if repo != "capsule-cli":
+            (mac.demo / repo / ".git" / "main-stub").write_text(sha + "\n")
+    mac.set_main = lambda repo, sha: (mac.demo / repo / ".git" / "main-stub").write_text(sha + "\n")
+    (mac.demo / "capsule-engine" / "go").mkdir(exist_ok=True)
+    _release_build_stub(mac)
+    # the clone stand-in leaves a checkout whose main is MAIN_SHA's (the stub's origin/main for a new clone)
+    return mac
+
+
+def _resolved(mac) -> dict[str, str]:
+    return dict(line.split(": ") for line in (mac.demo / "resolved.txt").read_text().splitlines())
+
+
+def _go_main(mac) -> None:
+    mac.stubs.joinpath("core-body").write_text(_core("@V@", "@C@"))
+
+
+def _clone_capsule_cli(mac, sha: str) -> None:
+    (mac.demo / "capsule-cli" / ".git").mkdir(parents=True, exist_ok=True)
+    (mac.demo / "capsule-cli" / ".git" / "HEAD-stub").write_text("0" * 40 + "\n")
+    (mac.demo / "capsule-cli" / ".git" / "main-stub").write_text(sha + "\n")
+
+
+def test_main_builds_from_each_repositorys_main_and_records_the_commits(mainmac):
+    mac = mainmac
+    _clone_capsule_cli(mac, MAIN_SHA["capsule-cli"])
+    run = mac.run(None, "--main")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _resolved(mac) == {"mode": "main", **MAIN_SHA}
+    for repo, sha in MAIN_SHA.items():
+        assert (mac.demo / repo / ".git" / "HEAD-stub").read_text().strip() == sha
+        assert sha in run.stdout  # printed in full
+    short = MAIN_SHA["capsule-cli"][:7]
+    assert _installed(mac)[0] == f"capsulectl main-{short} (commit {MAIN_SHA['capsule-cli']})"
+    assert _installed(mac)[1:] == [f"capsulectl-{n} main-{MAIN_SHA['evidencebook'][:7]} (commit {MAIN_SHA['evidencebook']})"
+                                   for n in ("book", "deal")]
+    assert (mac.demo / "bin" / "capsule-engine").read_text().strip() == MAIN_SHA["capsule-engine"]
+    assert not [c for c in mac.calls() if c.startswith("curl ") and "/releases/download/" in c], "no release download"
+    assert run.stdout.rstrip().endswith('Next: "Before each run" in the RUNBOOK.')
+
+
+def test_main_run_again_builds_nothing_and_a_moved_main_is_built(mainmac):
+    mac = mainmac
+    _clone_capsule_cli(mac, MAIN_SHA["capsule-cli"])
+    assert mac.run(None, "--main").returncode == 0
+    run = mac.run(None, "--main")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert not [c for c in mac.calls() if CHANGES.match(c) and not c.startswith("git -C") and "checkout" not in c]
+    assert "already built" in run.stdout
+    # main moves: every moved repository is rebuilt and the record names the new commits
+    moved = {"evidencebook": "4" * 40, "capsule-cli": "5" * 40, "capsule-engine": "6" * 40}
+    for repo, sha in moved.items():
+        mac.set_main(repo, sha)
+    run = mac.run(None, "--main")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _resolved(mac) == {"mode": "main", **moved}
+    assert _installed(mac)[0].endswith(f"(commit {moved['capsule-cli']})")
+    assert (mac.demo / "bin" / "capsule-engine").read_text().strip() == moved["capsule-engine"]
+
+
+@pytest.mark.parametrize("repo,named", [("capsule-cli", "capsulectl from capsule-cli main"),
+                                        ("evidencebook", "the book and deal plugins from evidencebook main"),
+                                        ("capsule-engine", "capsule-engine")])
+def test_a_main_that_does_not_build_stops_the_set_up_and_never_falls_back(mainmac, repo, named):
+    mac = mainmac
+    _clone_capsule_cli(mac, MAIN_SHA["capsule-cli"])
+    assert mac.run(None, "--main").returncode == 0  # a warm cache: the previous binaries are there
+    before = (mac.local_bin / "capsulectl").read_text(), (mac.demo / "bin" / "capsule-engine").read_text()
+    for r, sha in (("evidencebook", "7" * 40), ("capsule-cli", "8" * 40), ("capsule-engine", "9" * 40)):
+        mac.set_main(r, sha)
+    (mac.stubs / f"fail-build-{repo}").write_text("")
+    run = mac.run(None, "--main")
+    assert run.returncode != 0
+    assert f"Set-up stopped while " in run.stderr and named in run.stderr, run.stderr
+    assert not [c for c in mac.calls() if c.startswith("curl ") and "/releases/download/" in c]
+    assert "Set-up is done" not in run.stdout
+    # the record still names the last good run's commits, never the failed ones
+    assert _resolved(mac)["mode"] == "main" and "7" * 40 not in (mac.demo / "resolved.txt").read_text()
+
+
+@pytest.mark.parametrize("at_tip", [True, False])
+def test_main_never_builds_from_a_checkout_with_changes_of_its_own(mainmac, at_tip):
+    mac = mainmac
+    _clone_capsule_cli(mac, MAIN_SHA["capsule-cli"])
+    assert mac.run(None, "--main").returncode == 0
+    for r, sha in (("evidencebook", "4" * 40), ("capsule-cli", "5" * 40), ("capsule-engine", "6" * 40)):
+        mac.set_main(r, sha)
+    if at_tip:  # the checkout already is at main's tip, with an edit: the early "already at" exit must not skip the guard
+        (mac.demo / "capsule-engine" / ".git" / "HEAD-stub").write_text("6" * 40 + "\n")
+    (mac.demo / "capsule-engine" / ".git" / "dirty").write_text(" M go/cmd/capsule-engine/main.go\n")
+    (mac.demo / "bin" / "capsule-engine").unlink()  # a missing binary is what would send it to the build
+    run = mac.run(None, "--main")
+    assert run.returncode != 0 and "has changes of its own" in run.stderr, run.stdout + run.stderr
+    assert not [c for c in mac.calls() if c.startswith("go build")]
+
+
+def test_the_default_is_the_pinned_release_and_says_so_in_its_record(mac):
+    assert mac.run().returncode == 0
+    assert _resolved(mac) == {"mode": "release", "evidencebook": PIN["EVIDENCEBOOK_PIN"],
+                              "capsule-cli": PIN["CAPSULE_CLI_PIN"], "capsule-engine": PIN["CAPSULE_ENGINE_PIN"]}
+
+
+def test_the_testbed_passes_main_to_the_set_up(mainmac):
+    mac = mainmac
+    _clone_capsule_cli(mac, MAIN_SHA["capsule-cli"])
+    run = mac.run(None, "--main", "--witness", "local", script=HERE / "testbed.sh")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _resolved(mac)["mode"] == "main"
+    assert any(c.endswith("testbed.py up --witness local") for c in mac.calls())
+    run = mac.run(None, "--witness", "local", script=HERE / "testbed.sh")  # without it: back to the pins, as before
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert _resolved(mac)["mode"] == "release"

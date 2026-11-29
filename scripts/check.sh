@@ -285,19 +285,31 @@ local_witness() {
   cat "$out"
 }
 
-# ard_setup: the pinned evidencebook checkout and the binaries and Python environments ard-demo's two jobs use, in
-# the caller's locals eb, ce, deal, core, cpy and py (each is fetched or built once and kept in the cache).
+# main_sha REPO: the commit action-state-group/REPO's main is at now (a fresh ls-remote on every call, so the checkout
+# and build caches below, keyed by this commit, never serve an older main), printed to stderr as well.
+main_sha() {
+  local sha
+  sha=$(git ls-remote "https://github.com/action-state-group/$1.git" refs/heads/main | cut -f1)
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "check.sh: could not resolve $1's main" >&2; return 1; }
+  echo "ard-demo: $1 main at $sha" >&2
+  printf '%s\n' "$sha"
+}
+
+# ard_setup: evidencebook, capsule-cli and capsule-engine at their current main (evidencebook-skills#513: the
+# commits are printed), and the binaries and Python environments ard-demo's two jobs use, in the caller's locals eb,
+# ce, deal, core, cpy and py (each is fetched or built once per commit and kept in the cache). A main that does not
+# build fails the job; there is no pin to fall back to.
 ard_setup() {
-  local w=tests.yml eb_ref ce_tag v anchor_ref
-  eb_ref=$(pin $w ard-demo EVIDENCEBOOK_REF)
-  v=$(pin $w ard-demo CAPSULECTL_VERSION)
-  ce_tag=$(pin $w ard-demo CAPSULE_ENGINE_TAG)
-  eb=$(checkout evidencebook "$eb_ref")
-  ce=$(engine "$ce_tag")
-  # capsulectl-deal and capsulectl itself (the countersign upgrade's `countersign request`, #383): the release the
-  # RUNBOOK installs, as CI installs it (#435).
-  deal=$(release evidencebook "capsulectl/$v" "capsulectl-deal-$v-$plat")
-  core=$(release capsule-cli "$v" "capsulectl-$v-$plat")
+  local eb_sha cli_sha ce_sha anchor_ref
+  eb_sha=$(main_sha evidencebook)
+  cli_sha=$(main_sha capsule-cli)
+  ce_sha=$(main_sha capsule-engine)
+  eb=$(checkout evidencebook "$eb_sha")
+  ce=$(engine "$ce_sha")
+  # capsulectl-deal and capsulectl itself (the countersign upgrade's `countersign request`, #383), built from main as
+  # tests.yml's ard-demo job builds them.
+  deal=$(gobuild "$eb/capsulectl" capsulectl-deal "$eb_sha" ./cmd/capsulectl-deal)
+  core=$(gobuild "$(checkout capsule-cli "$cli_sha")" capsulectl "$cli_sha" ./cmd/capsulectl)
   # The demo's countersigner (demo/ard/countersigner.py) at its own pin, installed here: the end-to-end step below
   # reaches no host but this machine, so it cannot install capsule-anchor itself.
   anchor_ref=$(sed -n 's/^ANCHOR_REF = "\([0-9a-f]*\)"$/\1/p' demo/ard/countersigner.py)
