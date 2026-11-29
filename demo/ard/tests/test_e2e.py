@@ -338,6 +338,7 @@ def test_two_deals_a_ruled_dispute_limits_the_seller_in_deal_2(world):
 
     # a buyer who holds no ruling: LIMIT from the card alone (Steven's #280 rule)
     second = pt.Party(w["home"], "second-buyer").create("person")
+    import finder
     finder.attach(w["home"], second)  # a second buyer signs with its own deal key
     ev2, a2 = _assess(w, second)["kestrel"]
     assert a2.verdict == "LIMIT" and a2.reasons == ["disputes-against"], a2.reasons
@@ -478,6 +479,7 @@ def test_a_seller_window_closed_at_pay_time_delivers_when_it_reopens(world):
 
     w = world
     second = pt.Party(w["home"], "second-buyer").create("person")
+    finder.attach(w["home"], second)
     ev, a = _assess(w, second)["alder"]
     assert a.verdict == "GO"
     w["agents"]["alder"].stop()  # the window closes
@@ -515,6 +517,8 @@ def test_a_silent_seller_is_read_from_the_records_it_signed_that_the_buyer_holds
 
     w = world
     second = pt.Party(w["home"], "second-buyer").create("person")
+    import finder
+    finder.attach(w["home"], second)  # a second buyer signs with its own deal key
     ev, a = _assess(w, second)["alder"]
     assert a.verdict == "GO"
     deal, shipped = _buy(w, "alder", a, second)
