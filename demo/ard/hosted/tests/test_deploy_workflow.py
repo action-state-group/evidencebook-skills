@@ -64,3 +64,13 @@ def test_the_approved_commit_is_fixed_before_approval_and_the_build_precedes_aut
 def test_the_credential_file_is_kept_out_of_the_image_context():
     ignore = (WF.parents[2] / "demo" / "ard" / "hosted" / "Dockerfile.dockerignore").read_text().split()
     assert "gha-creds-*.json" in ignore and "**/gha-creds-*.json" in ignore
+
+
+def test_the_ci_image_job_builds_and_smokes_but_never_pushes_or_authenticates():
+    d = yaml.safe_load((WF.parent / "fast.yml").read_text())
+    job = d["jobs"]["hosted-image"]
+    text = " ".join(str(s.get("run", "")) + str(s.get("uses", "")) for s in job["steps"])
+    assert "smoke.sh" in text and "docker build" in text
+    for bad in ("docker push", "gcloud", "google-github-actions", "secrets.", "id-token"):
+        assert bad not in text and bad not in str(job.get("permissions", ""))
+    assert "permissions" not in job or job["permissions"] in (None, {"contents": "read"})  # the workflow's read-only default

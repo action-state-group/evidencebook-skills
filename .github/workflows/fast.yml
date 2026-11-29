@@ -69,6 +69,42 @@ jobs:
       - run: pip install pytest cryptography pyyaml rfc8785 "mcp==2.3.0"
       - run: python -m pytest -q demo/ard/hosted/tests
 
+  hosted-image:
+    # The hosted sellers' image (demo/ard/hosted, evidencebook-skills#526) built on the amd64 runner Cloud Run's platform shares,
+    # seeded and served in a container, and smoke-checked; no registry, no credentials, no deploy. Runs only for a change under
+    # demo/ard/hosted/ (the build fetches the latest published releases, which is slow).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Did this change touch demo/ard/hosted?
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            pull_request) from=$BASE ;;
+            push) from=$BEFORE ;;
+            *) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if git diff --name-only "$from" HEAD -- demo/ard/hosted .github/workflows/fast.yml | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "no change under demo/ard/hosted: skipped"
+          fi
+      - name: "Build the image (no layer cache, it resolves the latest releases)"
+        if: steps.changed.outputs.run == 'true'
+        run: docker build --no-cache --build-arg "DEMO_SHA=$(git rev-parse HEAD)" -f demo/ard/hosted/Dockerfile -t ard-hosted-ci .
+      - name: Seed, serve and smoke-check the container
+        if: steps.changed.outputs.run == 'true'
+        run: demo/ard/hosted/smoke.sh ard-hosted-ci "$(git rev-parse HEAD)"
+
   admission-engine:
     # `terms test` on an admission pack, decided by a real capsule-engine built from capsule-engine's current main.
     runs-on: ubuntu-latest
