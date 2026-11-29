@@ -89,7 +89,7 @@ def test_the_testbed_section_runs_re_enters_and_shuts_down_without_goose_desktop
     assert "testbed.sh --agents cli" in section and "agents: cli" in section and "`agents: desktop`, the default" in section
     assert "testbed.py reopen --agents cli" in section and "testbed.py down)" in section
     assert "Ctrl-C twice" in section and "add `--agents cli` to the command" in section
-    assert "ard-testbed attach -t ard-testbed" in section and "tmux attach" not in section.replace("tmux -L ard-testbed attach", "")
+    assert "ard-testbed attach -t ard-testbed" in section and "tmux attach" not in section.replace("tmux -L ard-testbed attach", "").replace("a plain `tmux attach` will not find it", "")
     quit_section = RUNBOOK.split("## Quit and re-entry", 1)[1].split("\n## ", 1)[0]
     assert "testbed.py reopen --agents cli" in quit_section and "Ctrl-C twice" in quit_section
     # what the RUNBOOK names is what testbed.py has: the flag, the modes, the windows and the line `up` prints

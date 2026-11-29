@@ -276,7 +276,7 @@ def open_windows(env: dict[str, str], rail: str) -> int:
 # -- the agents as goose command line sessions (evidencebook-skills#447) ----------------------------------------------------
 
 def agent_window(role: str) -> str:
-    return role.capitalize() + " (agent)" if role != "adjudicator" else "Adjudicator (agent)"
+    return role.capitalize() + " (agent)"
 
 
 def _open_windows_module():
