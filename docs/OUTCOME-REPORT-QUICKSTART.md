@@ -6,22 +6,19 @@ day's recorded conversations against that pack's rubric, seals the result and
 renders it. The output, an **outcome report**, is a
 self-contained **`report.html`** you open offline in any browser; the sealed
 bytes are verified in your browser, with nothing server-side to trust. This page builds it
-from nothing, using only released binaries and one named commit of this
+from nothing, using only the latest released binaries and the current `main` of this
 repository.
 
-## Versions this page was run on
+## Versions
 
-| Piece | Version | Where |
-| --- | --- | --- |
-| `capsulectl` | `v0.1.0-rc52` | [capsule-cli releases](https://github.com/action-state-group/capsule-cli/releases/tag/v0.1.0-rc52) |
-| `capsulectl-book` plugin | `v0.1.0-rc52` | [evidencebook release `capsulectl/v0.1.0-rc52`](https://github.com/action-state-group/evidencebook/releases/tag/capsulectl%2Fv0.1.0-rc52) |
-| `evidencebook-skills` (pack compiler, `report.sh`, skill scripts) | commit `b972d67` | this repository; it has no tags |
-
-`capsulectl` and the plugin must be the same release: `plugin install` refuses
-a mismatch. The checkout pin is the commit whose `tests/bookfixture` writes the
-book log that rc52 reads. When a newer pair exists, use it (the commands do not
-change, but move the checkout pin too) and re-check that step 6's report says
-`"verification":"pass"`.
+Nothing on this page is pinned: step 1 asks GitHub for the latest `capsulectl`
+release when you run it (the newest one that both capsule-cli and evidencebook
+have published) and installs that, and step 2 takes the current `main` of this
+repository, which is tested against that release. `capsulectl` and the book
+plugin must be the same release: `plugin install` refuses a mismatch, and the
+steps below use one variable, `V`, for both. If a step fails on a release newer
+than the one this page was last run on, say so in an issue on this repository
+instead of trying an older release by hand.
 
 ## Prerequisites
 
@@ -35,35 +32,52 @@ and checksum command.
 
 ## 1. Install `capsulectl` and the book plugin
 
-Download both binaries for your platform (`darwin-arm64`, `linux-amd64` or
-`linux-arm64`), check them against the release's `SHA256SUMS` (the plugin's
-lists other binaries too, so the check names the one file), and install the
-plugin:
+Find the latest release, download both binaries for your platform
+(`darwin-arm64`, `linux-amd64` or `linux-arm64`), check them against the
+release's `SHA256SUMS` (the plugin's lists other binaries too, so the check
+names the one file), and install the plugin. The first command stops with a
+message, and sets nothing, if GitHub cannot be asked or has no release that both
+repositories published; stop there instead of picking a version yourself.
 
-```console
-$ gh release download v0.1.0-rc52 --repo action-state-group/capsule-cli \
-    -p 'capsulectl-v0.1.0-rc52-darwin-arm64' -p SHA256SUMS
-$ grep darwin-arm64 SHA256SUMS | shasum -a 256 -c
-$ mkdir -p ~/.local/bin && export PATH="$HOME/.local/bin:$PATH"
-$ install -m 0755 capsulectl-v0.1.0-rc52-darwin-arm64 ~/.local/bin/capsulectl
-$ gh release download capsulectl/v0.1.0-rc52 --repo action-state-group/evidencebook \
-    -p 'capsulectl-book-v0.1.0-rc52-darwin-arm64' -p SHA256SUMS --clobber
-$ grep ' capsulectl-book-v0.1.0-rc52-darwin-arm64$' SHA256SUMS | shasum -a 256 -c
-$ install -m 0755 capsulectl-book-v0.1.0-rc52-darwin-arm64 ./capsulectl-book
-$ capsulectl plugin install ./capsulectl-book
+```sh
+V=$(
+  for t in $(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*' \
+        | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
+    a=$(curl -sSIL -o /dev/null -w '%{http_code}' "https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$t/SHA256SUMS") \
+      || { echo "could not ask GitHub about evidencebook capsulectl/$t" >&2; exit 1; }
+    [ "$a" = 404 ] && continue
+    [ "$a" = 200 ] || { echo "GitHub answered $a about evidencebook capsulectl/$t" >&2; exit 1; }
+    b=$(curl -sSIL -o /dev/null -w '%{http_code}' "https://github.com/action-state-group/capsule-cli/releases/download/$t/SHA256SUMS") \
+      || { echo "could not ask GitHub about capsule-cli $t" >&2; exit 1; }
+    [ "$b" = 404 ] && continue
+    [ "$b" = 200 ] || { echo "GitHub answered $b about capsule-cli $t" >&2; exit 1; }
+    echo "$t"; break
+  done
+)
+: "${V:?no capsulectl release that both capsule-cli and evidencebook have published was found: stop here}"
+echo "capsulectl $V"
+gh release download "$V" --repo action-state-group/capsule-cli \
+    -p "capsulectl-$V-darwin-arm64" -p SHA256SUMS
+grep " capsulectl-$V-darwin-arm64\$" SHA256SUMS | shasum -a 256 -c
+mkdir -p ~/.local/bin && export PATH="$HOME/.local/bin:$PATH"
+install -m 0755 "capsulectl-$V-darwin-arm64" ~/.local/bin/capsulectl
+gh release download "capsulectl/$V" --repo action-state-group/evidencebook \
+    -p "capsulectl-book-$V-darwin-arm64" -p SHA256SUMS --clobber
+grep " capsulectl-book-$V-darwin-arm64\$" SHA256SUMS | shasum -a 256 -c
+install -m 0755 "capsulectl-book-$V-darwin-arm64" ./capsulectl-book
+capsulectl plugin install ./capsulectl-book
 ```
 
-`plugin install` prints `"version_check":"matches capsulectl v0.1.0-rc52"`.
-The release notes of each give a `gh attestation verify` command to check the
-build attestation too. `capsulectl book --help` now lists the book verbs
-(`book result build`, `book report build`, ...) that `report.sh` calls.
+`plugin install` prints `"version_check":"matches capsulectl <the version V
+printed>"`. The release notes of each give a `gh attestation verify` command to
+check the build attestation too. `capsulectl book --help` now lists the book
+verbs (`book result build`, `book report build`, ...) that `report.sh` calls.
 
 ## 2. Get the skill and pack
 
 ```console
 $ git clone https://github.com/action-state-group/evidencebook-skills.git
 $ cd evidencebook-skills
-$ git checkout b972d67
 $ python3 -m venv .venv && . .venv/bin/activate
 $ pip install --quiet jevals
 ```
@@ -113,9 +127,9 @@ $ capsulectl profile create --name tau2 --type jsonl --jsonl-path ./store \
     --checkpoint-signing-key-file checkpoint.seed --checkpoint-trusted-key "$(jq -r .public_key checkpoint.json)"
 ```
 
-`store init` comes after the cases are seeded (step 5): on rc52 it makes a new
-store a windowed shelf, and the fixture writes the single book log that
-`store init` then reads.
+`store init` comes after the cases are seeded (step 5): it makes a new store a
+windowed shelf, and the fixture writes the single book log that `store init`
+then reads.
 
 ## 5. Seal the 50 tau2 scenarios
 

@@ -18,9 +18,12 @@ obligations a single conversation can show).
 4. [A report with no judge](#4-a-report-with-no-judge)
 
 Dates in the sample outputs come from the run that produced them; yours will differ.
-Every command on this page was run top to bottom on macOS (arm64) against
-capsulectl and its book plugin `v0.1.0-rc31` (GitHub releases, checksums
-verified) and the `main` of this repository at the commit this page landed on.
+Nothing on this page is pinned to a version. The first command asks GitHub for
+the latest capsulectl release (the newest one that both capsule-cli and
+evidencebook have published), and the page uses `main` of this repository,
+which is tested against that release. Every command was last run top to bottom
+on macOS (arm64) against the release named in the status line at the end of this
+page.
 
 ## 1. Install
 
@@ -36,7 +39,23 @@ lose your login:
 
 ```sh
 umask 022 && mkdir quickstart && cd quickstart && mkdir bin book-dl
-V=v0.1.0-rc31; P=darwin-arm64
+V=$(
+  for t in $(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*' \
+        | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
+    a=$(curl -sSIL -o /dev/null -w '%{http_code}' "https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$t/SHA256SUMS") \
+      || { echo "could not ask GitHub about evidencebook capsulectl/$t" >&2; exit 1; }
+    [ "$a" = 404 ] && continue
+    [ "$a" = 200 ] || { echo "GitHub answered $a about evidencebook capsulectl/$t" >&2; exit 1; }
+    b=$(curl -sSIL -o /dev/null -w '%{http_code}' "https://github.com/action-state-group/capsule-cli/releases/download/$t/SHA256SUMS") \
+      || { echo "could not ask GitHub about capsule-cli $t" >&2; exit 1; }
+    [ "$b" = 404 ] && continue
+    [ "$b" = 200 ] || { echo "GitHub answered $b about capsule-cli $t" >&2; exit 1; }
+    echo "$t"; break
+  done
+)
+: "${V:?no capsulectl release that both capsule-cli and evidencebook have published was found: stop here}"
+echo "capsulectl $V"
+P=darwin-arm64
 gh release download $V --repo action-state-group/capsule-cli -p "capsulectl-$V-$P" -p SHA256SUMS
 grep "capsulectl-$V-$P" SHA256SUMS | shasum -a 256 -c
 gh release download capsulectl/$V --repo action-state-group/evidencebook -p "capsulectl-book-$V-$P" -p SHA256SUMS -D book-dl
@@ -68,8 +87,8 @@ capsulectl plugin install bin/capsulectl-book | jq -r .version_check
 ```
 
 ```
-capsulectl v0.1.0-rc31 (commit e736e45db4e035b31f6b449307baf88a82b869c9)
-matches capsulectl v0.1.0-rc31
+capsulectl <the version V printed> (commit <its commit>)
+matches capsulectl <the version V printed>
 ```
 
 Get the packs and scripts, and a Python environment with the packages they use:
