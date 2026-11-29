@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -883,8 +884,14 @@ def test_a_command_that_ends_at_once_leaves_its_window_and_its_output_on_a_real_
         for i in range(5):
             name = f"Fast {i} (agent)"
             testbed._new_window(name, "echo boom-" + str(i) + "; exit 3", "a test", keep_failed=True)
-        run = testbed._tmux("list-windows", "-t", f"={testbed.TMUX_SESSION}", "-F", "#{pane_dead}|#{window_name}")
-        assert sorted(run.stdout.splitlines()) == sorted(f"1|Fast {i} (agent)" for i in range(5))
+        want = sorted(f"1|Fast {i} (agent)" for i in range(5))
+        end = time.monotonic() + 10
+        while True:  # the panes' shells end on their own time: wait for all five, boundedly
+            run = testbed._tmux("list-windows", "-t", f"={testbed.TMUX_SESSION}", "-F", "#{pane_dead}|#{window_name}")
+            if sorted(run.stdout.splitlines()) == want or time.monotonic() > end:
+                break
+            time.sleep(0.1)
+        assert sorted(run.stdout.splitlines()) == want
         for i in range(5):
             shown = testbed._tmux("capture-pane", "-p", "-S", "-", "-t", f"={testbed.TMUX_SESSION}:=Fast {i} (agent)").stdout
             assert f"boom-{i}" in shown
