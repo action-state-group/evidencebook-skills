@@ -53,6 +53,15 @@ CALLER: contextvars.ContextVar[str | None] = contextvars.ContextVar("seller_mcp_
 KEY_ID = re.compile(r"[0-9a-f]{64}")
 
 
+def offer_signer(doc: dict) -> str | None:
+    """The key an offer file says it is signed under: the ``key_id`` of its ``record`` (evidencebook
+    ``xdealv1.Pair``: ``{"record": {..., "signature", "key_id"}, "agent_input": ...}``, the key ``deal receive`` has the
+    Capsule verified under). It is the full Ed25519 public key in hex."""
+    record = doc.get("record")
+    key = record.get("key_id") if isinstance(record, dict) else None
+    return key if isinstance(key, str) else None
+
+
 class SellerEndpoint:
     """One seller's endpoint over ``home``. The tool bodies are methods so a test can call them without HTTP; each takes
     the ``caller`` key_id the signed request names (the tools pass :data:`CALLER`). ``require_signature=False`` is for
@@ -127,7 +136,7 @@ class SellerEndpoint:
             wire.check_names(deal_id, name=doc["buyer"])
             buyer = doc["buyer"]
         if caller is not None:
-            if kind == "offer" and doc.get("key_id") != caller:
+            if kind == "offer" and offer_signer(doc) != caller:
                 raise Refused("the offer is not signed under the key that signed the request")
             if kind in ("from", "offer"):
                 b = self._bind(deal_id, caller, buyer)

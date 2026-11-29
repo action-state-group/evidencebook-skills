@@ -203,7 +203,8 @@ def signed(tmp_path):
 
 
 def _offer(key_id: str, **more) -> bytes:
-    return json.dumps({"key_id": key_id, "agent_input": {"body": {}}, **more}).encode()
+    """An offer file as capsulectl-deal writes it (evidencebook xdealv1.Pair): the signer's key_id is in its ``record``."""
+    return json.dumps({"record": {"key_id": key_id, "signature": "00"}, "agent_input": {"body": {}}, **more}).encode()
 
 
 def _signed_link(tmp_path, endpoint, key, me="maya"):
@@ -252,6 +253,7 @@ def test_an_offer_must_be_signed_under_the_key_that_signed_the_request(tmp_path,
     assert a.put("alder", DEAL, "offer", _offer(B)) is False  # the file names another signer
     assert not wire.path(tmp_path, "alder", DEAL, "offer").exists()
     assert a.put("alder", DEAL, "offer", json.dumps({"agent_input": {}}).encode()) is False  # names none
+    assert a.put("alder", DEAL, "offer", json.dumps({"key_id": A, "agent_input": {}}).encode()) is False  # not in its record
 
 
 def test_a_deal_bound_to_one_buyer_name_is_not_rebound_to_another(tmp_path, signed):
