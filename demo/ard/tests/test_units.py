@@ -1262,6 +1262,9 @@ def test_a_sellers_server_runs_before_its_agent_is_built(monkeypatch, tmp_path):
         assert built.wait(5)
     finally:
         release.set()
+        for t in threading.enumerate():  # finish the build before the patches are undone, or it would set globals later
+            if t.name == "seller-start":
+                t.join(10)
 
 
 def test_calls_during_the_start_up_wait_share_one_build_and_a_failed_build_can_be_tried_again(monkeypatch, tmp_path):
