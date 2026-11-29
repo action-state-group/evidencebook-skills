@@ -129,6 +129,13 @@ jobs:
               && [ -n "$prev" ] \
               || { echo "$s is not deployed, or its traffic is split: its first deploy is demo/ard/hosted/DEPLOY.md's, after Steven's go"; exit 1; }
             PREV[$s]=$prev
+            # the service's own run.app names (a service has more than one) and its mapped name, exact: the endpoint accepts
+            # only these Hosts, and a request signed for another seller's host fails
+            hosts=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" \
+              --format 'value(metadata.annotations."run.googleapis.com/urls")' \
+              | python3 -c 'import json,sys; print(",".join(u.split("://",1)[1] for u in json.load(sys.stdin)))')
+            [ -n "$hosts" ] || { echo "$s lists no run.app URL"; exit 1; }
+            hosts="$s-svc.yzhang.io,$hosts"
             # registered BEFORE the deploy: a deploy that changed the service and then returned an error is rolled back too
             DEPLOYED="$DEPLOYED $s"
             gcloud run deploy "$s" --project "$PROJECT_ID" --region "$REGION" --image "$DIGEST" --args "serve,$s" \

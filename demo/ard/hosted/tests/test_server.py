@@ -2,6 +2,8 @@
 import asyncio
 import json
 
+import pytest
+
 import server
 
 
@@ -72,3 +74,28 @@ def test_a_card_read_stamps_at_most_once_in_the_interval(monkeypatch):
     h.card_now, h.last_stamp = True, time.monotonic() - server.STAMP_EVERY_S - 1
     h.round()
     assert stamps == [True, True]
+
+
+def test_an_offer_is_not_taken_past_the_guest_deal_limit_even_when_it_was_stored_earlier(tmp_path, monkeypatch):
+    """The limit is enforced where a deal is accepted: offers stored while the seller could not take them must not all be taken later."""
+    import endpoint as ep
+    import flow
+    taken = []
+
+    class Agent:
+        failed = staticmethod(lambda what, exc: None)
+
+        def __init__(self, home, seller, start=False):
+            self.party = type("P", (), {"tick": lambda s, *a, **k: {}, "stamp": lambda s, *a, **k: {}})()
+
+        def _take_offer(self, deal_id, f, p, listed):
+            taken.append(deal_id)
+    monkeypatch.setattr(flow, "SellerAgent", Agent)
+    monkeypatch.setattr(ep, "MAX_GUEST_DEALS", 1)
+    h = server.HostedAgent(tmp_path, "alder")
+    (tmp_path / "alder" / "handled").mkdir(parents=True)
+    h.agent._take_offer("deal-00000001", None, None, 1)  # below the limit: taken
+    (tmp_path / "alder" / "handled" / "deal-00000001.agreed").write_text("")
+    with pytest.raises(ValueError):
+        h.agent._take_offer("deal-00000002", None, None, 1)  # at the limit: the agent rejects it
+    assert taken == ["deal-00000001"]

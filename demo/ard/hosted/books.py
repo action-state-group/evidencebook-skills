@@ -183,6 +183,8 @@ class BookProvider:
                 e.dirty = True  # keep the book as it is: it is committed first on the next request
                 raise
             except BaseException:
+                if e.dirty:  # a book the bucket would not take holds a stamp the witness has given: whatever failed now, it stays
+                    raise
                 if e.agent is not None:  # state may be partly changed in memory or on disk: reload what is committed
                     e.agent.close()
                     e.agent = None
@@ -220,6 +222,9 @@ class BookProvider:
 
     def _locked(self, key, binding, work, address, e: Loaded, deadline: float, on_agent=None, after_round=False):
         book = e.book
+        if e.dirty and e.agent is not None:  # commit what the last request could not, before anything else (a metadata read comes after)
+            self._bounded(lambda: self._commit(book), deadline)
+            e.dirty = False
         if e.agent is not None and self._bounded(book.stale, deadline):
             expired = not self._bounded(book.exists, deadline) and book.gen != 0  # the object was deleted (a session that expired)
             e.agent.close()  # another instance wrote since (or the session expired): reload before answering anything
@@ -227,9 +232,6 @@ class BookProvider:
             if expired and not binding:
                 state.wipe(book.home, book.rels)
                 raise NoBook(key)
-        if e.dirty and e.agent is not None:  # commit what the last request could not, before anything else is done
-            self._bounded(lambda: self._commit(book), deadline)
-            e.dirty = False
         charged = False
         if e.agent is None:
             made = not self._bounded(book.exists, deadline)

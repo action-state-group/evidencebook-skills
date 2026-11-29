@@ -61,6 +61,16 @@ class HostedAgent:
             print(f"seller step failed: {self.seller}: {what}: {type(exc).__name__}", flush=True)
             failed(what, exc)
         self.agent.failed = logged
+        # the limit is enforced where a deal is accepted (an offer that was stored while the seller could not take it, and is taken by a later
+        # round, must not take the book past its limit): the agent's own step is wrapped
+        take = self.agent._take_offer
+
+        def limited(deal_id, f, p, listed):
+            import endpoint as ep
+            if len(list((Path(home) / seller / "handled").glob("*.agreed"))) >= ep.MAX_GUEST_DEALS:
+                raise ValueError("the demo seller's guest deal limit is reached")  # the agent marks the offer rejected and releases it
+            return take(deal_id, f, p, listed)
+        self.agent._take_offer = limited
         # a witness that refuses a checkpoint is not an exception: it comes back inside the tick result, as ``pending``. That
         # hid the 409 of forked books; each pending entry now goes to stdout (its reason and checkpoint, nothing else)
         for name in ("tick", "stamp"):

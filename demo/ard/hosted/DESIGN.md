@@ -428,3 +428,9 @@ against the live services.
 - **The generation is claimed before the agent stamps** (Kimi, round 2): a cold load restores the book, commits it at once (a write under the generation
   check, even unchanged), and only then builds the agent. Two cold instances that restored the same generation cannot both stamp children of it: the one that
   loses the claim reloads without ever having stamped, so the witness only sees the surviving chain.
+- **Review round 3 (Codex), applied:** the deploy step assigns `hosts` again (a test checks each shell variable is assigned before use); a dirty book is
+  committed *before* the generation check and is never wiped by a failure while dirty; an offer is checked against the limit again where the agent takes it
+  (`HostedAgent` wraps `_take_offer`), so offers stored while the seller could not take them cannot all be accepted later. **Known limit, not fixed:** a
+  stamp the witness gave and an instance that dies before the bucket took the book (a wedge or a kill during the upload) leaves the book one checkpoint
+  behind the witness; that needs the checkpoint made durable before it is submitted, which is the seller's own stamping code (not this layer). The
+  detection is the `witness pending` log line, the recovery is the identity replacement (DEPLOY.md 8); the window is one upload.
