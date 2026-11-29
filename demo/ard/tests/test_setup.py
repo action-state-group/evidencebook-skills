@@ -75,7 +75,13 @@ esac''',
     "go": r'''echo "go $*" >>"$STUB_LOG"
 if [ "$1 $2" = "version -m" ]; then
   [ -f "$3" ] || exit 1
-  echo "	build	vcs.revision=$(cat "$3")"; echo "	build	vcs.modified=false"
+  case "$(cat "$3")" in
+    v*) echo "	mod	github.com/action-state-group/capsule-engine/go	$(cat "$3")	h1:stub=" ;;  # go install pkg@version
+    *) echo "	build	vcs.revision=$(cat "$3")"; echo "	build	vcs.modified=false" ;;
+  esac
+fi
+if [ "$1" = install ] && [ -n "${GOBIN:-}" ]; then  # go install pkg@version: the binary reports that module version
+  mkdir -p "$GOBIN"; last=${!#}; case "$last" in *@*) printf '%s\n' "${last##*@}" >"$GOBIN/capsule-engine" ;; esac
 fi
 if [ "$1" = build ]; then
   repo=$(basename "$PWD"); [ "$repo" != go ] || repo=$(basename "$(dirname "$PWD")")
@@ -806,6 +812,33 @@ def test_the_tau2_readme_installs_nothing_when_no_release_is_found(fresh, shell,
     assert "done-rc=0" not in run.stdout, run.stdout + run.stderr
     assert "PATH" not in run.stdout and not [c for c in mac.calls() if c.startswith("go install")]
     assert not (work / ".tools" / "bin" / "capsulectl").exists() and not (work / ".tools" / "plugins" / "capsulectl-deal").exists()
+
+
+def test_the_tau2_readme_installs_the_newest_engine_tag_and_records_both_versions(fresh, tmp_path):
+    readme = (HERE.parent / "tau2-live" / "README.md").read_text()
+    start = readme.index("  (\n    # V:")
+    block = readme[start:readme.index("\n", readme.index("  && export PATH", start))]
+    work = tmp_path / "tau2ok"
+    work.mkdir()
+    run = subprocess.run(["/bin/bash", "-c", block + "\necho done-rc=$?"], cwd=work, env=fresh.env, capture_output=True,
+                         text=True)
+    engine = PIN["CAPSULE_ENGINE_TAG"].split("/")[1]  # go/v0.9.0 is the newest go/ tag; a go/ pre-release is ignored
+    assert "done-rc=0" in run.stdout, run.stdout + run.stderr
+    assert (work / ".tools" / "resolved.txt").read_text() == f"capsulectl {CORE_V}\ncapsule-engine {engine}\n"
+    assert any(c.startswith("go install") and c.endswith(f"capsule-engine@{engine}") for c in fresh.calls())
+
+
+def test_the_tau2_readme_stops_when_the_installed_engine_is_not_the_tag(fresh, tmp_path):
+    readme = (HERE.parent / "tau2-live" / "README.md").read_text()
+    start = readme.index("  (\n    # V:")
+    block = readme[start:readme.index("\n", readme.index("  && export PATH", start))]
+    _exe(fresh.stubs / "go", 'echo "go $*" >>"$STUB_LOG"; case "$1" in install) mkdir -p "$GOBIN"; echo v0.0.1 >"$GOBIN/capsule-engine" ;; '
+         'version) echo "	mod	x	v0.0.1" ;; esac')
+    work = tmp_path / "tau2bad"
+    work.mkdir()
+    run = subprocess.run(["/bin/bash", "-c", block + "\necho done-rc=$?"], cwd=work, env=fresh.env, capture_output=True,
+                         text=True)
+    assert "done-rc=0" not in run.stdout and "is not v0.9.0" in run.stdout and "PATH" not in run.stdout, run.stdout + run.stderr
 
 
 def test_no_published_release_stops_the_set_up_naming_it(fresh):

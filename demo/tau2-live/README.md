@@ -51,7 +51,10 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   opens under). The commands below download the latest published capsulectl and both plugins from their releases,
   check each against its release's SHA256SUMS, and only then install them in this directory's
   `.tools`, so nothing outside it changes; the `export` line is needed in every shell you run
-  the demo from. Use `P=linux-amd64` or `P=linux-arm64` on Linux.
+  the demo from. Use `P=linux-amd64` or `P=linux-arm64` on Linux. The commands print the capsulectl and capsule-engine
+  versions they installed and keep them in `.tools/resolved.txt`. The last recorded engine for this demo is capsule-engine
+  v0.6.0, the version this README installed before it followed the latest tag (evidencebook-skills#513); if a screen or
+  a result differs from this guide, compare those two versions first.
 
   ```sh
   cd demo/tau2-live
@@ -82,7 +85,14 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
     && install -m 755 .tools/dl/eb/capsulectl-book-$V-$P .tools/plugins/capsulectl-book \
     || exit 1
     chmod 755 .tools/plugins || exit 1
-    GOBIN=$PWD/.tools/bin go install github.com/action-state-group/capsule-engine/go/cmd/capsule-engine@latest || exit 1
+    # capsule-engine at its newest go/ tag; go checks the module against the public checksum database, and the version
+    # the binary reports must be the tag: both versions are printed and kept in .tools/resolved.txt
+    E=$(git ls-remote --tags https://github.com/action-state-group/capsule-engine 'refs/tags/go/v*' \
+          | sed -n 's#.*refs/tags/go/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r | head -1)
+    [ -n "$E" ] || { echo "capsule-engine has no go/vX.Y.Z tag"; exit 1; }
+    GOBIN=$PWD/.tools/bin go install github.com/action-state-group/capsule-engine/go/cmd/capsule-engine@$E || exit 1
+    go version -m .tools/bin/capsule-engine | grep -F "$E" > /dev/null || { echo "capsule-engine is not $E"; exit 1; }
+    printf 'capsulectl %s\ncapsule-engine %s\n' "$V" "$E" | tee .tools/resolved.txt || exit 1
   ) \
   && export PATH=$PWD/.tools/bin:$PATH CAPSULECTL_PLUGIN_ROOTS=$PWD/.tools/plugins
   capsulectl plugin ls | grep -o '"name":"[a-z]*"'    # "book" and "deal"
