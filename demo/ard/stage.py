@@ -73,20 +73,25 @@ class Stage:
             (self.dir / sub).mkdir(parents=True, exist_ok=True)
         self._held = open(self.dir / STAGE_LOCK, "a")
         self.adjudicator = adj.Adjudicator(self.home).create()
-        # each seller's listing links its product in the catalog stand-in, which this stage serves (#382)
-        sellers = {n: {**s, "catalog_url": catalog_url(n, s["product"])} for n, s in SELLERS.items()}
-        self.discovery = Discovery(sellers, self.commitment, HTTP_PORT, SELLER_PORTS, get=self.page, policy=self.policy)
-        self.url = self.discovery.registry.url
-        #: the sellers' MCP endpoints, which carry the buyer's deal files (none on the shared-folder transport)
+        #: the sellers' MCP endpoints, which carry the buyer's deal files (none on the shared-folder transport). They start
+        #: before the registry binds, so a stage whose registry answers (stage_up) already has its endpoints up.
         self.endpoints = []
-        if wire.transport() == "mcp":
-            from seller_mcp import SellerEndpoint
-            try:
-                self.endpoints = [SellerEndpoint(self.home, n, MCP_PORTS[n], origin_get=self.discovery.sellers[n].get).start()
-                                  for n in SELLERS]
-            except BaseException:
-                self.close()
-                raise
+        self.discovery = None
+        try:
+            if wire.transport() == "mcp":
+                from seller_mcp import SellerEndpoint
+                for n in SELLERS:
+                    e = SellerEndpoint(self.home, n, MCP_PORTS[n],
+                                       origin_get=lambda path, n=n: self.discovery.sellers[n].get(path))
+                    self.endpoints.append(e)  # registered first, so a failure below closes it too
+                    e.start()
+            # each seller's listing links its product in the catalog stand-in, which this stage serves (#382)
+            sellers = {n: {**s, "catalog_url": catalog_url(n, s["product"])} for n, s in SELLERS.items()}
+            self.discovery = Discovery(sellers, self.commitment, HTTP_PORT, SELLER_PORTS, get=self.page, policy=self.policy)
+            self.url = self.discovery.registry.url
+        except BaseException:
+            self.close()
+            raise
 
     def commitment(self, name: str) -> dict | None:
         f = self.dir / "commitments" / f"{name}.json"
@@ -124,7 +129,8 @@ class Stage:
     def close(self) -> None:
         for e in self.endpoints:
             e.close()
-        self.discovery.close()
+        if self.discovery is not None:
+            self.discovery.close()
 
 
 def stage_up() -> bool:

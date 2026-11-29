@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextvars
 import functools
+import hashlib
 import json
 import os
 import re
@@ -45,6 +46,8 @@ from party import Refused
 
 #: The most a file may be: capsulectl's files are a few kilobytes.
 MAX_BYTES = 1 << 20
+#: The most an HTTP request may be: a file, its JSON and MCP envelope, and room for the tool call's other members.
+MAX_REQUEST = 2 * MAX_BYTES + (1 << 16)
 #: What a refused call answers with, ahead of the reason.
 REFUSED = "REFUSED:"
 
@@ -144,7 +147,8 @@ class SellerEndpoint:
                     raise Refused("this deal is bound to another key or buyer name")
             else:
                 self._owner(deal_id, caller)
-        wire.write_atomic(wire.path(self.home, self.seller, deal_id, kind), data)  # create or replace, whole
+        if not wire.store(self.home, self.seller, deal_id, kind, data):  # create or replace, whole
+            raise Refused("this deal's offer was withdrawn")
         return "stored"
 
     def files(self, buyer: str, caller: str | None = None) -> str:
@@ -158,7 +162,7 @@ class SellerEndpoint:
                 continue
             b = self._binding(deal_id)
             if caller is None or (b is not None and b["key"] == caller and b.get("buyer") == buyer):
-                out.append({"deal_id": deal_id, "kind": rest})
+                out.append({"deal_id": deal_id, "kind": rest, "sha256": hashlib.sha256(f.read_bytes()).hexdigest()})
         return json.dumps(out)
 
     def get(self, deal_id: str, kind: str, buyer: str, caller: str | None = None) -> str:
@@ -184,7 +188,10 @@ class SellerEndpoint:
 
     def withdraw(self, deal_id: str, caller: str | None = None) -> str:
         wire.check_names(deal_id)
-        self._owner(deal_id, self._caller(caller))
+        caller = self._caller(caller)
+        if caller is not None and self._binding(deal_id) is None:
+            return "unknown"  # nothing of this deal ever reached this seller: there is no owner to protect
+        self._owner(deal_id, caller)
         return wire.withdraw(self.home, self.seller, deal_id)
 
     # -- serving -----------------------------------------------------------------------------------------------
@@ -277,24 +284,36 @@ class _Signed:
     def __init__(self, app):
         self.app = app
 
+    @staticmethod
+    async def _refuse(send, status: int, why: str) -> None:
+        payload = why.encode()
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"text/plain"), (b"content-length", str(len(payload)).encode())]})
+        await send({"type": "http.response.body", "body": payload})
+
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        body, more = b"", True
-        while more:
-            msg = await receive()
-            body += msg.get("body", b"")
-            more = msg.get("more_body", False)
         headers = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
+        declared = headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_REQUEST:
+            return await self._refuse(send, 413, "the request is too large")
+        parts, size, more = [], 0, True
+        while more:  # read no more than the limit, before anything is judged
+            msg = await receive()
+            chunk = msg.get("body", b"")
+            size += len(chunk)
+            if size > MAX_REQUEST:
+                return await self._refuse(send, 413, "the request is too large")
+            parts.append(chunk)
+            more = msg.get("more_body", False)
+        body = b"".join(parts)
         query = scope.get("query_string", b"").decode()
         target = f"http://{headers.get('host', '')}{scope['path']}" + (f"?{query}" if query else "")
         try:
             key = httpsig.verify(scope["method"], target, body, headers)
         except httpsig.BadSignature as exc:
-            payload = f"not signed: {exc}".encode()
-            await send({"type": "http.response.start", "status": 401,
-                        "headers": [(b"content-type", b"text/plain"), (b"content-length", str(len(payload)).encode())]})
-            return await send({"type": "http.response.body", "body": payload})
+            return await self._refuse(send, 401, f"not signed: {exc}")
         sent = False
 
         async def replay():

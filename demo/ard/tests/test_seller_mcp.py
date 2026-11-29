@@ -71,8 +71,8 @@ def test_the_outbox_is_per_buyer_and_lists_only_what_a_seller_hands_a_buyer(tmp_
     src.write_text('{"k": 1}')
     wire.hand_to_buyer(tmp_path, "alder", "maya", DEAL, "agree", src)
     wire.hand_to_buyer(tmp_path, "alder", "other-buyer", OTHER, "act", src)
-    assert json.loads(endpoint.files("maya")) == [{"deal_id": DEAL, "kind": "agree"}]
-    assert json.loads(endpoint.files("other-buyer")) == [{"deal_id": OTHER, "kind": "act"}]
+    assert [(i["deal_id"], i["kind"]) for i in json.loads(endpoint.files("maya"))] == [(DEAL, "agree")]
+    assert [(i["deal_id"], i["kind"]) for i in json.loads(endpoint.files("other-buyer"))] == [(OTHER, "act")]
     assert endpoint.get(DEAL, "agree", "maya") == '{"k": 1}'
     with pytest.raises(Refused):
         endpoint.get(DEAL, "agree", "other-buyer")  # that buyer's outbox has no such file
@@ -135,10 +135,13 @@ def test_a_queue_survives_the_window_and_keeps_its_order(tmp_path, endpoint):
     assert reopened.sent("alder", DEAL, "ref") and reopened.sent("alder", DEAL, "paid")
 
 
-def test_an_endpoint_refusal_is_not_retried_forever(tmp_path, endpoint):
+def test_an_endpoint_refusal_reaches_the_caller_with_its_reason_and_is_not_retried(tmp_path, endpoint):
     lk = _link(tmp_path, endpoint)
-    assert lk.put("alder", DEAL, "offer", b"not json") is False
-    assert lk.queued() == 0 and list((tmp_path / "maya" / "sendq" / "alder").glob("*.rejected"))
+    with pytest.raises(Refused, match="did not take the offer: a file is JSON"):
+        lk.put("alder", DEAL, "offer", b"not json")
+    assert lk.queued() == 0
+    [rejected] = (tmp_path / "maya" / "sendq" / "alder").glob("*.rejected")
+    assert rejected.read_text() == "a file is JSON"
 
 
 def test_withdraw_wins_until_the_seller_claims_the_offer(tmp_path, endpoint):
@@ -243,23 +246,27 @@ def test_another_key_cannot_put_into_a_bound_deal(tmp_path, signed):
     a.put("alder", DEAL, "from", b'{"buyer": "maya"}')
     a.put("alder", DEAL, "offer", _offer(A))
     for kind, body in (("paid", b"{}"), ("statement", b"{}"), ("from", b'{"buyer": "intruder"}'), ("offer", _offer(B))):
-        assert b.put("alder", DEAL, kind, body) is False  # refused, not retried
+        with pytest.raises(Refused, match="not bound to the key|bound to another key"):  # refused, not retried
+            b.put("alder", DEAL, kind, body)
     assert not wire.path(tmp_path, "alder", DEAL, "paid").exists()
     assert wire.path(tmp_path, "alder", DEAL, "offer").is_file()
 
 
 def test_an_offer_must_be_signed_under_the_key_that_signed_the_request(tmp_path, signed):
     a = _signed_link(tmp_path, signed, KEY_A)
-    assert a.put("alder", DEAL, "offer", _offer(B)) is False  # the file names another signer
+    with pytest.raises(Refused, match="not signed under the key"):  # the file names another signer
+        a.put("alder", DEAL, "offer", _offer(B))
     assert not wire.path(tmp_path, "alder", DEAL, "offer").exists()
-    assert a.put("alder", DEAL, "offer", json.dumps({"agent_input": {}}).encode()) is False  # names none
-    assert a.put("alder", DEAL, "offer", json.dumps({"key_id": A, "agent_input": {}}).encode()) is False  # not in its record
+    for bad in ({"agent_input": {}}, {"key_id": A, "agent_input": {}}):  # names none, or not in its record
+        with pytest.raises(Refused, match="not signed under the key"):
+            a.put("alder", DEAL, "offer", json.dumps(bad).encode())
 
 
 def test_a_deal_bound_to_one_buyer_name_is_not_rebound_to_another(tmp_path, signed):
     a = _signed_link(tmp_path, signed, KEY_A)
     a.put("alder", DEAL, "from", b'{"buyer": "maya"}')
-    assert a.put("alder", DEAL, "from", b'{"buyer": "someone-else"}') is False
+    with pytest.raises(Refused, match="another key or buyer name"):
+        a.put("alder", DEAL, "from", b'{"buyer": "someone-else"}')
 
 
 def test_the_outbox_is_answered_only_to_the_key_and_buyer_name_the_deal_is_bound_to(tmp_path, signed):
@@ -269,7 +276,7 @@ def test_the_outbox_is_answered_only_to_the_key_and_buyer_name_the_deal_is_bound
     src = tmp_path / "a.json"
     src.write_text('{"agreed": true}')
     wire.hand_to_buyer(tmp_path, "alder", "maya", DEAL, "agree", src)
-    assert json.loads(signed.files("maya", A)) == [{"deal_id": DEAL, "kind": "agree"}]
+    assert [(i["deal_id"], i["kind"]) for i in json.loads(signed.files("maya", A))] == [(DEAL, "agree")]
     assert json.loads(signed.files("maya", B)) == []  # another key sees nothing of it, under any name
     assert json.loads(signed.files("other-name", A)) == []
     with pytest.raises(Refused):
@@ -289,3 +296,145 @@ def test_withdraw_needs_the_deals_key(tmp_path, signed):
     assert b.withdraw("alder", DEAL) == "uncertain"  # the endpoint refuses it
     assert wire.path(tmp_path, "alder", DEAL, "offer").is_file()
     assert a.withdraw("alder", DEAL) == "withdrawn"
+
+
+# -- what the code review of the first round found ------------------------------------------------------------------------
+
+def test_a_payments_two_files_are_both_queued_before_either_is_sent(tmp_path, endpoint, monkeypatch):
+    lk = _link(tmp_path, endpoint)
+    calls = []
+
+    def die(*a, **k):  # the window closes during the first upload
+        calls.append(a[1:3])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(link, "_run", die)
+    with pytest.raises(KeyboardInterrupt):
+        lk.put_batch("alder", DEAL, [("ref", b'{"r": 1}'), ("paid", b'{"p": 1}')])
+    assert lk.queued("alder") == 2 and len(calls) == 1  # the payer leg is held, though only the first was tried
+    monkeypatch.undo()
+    monkeypatch.setenv("ARD_TRANSPORT", "mcp")
+    reopened = _link(tmp_path, endpoint)
+    reopened.sync("alder")
+    assert reopened.queued() == 0 and reopened.sent("alder", DEAL, "ref") and reopened.sent("alder", DEAL, "paid")
+    assert wire.path(tmp_path, "alder", DEAL, "paid").read_bytes() == b'{"p": 1}'
+
+
+def test_two_flushers_of_one_queue_send_each_file_once_without_error(tmp_path, endpoint):
+    for i in range(6):
+        wire.write_atomic(tmp_path / "maya" / "sendq" / "alder" / f"{i:020d}.{DEAL}.statement.json", b'{"n": %d}' % i)
+    errors = []
+
+    def flush():
+        try:
+            _link(tmp_path, endpoint).flush("alder", 5)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+    ts = [threading.Thread(target=flush) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert errors == [] and _link(tmp_path, endpoint).queued() == 0
+    assert wire.path(tmp_path, "alder", DEAL, "statement").read_bytes() == b'{"n": 5}'  # the newest, last
+
+
+def test_an_offer_withdrawn_cannot_be_brought_back_by_a_late_upload(tmp_path, endpoint):
+    lk = _link(tmp_path, endpoint)
+    lk.put("alder", DEAL, "from", b'{"buyer": "maya"}')
+    lk.put("alder", DEAL, "offer", b"{}")
+    assert lk.withdraw("alder", DEAL) == "withdrawn"
+    with pytest.raises(Refused, match="withdrawn"):
+        lk.put("alder", DEAL, "offer", b"{}")  # the upload that was in flight
+    with pytest.raises(Refused, match="withdrawn"):
+        lk.put("alder", DEAL, "from", b'{"buyer": "maya"}')
+    assert not wire.path(tmp_path, "alder", DEAL, "offer").exists() and wire.claim(tmp_path, "alder", DEAL) is False
+
+
+def test_an_offer_the_seller_refused_can_still_be_taken_back(tmp_path, endpoint):
+    lk = _link(tmp_path, endpoint)
+    lk.put("alder", DEAL, "offer", b"{}")
+    assert wire.claim(tmp_path, "alder", DEAL) is True
+    wire.release(tmp_path, "alder", DEAL)  # the seller refused it (wrong price, unreadable)
+    assert lk.withdraw("alder", DEAL) == "withdrawn"
+
+
+def test_a_withdrawal_of_a_deal_that_never_reached_the_seller_says_unknown(tmp_path, signed):
+    assert _signed_link(tmp_path, signed, KEY_A).withdraw("alder", DEAL) == "unknown"
+
+
+def test_a_file_the_seller_replaces_reaches_the_buyer_again(tmp_path, endpoint):
+    lk = _link(tmp_path, endpoint)
+    src = tmp_path / "a.json"
+    src.write_text('{"v": 1}')
+    wire.hand_to_buyer(tmp_path, "alder", "maya", DEAL, "statement", src)
+    assert lk.sync("alder") == 1 and lk.sync("alder") == 0
+    src.write_text('{"v": 2}')
+    wire.hand_to_buyer(tmp_path, "alder", "maya", DEAL, "statement", src)
+    assert lk.sync("alder") == 1
+    assert wire.path(tmp_path, "maya", DEAL, "statement").read_text() == '{"v": 2}'
+
+
+def test_a_request_over_the_limit_is_refused_before_it_is_read(tmp_path, signed):
+    import httpx
+    big = b"x" * (seller_mcp.MAX_REQUEST + 1)
+    assert httpx.post(signed.url, content=big, timeout=20).status_code == 413  # declared length
+
+    def chunks():  # no declared length
+        for _ in range(0, len(big), 65536):
+            yield b"x" * 65536
+    assert httpx.post(signed.url, content=chunks(), timeout=20).status_code == 413
+    assert httpx.post(signed.url, content=b"{}", timeout=20).status_code == 401  # small but unsigned
+
+
+def test_the_stage_starts_its_endpoints_before_its_registry_and_closes_every_one_on_a_failure(tmp_path, monkeypatch):
+    import socket
+
+    import stage
+    monkeypatch.setenv("ARD_TRANSPORT", "mcp")
+    monkeypatch.setattr(stage, "HTTP_PORT", 0)
+    monkeypatch.setattr(stage, "SELLER_PORTS", {"alder": 0, "kestrel": 0})
+    monkeypatch.setattr(stage, "MCP_PORTS", {"alder": 0, "kestrel": 0})
+
+    class Adj:
+        def __init__(self, home): pass
+        def create(self): return self
+    monkeypatch.setattr(stage.adj, "Adjudicator", Adj)
+    real_start, started = seller_mcp.SellerEndpoint.start, []
+
+    def start(self):
+        if self.seller == "kestrel":
+            raise RuntimeError("port taken")
+        started.append(self)
+        return real_start(self)
+    monkeypatch.setattr(seller_mcp.SellerEndpoint, "start", start)
+    with pytest.raises(RuntimeError, match="port taken"):
+        stage.Stage(tmp_path)
+    [alder] = started  # the first endpoint was started, and is closed again
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", alder.port))  # its port is free
+    monkeypatch.setattr(seller_mcp.SellerEndpoint, "start", real_start)
+    st = stage.Stage(tmp_path)  # started in order, then the registry: a registry that answers has its endpoints
+    try:
+        assert len(st.endpoints) == 2 and all(e._server.started for e in st.endpoints)
+    finally:
+        st.close()
+
+
+def test_a_fetch_of_a_sellers_address_does_not_follow_a_redirect(tmp_path):
+    import http.server
+
+    import ard
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:9/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(Exception, match="302"):
+            ard._fetch(f"http://127.0.0.1:{srv.server_address[1]}/commitments/a.json")
+    finally:
+        srv.shutdown()

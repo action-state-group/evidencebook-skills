@@ -346,6 +346,8 @@ class SellerAgent:
             yield
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             self._mark(deal_id, kind, "rejected")
+            if kind == "offer":
+                wire.release(self.home, self.name, deal_id)  # not taken: the buyer may still take it back
             self.party.log(f"a {kind} for deal {deal_id} was not readable: {exc!r}")  # the detail, in the log only
             self.say(f"the buyer's {REJECTED_WORDS.get(kind, kind)} for deal {deal_id[5:13]} could not be read: not taken")
         except Exception as exc:  # noqa: BLE001
@@ -387,6 +389,7 @@ class SellerAgent:
         if price != listed:
             self.say(f"an offer at {price:,} msat, not the listed {listed:,} msat: not taken")
             self._mark(deal_id, "offer")
+            wire.release(self.home, self.name, deal_id)  # not taken: the buyer may still take it back
             return
         p.receive(f)  # "already kept" on a retry
         self._step(deal_id, "admit", lambda: p.admit(deal_id, seller_decision(price)))

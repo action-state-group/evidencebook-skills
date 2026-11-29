@@ -155,12 +155,41 @@ def _claim_mark(home: Path, seller: str, deal_id: str) -> Path:
     return _dir(home, seller) / f"{deal_id}.claimed"
 
 
+def _withdrawn_mark(home: Path, seller: str, deal_id: str) -> Path:
+    return _dir(home, seller) / f"{deal_id}.withdrawn"
+
+
+def withdrawn(home: Path, seller: str, deal_id: str) -> bool:
+    """Whether the buyer took this deal's offer back: no offer or ``from`` for it is taken afterwards."""
+    return _withdrawn_mark(home, seller, deal_id).exists()
+
+
 def claim(home: Path, seller: str, deal_id: str) -> bool:
     """The seller takes this deal's offer for itself: False when the buyer withdrew it first (it is gone)."""
     with slot(home, seller, deal_id):
         if not path(home, seller, deal_id, "offer").is_file():
             return False
         _claim_mark(home, seller, deal_id).touch()
+        return True
+
+
+def release(home: Path, seller: str, deal_id: str) -> None:
+    """The seller did not take the offer it claimed (it refused it): the buyer may withdraw it again."""
+    with slot(home, seller, deal_id):
+        _claim_mark(home, seller, deal_id).unlink(missing_ok=True)
+
+
+def store(home: Path, seller: str, deal_id: str, kind: str, data: bytes) -> bool:
+    """Put a buyer's file into the seller's inbox, whole. For ``from`` and ``offer`` it is done under the deal's lock and
+    refused (False) once the offer was withdrawn, so a delayed upload cannot bring a withdrawn offer back."""
+    dest = path(home, seller, deal_id, kind)
+    if kind not in ("from", "offer"):
+        write_atomic(dest, data)
+        return True
+    with slot(home, seller, deal_id):
+        if _withdrawn_mark(home, seller, deal_id).exists():
+            return False
+        write_atomic(dest, data)
         return True
 
 
@@ -173,4 +202,5 @@ def withdraw(home: Path, seller: str, deal_id: str) -> str:
         known = offer.is_file()
         for kind in ("offer", "from"):
             path(home, seller, deal_id, kind).unlink(missing_ok=True)
+        _withdrawn_mark(home, seller, deal_id).touch()
         return "withdrawn" if known else "unknown"

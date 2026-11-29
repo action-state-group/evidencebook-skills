@@ -57,9 +57,19 @@ def manifest(name: str, seller: dict, doc: dict, origin: str) -> dict:
     return {"entries": [entry(name, seller, doc, origin)]}
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The demo's servers never redirect, and a redirect would take a fetch of a seller's own address to another one."""
+
+    def redirect_request(self, *a, **k):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _fetch(url: str, body: bytes | None = None) -> bytes:
     req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"} if body else {})
-    with urllib.request.urlopen(req, timeout=10) as r:  # demo-local servers
+    with _OPENER.open(req, timeout=10) as r:  # demo-local servers; a redirect is an error, not followed
         return r.read()
 
 

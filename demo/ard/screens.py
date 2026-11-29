@@ -325,7 +325,8 @@ def listing_lines(item: dict) -> list[str]:
     named = tm.get("identity") if isinstance(tm, dict) else None
     listed = item.get("publisher") or "none"
     via_dns = item.get("via") == "dns-aid"  # no registry named this seller: nothing to compare the listing with
-    site = listed if named == listed else f"{named or 'none named in the listing'}, though the registry names {listed}"
+    site = listed if named == listed else (f"{named or 'none named in the listing'}, though "
+                                           + ("its own identifier names " if via_dns else "the registry names ") + listed)
     out.append(f"  site: {site} (a demo site: nothing proves who runs it" + (
         "; it is not the DNS name the seller was found under)" if via_dns else ")"))
     reg = item.get("registry") or {}

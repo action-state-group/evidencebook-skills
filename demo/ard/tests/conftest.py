@@ -178,3 +178,12 @@ def seeded_home(tmp_path_factory):
         return dest
 
     return make
+
+
+@pytest.fixture(autouse=True)
+def _no_links_between_tests():
+    """A buyer's MCP link (link.links) lives in the process: one test's must not carry a later test's files."""
+    import link
+    link.links.clear()
+    yield
+    link.links.clear()

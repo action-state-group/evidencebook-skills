@@ -364,9 +364,11 @@ def pay(home: Path, maya: pt.Party, deal: Deal, check: dict, reference: str, sim
     """After the rail paid: the payer leg, handed to the seller with the payment's reference (the seller's payee leg
     names it)."""
     leg = maya.pay_leg(deal.deal_id, check["check_id"])
-    link.send_json(home, deal.me, deal.seller, deal.deal_id, "ref",
-                   {"amount_msat": deal.price_msat, "payment_ref": reference, "simulated": simulated})
-    link.send(home, deal.me, deal.seller, deal.deal_id, "paid", leg)
+    # both files are queued before either is sent: a window that closes during the first upload still holds the
+    # payer leg, and neither is made again by a retry
+    link.send_batch(home, deal.me, deal.seller, deal.deal_id,
+                    [("ref", json.dumps({"amount_msat": deal.price_msat, "payment_ref": reference,
+                                         "simulated": simulated}).encode()), ("paid", Path(leg).read_bytes())])
 
 
 @dataclass

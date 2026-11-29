@@ -224,3 +224,13 @@ def test_the_finder_takes_the_dns_path_only_when_dns_returned_the_stage_endpoint
     monkeypatch.setenv("ARD_TRANSPORT", "wire")  # the shared folder: no DNS lookup, no link
     f = finder.find(tmp_path, Maya())
     assert f.path == "registry" and "maya" not in link.links and "shared folder" in f.lines[1]
+
+
+def test_a_dns_found_listing_with_a_wrong_identity_names_the_identifier_not_a_registry():
+    import screens
+    entry = {"identifier": "urn:air:alder.test:print:alder", "displayName": "Alder Print Co.",
+             "trustManifest": {"identity": "evil.test"}, "x-demo-offer": {"item": "200 badges", "price_msat": 2000}}
+    item = {"name": "Alder Print Co.", "entry": entry, "publisher": "alder.test", "registry": None, "via": "dns-aid",
+            "problem": "the listing does not name the site it was published on", "checks": []}
+    text = "\n".join(screens.listing_lines(item))
+    assert "evil.test, though its own identifier names alder.test" in text and "registry" not in text

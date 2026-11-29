@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
+import fcntl
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -100,49 +103,79 @@ class SellerLink:
 
     def put(self, seller: str, deal_id: str, kind: str, data: bytes) -> bool:
         """Queue ``data`` for ``seller`` and try to send what is queued. True when this file was acknowledged; False
-        when it stays queued (the endpoint is down or slow): it is sent, as it is, by the next :meth:`flush`."""
-        wire.check_names(deal_id, kind, seller)
-        if kind not in wire.TO_SELLER:
-            raise Refused(f"a buyer does not hand a seller a {kind!r} file")
-        name = f"{time.time_ns():020d}.{deal_id}.{kind}.json"
-        wire.write_atomic(self._queue(seller) / name, data)
-        self.flush(seller, FLUSH_S)
-        queued = self._queue(seller) / name
-        return not queued.exists() and not queued.with_suffix(".rejected").exists()
+        when it stays queued (the endpoint is down or slow): it is sent, as it is, by the next :meth:`flush`. Raises
+        :class:`party.Refused`, with the endpoint's reason, when the endpoint answered that it will never take it."""
+        return self.put_batch(seller, deal_id, [(kind, data)])
+
+    def put_batch(self, seller: str, deal_id: str, files: list[tuple[str, bytes]]) -> bool:
+        """Queue every file of ``files`` (in that order) before any is sent, then send what is queued: a window that
+        closes in the middle still holds the whole handoff (a payment's ``ref`` and ``paid``), and what is sent is
+        never made again. True when all were acknowledged; Refused when the endpoint refused one."""
+        wire.check_names(deal_id, name=seller)
+        names = []
+        for kind, data in files:
+            wire.check_names(deal_id, kind)
+            if kind not in wire.TO_SELLER:
+                raise Refused(f"a buyer does not hand a seller a {kind!r} file")
+            name = f"{time.time_ns():020d}.{deal_id}.{kind}.json"
+            wire.write_atomic(self._queue(seller) / name, data)
+            names.append(name)
+        for name, why in self.flush(seller, FLUSH_S):
+            if name in names:
+                raise Refused(f"{seller} did not take the {name.split('.')[2]}: {why}")
+        return not any((self._queue(seller) / n).exists() for n in names)
 
     def put_file(self, seller: str, deal_id: str, kind: str, file: str | Path) -> bool:
         return self.put(seller, deal_id, kind, Path(file).read_bytes())
 
-    def flush(self, seller: str | None = None, seconds: float = 0) -> None:
+    @contextlib.contextmanager
+    def _flushing(self, seller: str):
+        """One flusher of ``seller``'s queue at a time, across threads and processes that share the home."""
+        d = self._queue(seller)
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / ".lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+    def flush(self, seller: str | None = None, seconds: float = 0) -> list[tuple[str, str]]:
         """Send what is queued for ``seller`` (every seller when None), oldest first; a file the endpoint did not
-        take stops that seller's queue, so the order holds. Retries for up to ``seconds``."""
+        take stops that seller's queue, so the order holds. Retries for up to ``seconds``. Returns the files the endpoint
+        refused for good, each with its reason (kept beside the queue as ``<name>.rejected``)."""
         sellers = [seller] if seller else [p.name for p in (self.dir / "sendq").glob("*") if p.is_dir()]
         stop = time.monotonic() + seconds
+        refused: list[tuple[str, str]] = []
         for s in sellers:
-            while True:
-                files = sorted(self._queue(s).glob("*.json"))
-                if not files:
-                    break
-                f = files[0]
-                _seq, deal_id, kind, _ = f.name.split(".", 3)
-                try:
-                    url = self._url(s)
-                except Refused:  # no endpoint known yet: the file waits
-                    break
-                try:
-                    _run(_call, url, "deal_put", {"deal_id": deal_id, "kind": kind, "content": f.read_text()}, self.private)
-                except Refused:  # the endpoint answered and will never take this file: not retried
-                    f.rename(f.with_suffix(".rejected"))
-                    continue
-                except Exception:  # noqa: BLE001 -- down, slow or reset: keep the bytes and retry
-                    if time.monotonic() >= stop:
+            with self._flushing(s):
+                while True:
+                    files = sorted(self._queue(s).glob("*.json"))
+                    if not files:
                         break
-                    time.sleep(0.5)
-                    continue
-                r = self._receipt(s, deal_id, kind)
-                r.parent.mkdir(parents=True, exist_ok=True)
-                r.touch()
-                f.unlink()
+                    f = files[0]
+                    _seq, deal_id, kind, _ = f.name.split(".", 3)
+                    try:
+                        url = self._url(s)
+                    except Refused:  # no endpoint known yet: the file waits
+                        break
+                    try:
+                        _run(_call, url, "deal_put", {"deal_id": deal_id, "kind": kind, "content": f.read_text()}, self.private)
+                    except Refused as exc:  # the endpoint answered and will never take this file: not retried
+                        f.with_suffix(".rejected").write_text(str(exc))
+                        f.unlink(missing_ok=True)
+                        refused.append((f.name, str(exc)))
+                        continue
+                    except Exception:  # noqa: BLE001 -- down, slow or reset: keep the bytes and retry
+                        if time.monotonic() >= stop:
+                            break
+                        time.sleep(0.5)
+                        continue
+                    r = self._receipt(s, deal_id, kind)
+                    r.parent.mkdir(parents=True, exist_ok=True)
+                    r.touch()
+                    f.unlink(missing_ok=True)
+        return refused
 
     def ard_get(self, seller: str, path: str) -> bytes:
         """A page of the seller's own ARD origin, fetched from its MCP endpoint (its entry and its signed terms)."""
@@ -172,8 +205,8 @@ class SellerLink:
         got = 0
         for item in listed:
             dest = wire.path(self.home, self.me, item["deal_id"], item["kind"])
-            if dest.is_file():
-                continue
+            if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == item.get("sha256"):
+                continue  # already here, as the seller has it (a replaced file has another digest and is fetched again)
             try:
                 body = _run(_call, url, "deal_get", {"deal_id": item["deal_id"], "kind": item["kind"], "buyer": self.me}, self.private)
             except Exception:  # noqa: BLE001
@@ -226,6 +259,15 @@ def send_json(home: Path, me: str, seller: str, deal_id: str, kind: str, doc: di
         wire.send_json(home, seller, deal_id, kind, doc)
         return True
     return links[me].put(seller, deal_id, kind, json.dumps(doc).encode())
+
+
+def send_batch(home: Path, me: str, seller: str, deal_id: str, files: list[tuple[str, bytes]]) -> bool:
+    """Hand ``seller`` several files that belong together, in order, all queued before any is sent."""
+    if me not in links:
+        for kind, data in files:
+            wire.write_atomic(wire.path(home, seller, deal_id, kind), data)
+        return True
+    return links[me].put_batch(seller, deal_id, files)
 
 
 def sent(home: Path, me: str, seller: str, deal_id: str, kind: str) -> bool:
