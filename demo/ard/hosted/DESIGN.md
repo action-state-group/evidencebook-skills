@@ -218,8 +218,13 @@ Result of the relocation test (real `capsulectl-deal` v0.1.3 via the demo's `Par
 path names that path in its profile yaml (`.config/capsule/profiles/ard-<seller>.yaml`, the signing-seed path), so a copy
 restored elsewhere fails once the original is gone ("cannot read the secret file ... homeA/alder/deal/signing.seed"). Therefore
 `state.pack` records the root it packed at and `state.unpack` rewrites it in the profile yaml; the container also uses one
-fixed state root. Still to measure with the real binaries: a seeded profile's tar size, the time of a round with several guests
-at once, and the per-round object writes; they decide the per-guest limits and whether the shared fallback is needed.
+fixed state root. Measured with the real binaries and the entrypoint (`tests/hand_two_guests.py`, witness off so no network, Kestrel's 10 sample
+deals): the seeded base is 1.9 MB; a guest's book object after a full deal (offer, agreement, payment, delivery, both
+statements) is 2.0 to 2.1 MB; a whole guest deal took 3 s of requests; two guests at once ran through the real server with each
+seeing only its own deal. So a snapshot per changed round is about 2 MB and the 16 MiB per-book budget is 8 times the real size.
+Not measured: the same with the hosted witness (each stamp adds its network time), Alder's 15 deals, and a card that counts the
+guest's own deal (a card counts a deal only once it is witnessed and past its contest window, so this needs the witness and is
+checked in the hosted hand run).
 
 ## 8. Changes to the discovery lane's files (made in this PR after #524 merges and this branch is rebased; the coordinator widens the Files line then; none are made now)
 

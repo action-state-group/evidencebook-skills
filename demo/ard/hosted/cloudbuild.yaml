@@ -1,0 +1,6 @@
+# Build the seller image on Cloud Build (project fluxxom). Run from the repository root:
+#   gcloud builds submit --config demo/ard/hosted/cloudbuild.yaml --substitutions _IMAGE=us-central1-docker.pkg.dev/fluxxom/ard-demo/seller:TAG .
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -f, demo/ard/hosted/Dockerfile, -t, "${_IMAGE}", .]
+images: ["${_IMAGE}"]

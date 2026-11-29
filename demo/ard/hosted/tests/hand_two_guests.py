@@ -26,7 +26,7 @@ import party as pt  # noqa: E402
 import adjudicator as adj  # noqa: E402
 import flow  # noqa: E402
 import state  # noqa: E402
-from cast import SELLERS  # noqa: E402
+from cast import SAMPLE_DEALS, SELLERS  # noqa: E402
 
 
 def free_port() -> int:
@@ -47,10 +47,6 @@ def guest_deal(home: Path, me: str, seller: str, url: str, seller_key: str) -> s
     o = maya.offer(seller_key, item, price, decision["pack"]["digest"], named)
     deal_id = o["deal_id"]
     link.send_json(home, me, seller, deal_id, "from", {"buyer": me})
-    try:
-        print("offer put:", link._run(link._call, url, "deal_put", {"deal_id": deal_id, "kind": "offer", "content": Path(o["file"]).read_text()}, private))
-    except Exception as exc:  # noqa: BLE001
-        print("offer refused:", exc)
     link.send(home, me, seller, deal_id, "offer", o["file"])
     maya.receive(link.wait(home, me, seller, deal_id, "agree", 120))
     maya.admit(deal_id, decision)
@@ -91,16 +87,24 @@ def main(store_dir: str, seller: str, work: str) -> None:
         state.unpack(state.LocalStore(Path(store_dir)).get(f"base/{seller}.tar")[0], base)
         seller_key = pt.Party(base, seller).key_id
         os.environ["ARD_TRANSPORT"] = "mcp"
+        t0 = time.monotonic()
         a = guest_deal(work / "guestA", "maya-a", seller, url, seller_key)
+        t1 = time.monotonic()
         b = guest_deal(work / "guestB", "maya-b", seller, url, seller_key)
+        print(f"one guest deal took {t1 - t0:.0f} s and {time.monotonic() - t1:.0f} s")
+        for f in sorted(Path(store_dir).glob("*.tar")):
+            print("object", f.name[:24], f.stat().st_size, "bytes")
         print("guest A deal", a[:13], "guest B deal", b[:13])
         for me, home, own, other in (("maya-a", work / "guestA", a, b), ("maya-b", work / "guestB", b, a)):
             l = link.links[me]
             mine = json.loads(link._run(link._call, url, "deal_list", {"buyer": me}, l.private))
             ids = {d["deal_id"] for d in mine}
             assert own in ids and other not in ids, (me, ids)
-            card = json.loads(l.ard_get(seller, f"/cards/{seller}.json"))
-            print(me, "sees only its own deal; its card counts:", json.dumps(card.get("outcomes", card))[:200])
+            f = home / "card.json"
+            f.write_bytes(l.ard_get(seller, f"/cards/{seller}.json"))
+            card, _, _ = flow.read_card(f)
+            print(me, "sees only its own deal; its card counts", card["outcomes"]["of"], "deals (the sample history is",
+                  SAMPLE_DEALS[seller], ")")
         print("OK")
     finally:
         srv.terminate()
