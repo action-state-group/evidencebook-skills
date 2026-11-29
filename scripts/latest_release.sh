@@ -37,23 +37,30 @@ release_status() {
   code=$(curl -sSIL -o /dev/null -w '%{http_code}' "$ORG/$1/releases/download/$2/SHA256SUMS" 2>/dev/null) || return 2
   case $code in 200) return 0 ;; 404) return 1 ;; *) return 2 ;; esac
 }
+# Each git call is captured and its status checked before the output is read: a listing that fails part-way must stop
+# the run, never be taken as the whole list (that would pick an older release).
 tag_commit() {  # tag_commit <repository> <tag>: the commit the tag names (the peeled one for an annotated tag)
-  local c
-  c=$(git ls-remote "$ORG/$1" "refs/tags/$2" "refs/tags/$2^{}" | awk 'END { print $1 }')
+  local out c
+  out=$(git ls-remote "$ORG/$1" "refs/tags/$2" "refs/tags/$2^{}") || return 1
+  c=$(printf '%s\n' "$out" | awk 'END { print $1 }')
   [ -n "$c" ] || return 1
   printf '%s\n' "$c"
 }
 semver_tags() {  # semver_tags <repository> <tag prefix>: its vX.Y.Z tags under the prefix, newest first (no pre-releases)
-  git ls-remote --tags "$ORG/$1" "refs/tags/$2v*" | awk '{ print $2 }' | sed -n "s#^refs/tags/$2\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\$#\1#p" | sort -V -r
+  local out
+  out=$(git ls-remote --tags "$ORG/$1" "refs/tags/$2v*") || return 1
+  printf '%s\n' "$out" | awk '{ print $2 }' | sed -n "s#^refs/tags/$2\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)\$#\1#p" | sort -V -r
 }
 
 # The newest version that both capsule-cli and evidencebook have published, which can be older than a tag only one of
 # them has so far, and the commits their tags name.
 resolve_latest_capsulectl() {
-  local v st
+  local v st tags
+  # shellcheck disable=SC2034  # read by demo/ard/setup.sh, which names the step it was in when a command fails
   DOING="finding the latest capsulectl release"
   CAPSULECTL_VERSION=""
-  for v in $(semver_tags evidencebook capsulectl/); do
+  tags=$(semver_tags evidencebook capsulectl/) || latest_fail "could not list evidencebook's capsulectl tags. Check the network, then run this again."
+  for v in $tags; do
     st=0; release_status evidencebook "capsulectl/$v" || st=$?
     [ "$st" != 2 ] || latest_fail "could not ask GitHub whether evidencebook capsulectl/$v is published. Check the network, then run this again."
     [ "$st" = 0 ] || continue
@@ -69,8 +76,9 @@ resolve_latest_capsulectl() {
 
 # capsule-engine's newest go/vX.Y.Z tag and the commit it names.
 resolve_latest_engine() {
-  local t
-  t=$(semver_tags capsule-engine go/ | head -1) || t=""
+  local t tags
+  tags=$(semver_tags capsule-engine go/) || latest_fail "could not list capsule-engine's go/ tags. Check the network, then run this again."
+  t=$(printf '%s\n' "$tags" | head -1)
   [ -n "$t" ] || latest_fail "capsule-engine has no go/vX.Y.Z tag to build."
   CAPSULE_ENGINE_TAG=go/$t
   CAPSULE_ENGINE_COMMIT=$(tag_commit capsule-engine "$CAPSULE_ENGINE_TAG") || latest_fail "capsule-engine has no tag $CAPSULE_ENGINE_TAG."

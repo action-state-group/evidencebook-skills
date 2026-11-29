@@ -35,14 +35,15 @@ and checksum command.
 Find the latest release, download both binaries for your platform
 (`darwin-arm64`, `linux-amd64` or `linux-arm64`), check them against the
 release's `SHA256SUMS` (the plugin's lists other binaries too, so the check
-names the one file), and install the plugin. The first command stops with a
-message, and sets nothing, if GitHub cannot be asked or has no release that both
-repositories published; stop there instead of picking a version yourself.
+names the one file), and install the plugin. If GitHub cannot be asked, or has
+no release that both repositories published, the block prints "Stop:" and
+downloads and installs nothing; stop there instead of picking a version yourself.
 
 ```sh
 V=$(
-  for t in $(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*' \
-        | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
+  tags=$(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*') \
+    || { echo "could not list evidencebook's capsulectl tags" >&2; exit 1; }
+  for t in $(printf '%s\n' "$tags" | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
     a=$(curl -sSIL -o /dev/null -w '%{http_code}' "https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$t/SHA256SUMS") \
       || { echo "could not ask GitHub about evidencebook capsulectl/$t" >&2; exit 1; }
     [ "$a" = 404 ] && continue
@@ -54,18 +55,18 @@ V=$(
     echo "$t"; break
   done
 )
-: "${V:?no capsulectl release that both capsule-cli and evidencebook have published was found: stop here}"
-echo "capsulectl $V"
-gh release download "$V" --repo action-state-group/capsule-cli \
-    -p "capsulectl-$V-darwin-arm64" -p SHA256SUMS
-grep " capsulectl-$V-darwin-arm64\$" SHA256SUMS | shasum -a 256 -c
-mkdir -p ~/.local/bin && export PATH="$HOME/.local/bin:$PATH"
-install -m 0755 "capsulectl-$V-darwin-arm64" ~/.local/bin/capsulectl
-gh release download "capsulectl/$V" --repo action-state-group/evidencebook \
-    -p "capsulectl-book-$V-darwin-arm64" -p SHA256SUMS --clobber
-grep " capsulectl-book-$V-darwin-arm64\$" SHA256SUMS | shasum -a 256 -c
-install -m 0755 "capsulectl-book-$V-darwin-arm64" ./capsulectl-book
-capsulectl plugin install ./capsulectl-book
+[ -n "$V" ] || echo "Stop: no capsulectl release that both capsule-cli and evidencebook have published was found." >&2
+[ -n "$V" ] && echo "capsulectl $V" \
+  && gh release download "$V" --repo action-state-group/capsule-cli \
+      -p "capsulectl-$V-darwin-arm64" -p SHA256SUMS \
+  && grep " capsulectl-$V-darwin-arm64\$" SHA256SUMS | shasum -a 256 -c \
+  && mkdir -p ~/.local/bin && export PATH="$HOME/.local/bin:$PATH" \
+  && install -m 0755 "capsulectl-$V-darwin-arm64" ~/.local/bin/capsulectl \
+  && gh release download "capsulectl/$V" --repo action-state-group/evidencebook \
+      -p "capsulectl-book-$V-darwin-arm64" -p SHA256SUMS --clobber \
+  && grep " capsulectl-book-$V-darwin-arm64\$" SHA256SUMS | shasum -a 256 -c \
+  && install -m 0755 "capsulectl-book-$V-darwin-arm64" ./capsulectl-book \
+  && capsulectl plugin install ./capsulectl-book
 ```
 
 `plugin install` prints `"version_check":"matches capsulectl <the version V

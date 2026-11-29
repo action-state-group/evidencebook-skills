@@ -25,8 +25,9 @@ Download capsulectl and its book plugin (platform `darwin-arm64`, `linux-amd64` 
 ```sh
 umask 022 && mkdir terms-pack-report-run && cd terms-pack-report-run && mkdir bin book-dl
 V=$(
-  for t in $(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*' \
-        | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
+  tags=$(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*') \
+    || { echo "could not list evidencebook's capsulectl tags" >&2; exit 1; }
+  for t in $(printf '%s\n' "$tags" | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
     a=$(curl -sSIL -o /dev/null -w '%{http_code}' "https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$t/SHA256SUMS") \
       || { echo "could not ask GitHub about evidencebook capsulectl/$t" >&2; exit 1; }
     [ "$a" = 404 ] && continue
@@ -38,13 +39,12 @@ V=$(
     echo "$t"; break
   done
 )
-: "${V:?no capsulectl release that both capsule-cli and evidencebook have published was found: stop here}"
-echo "capsulectl $V"
-P=darwin-arm64
-gh release download $V --repo action-state-group/capsule-cli -p "capsulectl-$V-$P" -p SHA256SUMS
-grep "capsulectl-$V-$P" SHA256SUMS | shasum -a 256 -c
-gh release download capsulectl/$V --repo action-state-group/evidencebook -p "capsulectl-book-$V-$P" -p SHA256SUMS -D book-dl
-(cd book-dl && grep "capsulectl-book-$V-$P" SHA256SUMS | shasum -a 256 -c)
+[ -n "$V" ] || echo "Stop: no capsulectl release that both capsule-cli and evidencebook have published was found." >&2
+[ -n "$V" ] && P=darwin-arm64 && echo "capsulectl $V" \
+  && gh release download "$V" --repo action-state-group/capsule-cli -p "capsulectl-$V-$P" -p SHA256SUMS \
+  && grep "capsulectl-$V-$P" SHA256SUMS | shasum -a 256 -c \
+  && gh release download "capsulectl/$V" --repo action-state-group/evidencebook -p "capsulectl-book-$V-$P" -p SHA256SUMS -D book-dl \
+  && (cd book-dl && grep "capsulectl-book-$V-$P" SHA256SUMS | shasum -a 256 -c)
 ```
 
 capsulectl keeps its profiles under `$XDG_CONFIG_HOME/capsule` and its plugins under `$HOME/.local/lib/capsulectl`, and has no flag that moves either. `env.sh` points `HOME` and the XDG directories inside `QS`, so everything this page writes lands there. The exports hold only in this shell: stay in this terminal for the rest of the page. capsulectl refuses to install a plugin on a path another user could change, so make the directory somewhere only you can write to, such as your home directory.

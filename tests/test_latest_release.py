@@ -32,12 +32,20 @@ repo=${1##*/}; shift
 while read -r commit ref; do
   for pat in "$@"; do case $ref in $pat) printf '%s\t%s\n' "$commit" "$ref" ;; esac; done
 done <"$STUB/tags/$repo"
+# $STUB/git-fail: the listing was cut off after what it printed (git exits 128)
+[ ! -f "$STUB/git-fail" ] || exit 128
 '''
 CURL = r'''#!/bin/bash
 url=${!#}
 [ ! -s "$STUB/curl-fail" ] || case "$url" in *"$(cat "$STUB/curl-fail")"*) echo "curl: (6) Could not resolve host" >&2; exit 6 ;; esac
 rel=${url#https://github.com/action-state-group/}; rel=${rel%/SHA256SUMS}; rel=${rel/\/releases\/download\//\/}
 if grep -qxF "$rel" "$STUB/published"; then printf 200; else printf 404; fi
+'''
+
+
+# The commands a doc block runs once it has the version: each only logs, so a test sees whether the block went on.
+LOGGED = r'''#!/bin/bash
+echo "$(basename "$0") $*" >>"$STUB/side-effects"
 '''
 
 
@@ -51,7 +59,8 @@ class Stub:
         (self.dir / "tags").mkdir()
         (self.dir / "bin").mkdir()
         (self.dir / "published").write_text("")
-        for name, body in (("git", GIT), ("curl", CURL)):
+        for name, body in (("git", GIT), ("curl", CURL), ("gh", LOGGED), ("shasum", LOGGED), ("install", LOGGED),
+                           ("capsulectl", LOGGED)):
             f = self.dir / "bin" / name
             f.write_text(body)
             f.chmod(f.stat().st_mode | stat.S_IEXEC)
@@ -77,12 +86,12 @@ def run_bash(stub, code):
 
 
 def doc_block(path):
-    """The copy-pasteable block of a doc that resolves V: its first fenced block that holds `V=$(`, up to the line
-    that echoes the version."""
+    """The copy-pasteable install block of a doc: its first fenced block that holds `V=$(`, whole, as a person pastes it
+    (resolution, the stop message, then the downloads and the install)."""
     text = path.read_text()
     for fence in re.findall(r"```sh\n(.*?)```", text, re.S):
         if "V=$(" in fence:
-            return fence.split('echo "capsulectl $V"', 1)[0] + 'echo "capsulectl $V"\n'
+            return fence
     raise AssertionError(f"{path} has no block that resolves V")
 
 
@@ -91,8 +100,18 @@ def helper_answer(stub):
     return run
 
 
-def block_answer(stub, path):
-    return run_bash(stub, doc_block(path) + '\necho "V=$V"\n')
+SHELLS = [sh for sh in (shutil.which("bash"), shutil.which("zsh")) if sh]
+
+
+def block_answer(stub, path, shell=BASH):
+    """The block typed into an interactive shell (a person's paste: every line runs, whatever the one before it did),
+    in a scratch directory, then the version it left. Returns the run and the commands it went on to run."""
+    work = stub.dir / "work"
+    work.mkdir(exist_ok=True)
+    (stub.dir / "side-effects").write_text("")
+    script = f'cd "{work}"\n{doc_block(path)}\necho "V=$V"\n'
+    run = subprocess.run([shell, "-i"], input=script, env=stub.env(), capture_output=True, text=True, timeout=60)
+    return run, (stub.dir / "side-effects").read_text().splitlines()
 
 
 class Resolution(unittest.TestCase):
@@ -102,14 +121,22 @@ class Resolution(unittest.TestCase):
         self.stub = Stub(self.tmp.name)
 
     def both(self):
-        """The helper's and every doc block's answer to the world as it stands: the version, or None when they stop."""
+        """The helper's and every doc block's answer (in each interactive shell) to the world as it stands: the version,
+        or None when they stop."""
         h = helper_answer(self.stub)
         answers = {"helper": h.stdout.split()[0] if h.returncode == 0 and h.stdout.strip() else None}
+        self.went_on = {}
         for d in DOCS:
-            b = block_answer(self.stub, d)
-            m = re.search(r"^V=(\S*)$", b.stdout, re.M)
-            answers[d.name] = (m.group(1) or None) if m else None
+            for sh in SHELLS:
+                b, side = block_answer(self.stub, d, sh)
+                m = re.search(r"^V=(\S*)$", b.stdout, re.M)
+                key = f"{d.name} in {pathlib.Path(sh).name}"
+                answers[key] = (m.group(1) or None) if m else None
+                self.went_on[key] = side
         return answers, h
+
+    def assert_nothing_went_on(self):
+        self.assertEqual({k: v for k, v in self.went_on.items() if v}, {}, "a block went on after it had no version")
 
     def test_newest_version_both_have_published(self):
         s = self.stub
@@ -145,6 +172,23 @@ class Resolution(unittest.TestCase):
         answers, h = self.both()
         self.assertEqual(set(answers.values()), {None}, answers)
         self.assertIn("could not ask GitHub whether capsule-cli v0.1.4 is published", h.stderr)
+        self.assert_nothing_went_on()
+
+    def test_a_listing_cut_off_part_way_is_not_the_whole_list(self):
+        s = self.stub
+        s.release("v0.1.3")
+        s.release("v0.1.4")  # the listing dies after printing what it had: a shorter list must never be taken as the whole
+        (s.dir / "git-fail").write_text("")
+        answers, h = self.both()
+        self.assertEqual(set(answers.values()), {None}, answers)
+        self.assertNotEqual(h.returncode, 0)
+        self.assert_nothing_went_on()
+
+    def test_a_block_that_has_a_version_goes_on_to_fetch_it(self):
+        self.stub.release("v0.1.3")
+        self.both()
+        for key, side in self.went_on.items():
+            self.assertTrue(any(line.startswith("gh release download v0.1.3 ") for line in side), (key, side))
 
     def test_nothing_published_stops(self):
         self.stub.tag("evidencebook", "capsulectl/v0.1.4", c(4), published=False)
@@ -152,6 +196,7 @@ class Resolution(unittest.TestCase):
         self.assertEqual(set(answers.values()), {None}, answers)
         self.assertNotEqual(h.returncode, 0)
         self.assertIn("found no capsulectl release that both", h.stderr)
+        self.assert_nothing_went_on()
 
     def test_the_engine_is_its_newest_go_tag(self):
         s = self.stub
