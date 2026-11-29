@@ -225,7 +225,14 @@ The real rail is a separate path from "Before each run" and "The run" as written
    ln-pay-local --help
    ```
 
-   **Expect:** one usage line starting `{"error": "usage: ln-pay-local init`.
+   **Expect:** the tool prints one line showing how to use it. If the shell says the command is not found, the install did not finish: run the block above again.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** one usage line starting `{"error": "usage: ln-pay-local init`.
+
+   </details>
 
 2. Make a buyer and a seller wallet. **Each registers a wallet account with Lexe and writes its private seed into its folder, unencrypted: back the folder up, never print or share it.**
 
@@ -240,7 +247,14 @@ The real rail is a separate path from "Before each run" and "The run" as written
    ln-pay-local invoice 10000 --wallet $HOME/ard-wallets/buyer
    ```
 
-   **Expect:** `{"invoice": "lnbc…", "amount_msat": 10000}`. About 9,900 msat arrives after Lexe's 100 msat minimum receive fee: enough for about 3 runs when each payment's fee is the 100 msat minimum (a run needs at least 3,200 msat: 1,000 and 2,000 for the two payments, plus a fee on each).
+   **Expect:** the terminal prints an invoice, which is a payment request; pay it from another Lightning wallet. About 9,900 of the 10,000 msat arrives (Lexe keeps a minimum fee of 100 msat), enough for about 3 runs: a run needs at least 3,200 msat. If the balance does not rise, the invoice was not paid.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** `{"invoice": "lnbc…", "amount_msat": 10000}`. About 9,900 msat arrives after Lexe's 100 msat minimum receive fee: enough for about 3 runs when each payment's fee is the 100 msat minimum (a run needs at least 3,200 msat: 1,000 and 2,000 for the two payments, plus a fee on each).
+
+   </details>
 
 **Each real run: do these in order.** They stand in for "Before each run"; then follow "The run" steps 1 to 16 with the changes in step 8 below.
 
@@ -259,7 +273,14 @@ The real rail is a separate path from "Before each run" and "The run" as written
    ln-pay-local balance --wallet "$ARD_WALLET_BUYER"; ln-pay-local balance --wallet "$ARD_WALLET_SELLER"
    ```
 
-   **Expect:** the buyer's spendable balance (`spendable_msat`) is at least 3,200 (1,000 and 2,000 for the two deals, plus Lexe's 100 msat minimum send fee each). If it is lower, fund the buyer again (Once, step 3) before you go on.
+   **Expect:** the buyer's wallet has enough for both payments, at least 3,200 msat. If it has less, fund the buyer again (Once, step 3) before you go on.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** the buyer's spendable balance (`spendable_msat`) is at least 3,200 (1,000 and 2,000 for the two deals, plus Lexe's 100 msat minimum send fee each). If it is lower, fund the buyer again (Once, step 3) before you go on.
+
+   </details>
 
 4. Open the four windows, tiled in quarters. It refuses while Goose runs, then starts the demo's own Goose. The first time, macOS asks to let your terminal control System Events and to turn it on under Accessibility: allow both.
 
@@ -756,15 +777,38 @@ The main run sets a spending limit of 3,000 msat in step 2, so every payment is 
    I am Maya. I need 200 conference badges by Friday, under 2,000 msat (a msat is a thousandth of a satoshi: a token amount). Find sellers for me.
    ```
 
-   **Expect:** Maya's agent asks whether 2,000 msat should be your spending limit. Type `Yes.`, then in the dialog choose Set limit and click Submit. **Expect:** "Your spending limit: 2,000 msat for any one order, and 2,000 msat in total over 7 days. Each payment is checked against it."
+   **Expect:** Maya asks whether 2,000 msat should be your spending limit. Type `Yes.`, choose Set limit and click Submit (with Claude Code, type Set limit); she then confirms a limit of 2,000 msat for any one order and in total over 7 days.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** Maya's agent asks whether 2,000 msat should be your spending limit. Type `Yes.`, then in the dialog choose Set limit and click Submit. **Expect:** "Your spending limit: 2,000 msat for any one order, and 2,000 msat in total over 7 days. Each payment is checked against it."
+
+   </details>
 
 2. At step 6, the held-order question is as written there.
 
 3. At step 14, type `Pick Alder Print Co.`, then `Yes, pay it.`
 
-   **Expect:** the same held-order question for Alder Print Co. at 2,000 msat. Its reasons: "Over your 7-day limit: 3,000 msat with this order, limit 2,000 msat", "No earlier payment to this merchant from this profile" and "The payment is not refundable", then capsulectl's card ("… over your 2,000 msat limit").
+   **Expect:** the same held-order question appears for Alder Print Co. at 2,000 msat, now with an extra reason: with this order your payments over the last 7 days would be 3,000 msat, over your 2,000 msat limit. The two reasons from before stay: it is your first payment to this seller, and it cannot be refunded.
 
-   Click Submit with Don't buy, as preset. **Expect:** nothing is paid, and nothing was sent to Alder Print Co. Maya tells you the hold's own reasons, without naming any tool and without guessing at a cause: "The Everyday Rules held this order for your OK, and nothing was paid: over your 7-day limit: 3,000 msat with this order, limit 2,000 msat; no earlier payment to this merchant from this profile; the payment is not refundable." Then she asks "Want me to order again from Alder Print Co. for 2,000 msat, on the simulated rail, where no money moves?" and says you can choose another seller instead. She does not offer to change your spending limit: it changes only when you ask. The wallet balances do not change. Maya's book keeps the cancelled offer and her answer. Alder Print Co.'s book has no record of the deal.
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** the same held-order question for Alder Print Co. at 2,000 msat. Its reasons: "Over your 7-day limit: 3,000 msat with this order, limit 2,000 msat", "No earlier payment to this merchant from this profile" and "The payment is not refundable", then capsulectl's card ("… over your 2,000 msat limit").
+
+   </details>
+
+   Click Submit with Don't buy, as preset.
+
+   **Expect:** nothing is paid and nothing is sent to Alder Print Co. Maya tells you why the order was held, in the hold's own words, then asks whether to order again from Alder Print Co. for 2,000 msat on the simulated rail, where no money moves, and says you can choose another seller instead. She does not offer to change your spending limit, and your wallet balances do not change.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** nothing is paid, and nothing was sent to Alder Print Co. Maya tells you the hold's own reasons, without naming any tool and without guessing at a cause: "The Everyday Rules held this order for your OK, and nothing was paid: over your 7-day limit: 3,000 msat with this order, limit 2,000 msat; no earlier payment to this merchant from this profile; the payment is not refundable." Then she asks "Want me to order again from Alder Print Co. for 2,000 msat, on the simulated rail, where no money moves?" and says you can choose another seller instead. She does not offer to change your spending limit: it changes only when you ask. The wallet balances do not change. Maya's book keeps the cancelled offer and her answer. Alder Print Co.'s book has no record of the deal.
+
+   </details>
 
 4. Answer her question:
 
@@ -772,7 +816,14 @@ The main run sets a spending limit of 3,000 msat in step 2, so every payment is 
    Yes.
    ```
 
-   **Expect:** this is the fresh yes after Don't buy: the same question as in step 3, and no second question in chat. Choose Buy anyway and click Submit: "You approved this held order (…). Paying now.", and the rest of step 14 as written. The approval is sealed in the deal's own records.
+   **Expect:** this is a fresh yes after Don't buy, so you get the same question as in step 3 and no second question in chat. Choose Buy anyway and click Submit: Maya says you approved the held order and pays, and the rest of step 14 follows as written.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** this is the fresh yes after Don't buy: the same question as in step 3, and no second question in chat. Choose Buy anyway and click Submit: "You approved this held order (…). Paying now.", and the rest of step 14 as written. The approval is sealed in the deal's own records.
+
+   </details>
 
 When the 7-day limit is the only reason, the question is Steven's limit question: titled "This order goes over your 7-day limit", with "Spent in the last 7 days", "With this order" and "Your 7-day limit" in place of the reasons, and the same last line. This run does not reach it, because every order here is also a first payment to its seller and cannot be refunded.
 
