@@ -94,7 +94,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install cryptography pyyaml rfc8785 "mcp==2.3.0" pytest pytest-xdist
+      - run: pip install cryptography pyyaml rfc8785 "mcp==2.3.0" "dns-aid==0.28.1" pytest pytest-xdist
       - name: capsulectl, capsulectl-deal and capsule-engine, built from main; the commits are recorded
         # No binary cache: a cache key could only name main, and a hit would build nothing from today's main.
         run: |
