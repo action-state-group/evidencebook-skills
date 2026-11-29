@@ -781,7 +781,7 @@ def test_the_tau2_readme_finds_the_same_common_release(fresh):
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh"])
-@pytest.mark.parametrize("failure", ["no-network", "nothing-published"])
+@pytest.mark.parametrize("failure", ["no-network", "nothing-published", "bad-checksum"])
 def test_the_tau2_readme_installs_nothing_when_no_release_is_found(fresh, shell, failure, tmp_path):
     """The README's whole install block, run in a shell as a person pastes it: when the release cannot be found it
     exits non-zero and installs nothing (no capsule-engine, no capsulectl), where an empty V once let it go on."""
@@ -789,18 +789,23 @@ def test_the_tau2_readme_installs_nothing_when_no_release_is_found(fresh, shell,
     if not sh:
         pytest.skip(f"no {shell}")
     readme = (HERE.parent / "tau2-live" / "README.md").read_text()
-    start = readme.index("  (\n    set -e\n    # V:")
-    block = readme[start:readme.index("  ) \\\n  && export PATH", start) + len("  )")]
+    start = readme.index("  (\n    # V:")
+    end = readme.index("\n", readme.index("  && export PATH", start))
+    block = readme[start:end]  # the subshell and the `&& export` that follows it, as pasted
     mac = fresh
     if failure == "no-network":
         (mac.stubs / "curl-fail").write_text("github.com")
-    else:
+    elif failure == "nothing-published":
         shutil.rmtree(mac.stubs / "releases")
+    else:  # bad-checksum: the probes succeed, a downloaded plugin does not match its release's SHA256SUMS
+        deal = mac.release[f"capsulectl-deal-{CORE_V}-darwin-arm64"]
+        deal.write_text(deal.read_text() + "# changed\n")
     work = tmp_path / "tau2"
     work.mkdir()
     run = subprocess.run([sh, "-c", block + "\necho done-rc=$?"], cwd=work, env=mac.env, capture_output=True, text=True)
     assert "done-rc=0" not in run.stdout, run.stdout + run.stderr
-    assert not (work / ".tools").exists() and not [c for c in mac.calls() if c.startswith("go install") or "install" in c.split()[:1]]
+    assert "PATH" not in run.stdout and not [c for c in mac.calls() if c.startswith("go install")]
+    assert not (work / ".tools" / "bin" / "capsulectl").exists() and not (work / ".tools" / "plugins" / "capsulectl-deal").exists()
 
 
 def test_no_published_release_stops_the_set_up_naming_it(fresh):

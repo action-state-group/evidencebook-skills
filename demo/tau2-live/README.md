@@ -56,9 +56,8 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   ```sh
   cd demo/tau2-live
   (
-    set -e
     # V: the newest capsulectl version that capsule-cli and evidencebook have both published, found when you run this
-    # (a failed lookup, such as no network, stops everything below: nothing is installed)
+    # (a failed lookup or download, such as no network, stops everything below with `exit 1`)
     V=$(for t in $(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*' \
           | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
         a=$(curl -sSIL -o /dev/null -w '%{http_code}' https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$t/SHA256SUMS) || exit 1
@@ -71,7 +70,7 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
     P=darwin-arm64
     CLI=https://github.com/action-state-group/capsule-cli/releases/download/$V
     EB=https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$V
-    mkdir -p .tools/bin .tools/plugins .tools/dl/cli .tools/dl/eb
+    mkdir -p .tools/bin .tools/plugins .tools/dl/cli .tools/dl/eb || exit 1
     (cd .tools/dl/cli && curl -fsSLO $CLI/SHA256SUMS && curl -fsSLO $CLI/capsulectl-$V-$P \
       && grep " capsulectl-$V-$P\$" SHA256SUMS | shasum -a 256 -c -) \
     && (cd .tools/dl/eb && curl -fsSLO $EB/SHA256SUMS && curl -fsSLO $EB/capsulectl-deal-$V-$P \
@@ -80,9 +79,10 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
       && grep " capsulectl-book-$V-$P\$" SHA256SUMS | shasum -a 256 -c -) \
     && install -m 755 .tools/dl/cli/capsulectl-$V-$P .tools/bin/capsulectl \
     && install -m 755 .tools/dl/eb/capsulectl-deal-$V-$P .tools/plugins/capsulectl-deal \
-    && install -m 755 .tools/dl/eb/capsulectl-book-$V-$P .tools/plugins/capsulectl-book
-    chmod 755 .tools/plugins
-    GOBIN=$PWD/.tools/bin go install github.com/action-state-group/capsule-engine/go/cmd/capsule-engine@latest
+    && install -m 755 .tools/dl/eb/capsulectl-book-$V-$P .tools/plugins/capsulectl-book \
+    || exit 1
+    chmod 755 .tools/plugins || exit 1
+    GOBIN=$PWD/.tools/bin go install github.com/action-state-group/capsule-engine/go/cmd/capsule-engine@latest || exit 1
   ) \
   && export PATH=$PWD/.tools/bin:$PATH CAPSULECTL_PLUGIN_ROOTS=$PWD/.tools/plugins
   capsulectl plugin ls | grep -o '"name":"[a-z]*"'    # "book" and "deal"
