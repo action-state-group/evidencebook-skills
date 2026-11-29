@@ -261,9 +261,13 @@ record, no shortened window, no demo-only setting. This needs the witness, so it
 Ethan (2026-11-29): "evidencebook-skill 那个 mcp 应该弄一个手动触发的 action 用来 re-deploy". `.github/workflows/hosted-sellers-deploy.yml`
 is one `workflow_dispatch` workflow (no schedule, no push trigger) with inputs `ref` (default `main`) and `sellers` (both, alder,
 kestrel). It builds the image from that ref on the runner (no layer cache, the latest published releases, the commit in
-`/build.json`), pushes it to Artifact Registry, redeploys each service that already exists with the flags of DEPLOY.md section 4
+`/build.json`), pushes it to Artifact Registry, redeploys each service that already exists with the flags of DEPLOY.md section 4 except the invoker-IAM one (a redeploy keeps
+it from the first deploy; adding it would break the path where Steven grants `allUsers` instead)
 (it refuses a service that is not deployed: the first deploy, the seed jobs and the mappings stay DEPLOY.md's, after Steven's go),
-and checks `/healthz` and that `/build.json` names the deployed commit. Its existence is not a go to deploy, and this lane never
+and checks `/healthz` and that `/build.json` names the deployed commit, service by service in the same loop (so a later service's
+failure never leaves an earlier one's new revision unchecked). The commit is resolved by a first job before the environment approval
+and shown in its summary, and the deploy job builds exactly that commit; the image is built before the auth step runs, and the
+auth action's credential file is excluded from the image context. Its existence is not a go to deploy, and this lane never
 dispatches it without the coordinator's relay of Steven's go.
 
 Hardening, each checked by `tests/test_deploy_workflow.py`: workflow-level `permissions: {}` and a job block of only `contents:

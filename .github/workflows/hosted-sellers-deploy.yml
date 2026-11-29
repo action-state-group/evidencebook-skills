@@ -27,8 +27,29 @@ concurrency:
   group: hosted-sellers-deploy
   cancel-in-progress: false
 jobs:
-  deploy:
+  # Resolve the ref to one full commit BEFORE the approval gate, so the reviewer approves a fixed commit shown in this job's
+  # summary, and the deploy job builds exactly that commit even if the branch moves while the run waits.
+  resolve:
     if: github.repository == 'action-state-group/evidencebook-skills'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - id: sha
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Approve only if this is the commit you mean to deploy: $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+  deploy:
+    needs: resolve
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: hosted-sellers
@@ -40,13 +61,14 @@ jobs:
       REGION: us-central1
       BUCKET: fluxxom-ard-demo-state
       REGISTRY: us-central1-docker.pkg.dev/fluxxom/ard-demo
-      # Inputs reach the shell only through these variables, and are checked before use.
+      # Inputs and outputs reach the shell only through these variables, and are checked before use.
       INPUT_SELLERS: ${{ inputs.sellers }}
+      DEMO_SHA: ${{ needs.resolve.outputs.sha }}
     steps:
       # actions pinned to a commit (their tag in the comment); a bump is a reviewed change
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
       - name: What this run will deploy
         run: |
@@ -56,38 +78,38 @@ jobs:
             alder|kestrel) echo "SELLERS=$INPUT_SELLERS" >> "$GITHUB_ENV" ;;
             *) echo "sellers is both, alder or kestrel"; exit 1 ;;
           esac
-          sha=$(git rev-parse HEAD)
-          echo "DEMO_SHA=$sha" >> "$GITHUB_ENV"
-          echo "IMAGE=$REGISTRY/seller:${sha:0:12}" >> "$GITHUB_ENV"
-          echo "Deploying $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(git rev-parse HEAD)" = "$DEMO_SHA" ] || { echo "the checkout is not the approved commit"; exit 1; }
+          echo "IMAGE=$REGISTRY/seller:${DEMO_SHA:0:12}" >> "$GITHUB_ENV"
+          echo "Deploying $DEMO_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Build BEFORE authenticating: the image build must never see the credential file the auth action writes into the
+      # workspace (it is also in Dockerfile.dockerignore).
+      - name: "Build the image (no layer cache, it resolves the latest releases)"
+        run: |
+          set -euo pipefail
+          docker build --no-cache --build-arg "DEMO_SHA=$DEMO_SHA" -f demo/ard/hosted/Dockerfile -t "$IMAGE" .
       - uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
           workload_identity_provider: ${{ vars.HOSTED_WIF_PROVIDER }}
           service_account: ${{ vars.HOSTED_DEPLOY_SA }}
       - uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
-      - name: "Build and push the image (no layer cache, it resolves the latest releases)"
+      - name: Push the image
         run: |
           set -euo pipefail
           gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
-          docker build --no-cache --build-arg "DEMO_SHA=$DEMO_SHA" -f demo/ard/hosted/Dockerfile -t "$IMAGE" .
           docker push "$IMAGE"
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
           echo "DIGEST=$digest" >> "$GITHUB_ENV"
           echo "Image $digest" >> "$GITHUB_STEP_SUMMARY"
-      - name: Redeploy the services that exist
+      - name: Redeploy each service that exists, and check it before the next one
         run: |
           set -euo pipefail
           for s in $SELLERS; do
             gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(metadata.name)' >/dev/null \
               || { echo "$s is not deployed: its first deploy is demo/ard/hosted/DEPLOY.md's, after Steven's go"; exit 1; }
+            # every flag of DEPLOY.md section 4 but the invoker-IAM one, which a redeploy keeps from the first deploy
             gcloud run deploy "$s" --project "$PROJECT_ID" --region "$REGION" --image "$DIGEST" --args "serve,$s" \
               --min-instances 0 --max-instances 1 --concurrency 20 --timeout 120 --cpu 1 --memory 2Gi \
               --set-env-vars "ARD_HOSTED_BUCKET=$BUCKET,ARD_HOSTED_ORIGIN=https://$s-svc.yzhang.io,ARD_HOSTED_BOOK=fork"
-          done
-      - name: Check each redeployed service answers and runs this commit
-        run: |
-          set -euo pipefail
-          for s in $SELLERS; do
             url=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
             curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "$url/healthz" >/dev/null
             curl -fsS "$url/build.json" | grep -F "evidencebook-skills: $DEMO_SHA" >/dev/null \

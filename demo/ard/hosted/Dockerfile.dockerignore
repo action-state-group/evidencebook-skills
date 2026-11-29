@@ -5,3 +5,5 @@
 **/.env
 **/*.seed
 **/signing.seed
+gha-creds-*.json
+**/gha-creds-*.json

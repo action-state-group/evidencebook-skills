@@ -22,18 +22,20 @@ def test_only_a_manual_trigger_and_no_default_permissions():
     job = d["jobs"]["deploy"]
     assert job["permissions"] == {"contents": "read", "id-token": "write"}
     assert job["environment"] == "hosted-sellers"
+    assert d["jobs"]["resolve"]["permissions"] == {"contents": "read"} and "environment" not in d["jobs"]["resolve"]
+    assert job["needs"] == "resolve"
     assert d["concurrency"]["cancel-in-progress"] is False
 
 
 def test_every_action_is_pinned_to_a_commit():
-    steps = load()["jobs"]["deploy"]["steps"]
-    uses = [s["uses"] for s in steps if "uses" in s]
+    uses = [s["uses"] for j in load()["jobs"].values() for s in j["steps"] if "uses" in s]
     assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) for u in uses)
 
 
 def test_no_input_or_untrusted_value_reaches_a_run_line():
-    for s in load()["jobs"]["deploy"]["steps"]:
-        assert "${{" not in s.get("run", ""), s.get("name")
+    for j in load()["jobs"].values():
+        for s in j["steps"]:
+            assert "${{" not in s.get("run", ""), s.get("name")
 
 
 def test_auth_is_keyless_and_nothing_is_a_secret():
@@ -45,3 +47,20 @@ def test_auth_is_keyless_and_nothing_is_a_secret():
 def test_it_never_deploys_a_service_that_does_not_exist_yet():
     text = WF.read_text()
     assert "services describe" in text and "first deploy" in text
+
+
+def test_the_approved_commit_is_fixed_before_approval_and_the_build_precedes_authentication():
+    d = load()
+    out = d["jobs"]["resolve"]["outputs"]["sha"]
+    assert "steps.sha.outputs.sha" in out
+    deploy = d["jobs"]["deploy"]["steps"]
+    assert deploy[0]["with"]["ref"] == "${{ needs.resolve.outputs.sha }}"
+    names = [s.get("name", s.get("uses", "")) for s in deploy]
+    build = next(i for i, n in enumerate(names) if n.startswith("Build the image"))
+    auth = next(i for i, n in enumerate(names) if "google-github-actions/auth" in n)
+    assert build < auth  # the image build never sees the credential file the auth action writes
+
+
+def test_the_credential_file_is_kept_out_of_the_image_context():
+    ignore = (WF.parents[2] / "demo" / "ard" / "hosted" / "Dockerfile.dockerignore").read_text().split()
+    assert "gha-creds-*.json" in ignore and "**/gha-creds-*.json" in ignore
