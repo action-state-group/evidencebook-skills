@@ -88,3 +88,13 @@ def test_the_per_key_rate_answers_busy(tmp_path):
 def test_the_sample_historys_files_do_not_count_against_a_guests_file_cap(tmp_path):
     e, _ = make(tmp_path, sample_files=ep.MAX_FILES_PER_BOOK + 5)
     assert e.put("deal-ffffff01", "from", FROM, K1) == "stored"
+
+
+def test_the_per_book_file_cap_refuses_the_next_file(tmp_path):
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    wire = p._loaded[K1].book.home / "stage" / "wire" / "alder"
+    for i in range(ep.MAX_FILES_PER_BOOK):
+        (wire / f"deal-00000001.stuff{i}.json").write_text("{}")
+    with pytest.raises(Refused, match="at most"):
+        e.put("deal-00000001", "offer", json.dumps({"key_id": K1}), K1)
