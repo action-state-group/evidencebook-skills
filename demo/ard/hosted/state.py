@@ -2,10 +2,10 @@
 """A hosted seller's state: its operational files (profile with key and book, bindings, the deal files it holds and hands
 out, its commitment and card) kept as tar objects in a private bucket.
 
-``base/<seller>.tar`` is the seed (key and sample history), written once, create-only. ``live/<seller>.tar`` is the book as
-guests have changed it, replaced after each round that changed it, with a generation-match precondition on the generation
-this instance loaded (:class:`Conflict` when another writer got there first). Boot restores ``live`` if it exists, else
-``base``. Nothing here prints or logs a byte of a file: only object names, sizes and generations.
+``base/<seller>.tar`` is the seed (key and sample history), written once, create-only. A guest's book is
+``fork/<seller>/<key_id>.tar``, made from the base on the guest's first binding call and replaced after each round that changed
+it, with a generation-match precondition on the generation this instance loaded (:class:`Conflict` when another writer got
+there first). The shared fallback keeps one book as ``live/<seller>.tar``. Nothing here prints or logs a byte of a file: only object names, sizes and generations.
 
 A capsulectl profile names its own absolute paths (``<dir>/deal/signing.seed`` in the profile yaml, found by the relocation
 test, DESIGN.md 7b), so :func:`pack` records the root it was packed at and :func:`unpack` rewrites that root in the profile
@@ -141,39 +141,42 @@ def wipe(home: Path, rels: list[str]) -> None:
 
 
 class Book:
-    """One seller's files under ``home`` and the generation of ``live`` they were loaded from."""
+    """One seller book: its files under ``home`` and the generation of its object (``live/<seller>`` for the shared book,
+    ``fork/<seller>/<key_id>`` for a guest's) they were loaded from. A guest's book is made from ``base/<seller>``."""
 
-    def __init__(self, store: ObjectStore, seller: str, home: Path):
+    def __init__(self, store: ObjectStore, seller: str, home: Path, obj: str | None = None):
         self.store, self.seller, self.home, self.gen = store, seller, Path(home), 0
+        self.obj = obj or f"live/{seller}.tar"
         self.rels = seller_paths(seller)
-
-    @property
-    def live(self) -> str:
-        return f"live/{self.seller}.tar"
 
     @property
     def base(self) -> str:
         return f"base/{self.seller}.tar"
 
     def restore(self) -> str:
-        """Load ``live`` if there is one, else ``base``; returns which. Refuses when there is neither (the seed job has not run)."""
-        got, which = self.store.get(self.live), "live"
+        """Load the book's own object if it exists, else the base; returns which (``own`` or ``base``). With neither, the
+        seed job has not run."""
+        got, which = self.store.get(self.obj), "own"
         if got is None:
             got, which = self.store.get(self.base), "base"
         if got is None:
             raise FileNotFoundError(f"no {self.base}: run the seed job first")
         wipe(self.home, self.rels)
         unpack(got[0], self.home)
-        self.gen = got[1] if which == "live" else 0
+        self.gen = got[1] if which == "own" else 0
         return which
 
+    def exists(self) -> bool:
+        return self.store.generation(self.obj) != 0
+
     def stale(self) -> bool:
-        """Whether another instance wrote ``live`` since this one loaded it."""
-        return self.store.generation(self.live) != self.gen
+        """Whether another instance wrote this book's object since this instance loaded it."""
+        return self.store.generation(self.obj) != self.gen
 
     def snapshot(self) -> int:
-        """Write ``live`` from the files; raises :class:`Conflict` if another instance wrote since this one loaded."""
-        self.gen = self.store.put(self.live, pack(self.home, self.rels), self.gen)
+        """Write the object from the files; raises :class:`Conflict` if another instance wrote since this one loaded
+        (or, for a new book, made it first)."""
+        self.gen = self.store.put(self.obj, pack(self.home, self.rels), self.gen)
         return self.gen
 
     def publish_base(self) -> None:
@@ -181,10 +184,10 @@ class Book:
         self.store.put(self.base, pack(self.home, self.rels), 0)
 
     def reset(self) -> None:
-        """Replace ``live`` with ``base`` (key unchanged), conditional on the generation loaded, and reload from it."""
+        """The shared book only: replace its object with the base (key unchanged), conditional on the generation loaded."""
         got = self.store.get(self.base)
         if got is None:
             raise FileNotFoundError(f"no {self.base}")
-        self.gen = self.store.put(self.live, got[0], self.gen)
+        self.gen = self.store.put(self.obj, got[0], self.gen)
         wipe(self.home, self.rels)
         unpack(got[0], self.home)
