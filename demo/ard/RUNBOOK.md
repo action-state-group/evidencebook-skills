@@ -120,20 +120,22 @@ What it does, in order (you do not type these):
 
 7. Starts the demo's own Goose. **It runs on its own settings folder, `~/.config/ard-commerce-goose`, never on your own Goose's settings**, so a provider, sign-in or key you set up in your own Goose is not there, and steps 8 and 9 never change your own Goose. Goose 1.59.2 keeps its provider and extension settings under `GOOSE_PATH_ROOT` when it is set; open-windows.py starts Goose with it. Reset never deletes this folder.
 
-8. **Your step: choose the model, sign in, check that it answers.** The script asks `Type 1 or 2`.
+8. **Your step: choose the model, sign in, check that it answers.** The script asks `Type 1 or 2, then press Return:`.
 
    **Which to choose:**
 
-   - You have a Claude Code subscription: type **1**. Nothing to paste, nothing to pick in Settings.
-   - No Claude Code, but a ChatGPT account: type **2**, then ChatGPT Codex (a sign-in and one model to choose).
-   - Neither, but an API key (Google, OpenAI or Anthropic): type **2**, then your provider (you paste the key).
+   - You have a Claude Code subscription: type **1** and press Return. Nothing to paste, nothing to pick in Settings.
+   - No Claude Code, but a ChatGPT account: type **2** and press Return; you will pick ChatGPT Codex (a sign-in and one model to choose).
+   - Neither, but an API key (Google, OpenAI or Anthropic): type **2** and press Return; you will pick your provider (you paste the key).
 
    The demo's own Goose then opens (maximize its window if it opens small). On its welcome screen click Connect to a Provider, then do the part for your choice:
 
    - **Claude Code (you typed 1):** type `claude` in the search box, pick Claude Code ACP, wait for "ACP adapter found", click Continue.
-   - **ChatGPT Codex (you typed 2):** pick ChatGPT Codex and sign in. Then choose the model gpt-5.6-sol in Settings, Models: Goose presets gpt-5.5, which ChatGPT refuses for a ChatGPT account, so every window's first answer would fail.
+   - **ChatGPT Codex (you typed 2):** pick ChatGPT Codex and sign in.
    - **Google, OpenAI or Anthropic (you typed 2):** pick it and paste the API key; only this Goose keeps it.
-   - **Then, for every choice:** a privacy screen follows (untick "Share anonymous usage data" if you like), then click Get Started. Type `hello` in the chat and wait for an answer, then press Return in the terminal.
+   - **Then, for every choice:** a privacy screen follows (untick "Share anonymous usage data" if you like), then click Get Started.
+   - **ChatGPT Codex only:** now choose the model gpt-5.6-sol in Settings, Models: Goose presets gpt-5.5, which ChatGPT refuses for a ChatGPT account, so every window's first answer would fail.
+   - **Check it:** type `hello` in the chat and wait for an answer, then press Return in the terminal.
 
    **It worked when:** `hello` gets an answer in the chat, and after Return the script goes on (it prints no `Not yet:` line) and ends with `Set-up is done at evidencebook-skills …, provider <your choice>`.
 
