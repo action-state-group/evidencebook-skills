@@ -1169,6 +1169,12 @@ def ard_dispute(seller: str, deal: str = "") -> None:
 # -- the sellers --------------------------------------------------------------------------------------
 
 @_tool("alder", "kestrel", plain=True)
+def ard_help() -> None:
+    """The one line for a question none of the other tools answers: what your owner can ask for."""
+    print(screens.SELLER_HELP)
+
+
+@_tool("alder", "kestrel", plain=True)
 def ard_seller_activity() -> None:
     """What your owner's selling process did on its own, in their words: their commitment, the deal asked of them, the
     payment, their delivery, a dispute and a ruling, then each ruling entered as their records hold it now (the

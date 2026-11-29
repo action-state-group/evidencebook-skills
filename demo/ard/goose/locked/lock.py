@@ -68,8 +68,8 @@ QUIET = {"ard_adjudicator", "ard_alder", "ard_kestrel"}
 #: window.
 _NOT_SHOWN = "In this window every answer is a tool's output, and your own text is not shown to the person: "
 _SELLER_REASON = (_NOT_SHOWN + "call ard_seller_activity for what happened and the card now, ard_show_card for the "
-                  "History card, ard_show_receipt for the receipt, or ard_open_card_page or ard_open_receipt_page to "
-                  "open either as a page.")
+                  "History card, ard_show_receipt for the receipt, ard_open_card_page or ard_open_receipt_page to "
+                  "open either as a page, or, for any question none of these answers, ard_help.")
 STOP_REASONS = {
     "ard_adjudicator": (_NOT_SHOWN + "call ard_ruling for the ruling, its reason or the adjudicator's independence, "
                         "ard_case for the case, or ard_case_activity for the parties' entries."),

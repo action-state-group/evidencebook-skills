@@ -240,7 +240,7 @@ TOOLS = {
              "ard_confirm_received": ["seller", "deal"], "ard_countersign": ["seller", "deal"],
              "ard_dispute": ["seller", "deal"], "ard_show_card": [], "ard_open_card_page": [],
              "ard_show_receipt": [], "ard_open_receipt_page": [], "ard_confirm": []},
-    "alder": {"ard_seller_activity": [], "ard_show_card": [], "ard_open_card_page": [], "ard_show_receipt": [],
+    "alder": {"ard_help": [], "ard_seller_activity": [], "ard_show_card": [], "ard_open_card_page": [], "ard_show_receipt": [],
               "ard_open_receipt_page": []},
     "adjudicator": {"ard_case": [], "ard_case_activity": [], "ard_ruling": []},  # it rules on its own: no tool records a ruling (#416)
 }
@@ -587,7 +587,7 @@ print(json.dumps(anyio.run(run)))
 """
 
 
-SELLER_TOOLS = ["ard_open_card_page", "ard_open_receipt_page", "ard_seller_activity", "ard_show_card", "ard_show_receipt"]
+SELLER_TOOLS = ["ard_help", "ard_open_card_page", "ard_open_receipt_page", "ard_seller_activity", "ard_show_card", "ard_show_receipt"]
 
 
 @pytest.mark.parametrize("role", ["adjudicator", "alder", "kestrel", "maya"])

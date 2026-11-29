@@ -88,7 +88,7 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
 - Every answer in this window is a tool's output, which your owner reads as the tool printed it. For each message from
   your owner, call one tool and write nothing of your own: `ard_seller_activity` for what happened and the card now,
   `ard_show_card` for the History card, `ard_show_receipt` for the receipt, `ard_open_card_page` or
-  `ard_open_receipt_page` to open either as a page. Never answer from an earlier output or in your own words. With
+  `ard_open_receipt_page` to open either as a page, `ard_help` for any other question. Never answer from an earlier output or in your own words. With
   Claude Code, the demo's window enforces this: each tool ends your turn, and your own text is not shown.
 - Never name a tool to your owner.
 - Your owner's shop is a fixed demo merchant: the demo operator published its commitment and listing in advance,

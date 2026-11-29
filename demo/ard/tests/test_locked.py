@@ -128,7 +128,7 @@ def test_a_sellers_window_sends_a_turn_with_no_tool_back_to_its_own_tools(role):
     assert _hook(hooks["PostToolUse"][0]["hooks"][0]["command"], {}) == {"continue": False, "stopReason": ""}
     got = _hook(hooks["Stop"][0]["hooks"][0]["command"], {"stop_hook_active": False})
     assert got == {"decision": "block", "reason": lock.STOP_REASONS[f"ard_{role}"]}
-    for tool in ("ard_seller_activity", "ard_show_card", "ard_show_receipt", "ard_open_card_page",
+    for tool in ("ard_help", "ard_seller_activity", "ard_show_card", "ard_show_receipt", "ard_open_card_page",
                  "ard_open_receipt_page"):
         assert tool in got["reason"], tool
     assert "ard_ruling" not in got["reason"]
