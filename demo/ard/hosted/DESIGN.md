@@ -40,6 +40,10 @@ This plan keeps Ethan's choice (CNAME to a domain mapping) and treats mapping la
 - Private bucket `gs://fluxxom-ard-demo-state` (uniform bucket-level access, no public member, `us-central1`), holding
   one object per seller: `base/<seller>.tar`, the seller's capsulectl-deal profile after the seed (its key and the 15 or 10
   sample deals). The image holds none of it; the repository holds none of it.
+- The object is exactly the seller's own directory (`home/<seller>`), never the seed home: that also holds the adjudicator's
+  and the sample buyers' keys. `seed.py` makes all sellers in one home with one `HELD_FROM` gate, so `hosted/seed_one.py`
+  makes one seller's profile and sample history by calling `party`/`flow`/`seed.sample_deal` (no edit to `seed.py`) and
+  tars only that directory.
 - The seed runs as a Cloud Run Job from the same image (`entrypoint seed <seller>`): it makes the profile and the sample
   history with `seed.py`'s code, then uploads the tar. The key is generated inside Google's network and is never printed or
   logged (the entrypoint logs key ids only, the public half). Nothing passes through a laptop.
@@ -59,8 +63,24 @@ This plan keeps Ethan's choice (CNAME to a domain mapping) and treats mapping la
   seller, concurrency 20, request timeout 60 s). No background loop: after each `deal_put` and each `deal_list`/`deal_get` the
   hosted entrypoint runs one round of `SellerAgent`'s steps for that guest's fork (`start=False`; the buyer's `wait` already
   polls `deal_list`, which is how steps keep moving).
-- A guest is the key that signs its requests (already authenticated, bound to deals by #524). On its first signed call the
-  seller forks the base: it copies the base profile (same seller key, same sample book) into `forks/<guest key_id>/` and every
+- One instance only is a requirement, not a hope: Cloud Run may briefly exceed max instances, and a second instance would
+  fork the same key independently. Each fork carries a generation (the instance's boot id, kept in the fork's
+  directory); a request that finds a fork from another generation, or no fork for a key that already has a binding in
+  its request (an `agree`, `paid`... file for a deal this instance never saw), is refused with `REFUSED: this seller
+  restarted; start the deal again`, so the buyer starts over instead of mixing two books. Tested with two instances
+  sharing nothing.
+- One exclusive lock per fork covers incoming writes, a step round, card publication and eviction (the steps check a
+  done-marker, act, then write it: two overlapping requests would otherwise seal a step twice). A round has an
+  application deadline of 40 s (under the 60 s request timeout): it runs steps while time remains, never starts a step it
+  cannot finish, leaves completed-step markers as they are, and a retry that arrives while a round runs waits for the lock
+  or gets `REFUSED: busy, retry`; a delayed witness cannot make two rounds overlap. Tested with a stub that stalls.
+- One `SellerAgent` per fork, built once and cached (its constructor advertises, and `republish(now=True)` can wait up to
+  12 s on the witness); a round is the loop body (the eight steps and the cadence-gated `republish()`, so a finished deal
+  shows in the fork's card), eviction calls `stop()`. If the hosted witness is down, stamps stay pending and cards publish
+  without receipts (`keep_stamped`); the guest text says so.
+- A guest is the key that signs its requests (already authenticated, bound to deals by #524). Only a deal-binding call
+  (`from`, `offer`) forks; `ard_get`, `deal_list` and any other call from an unbound key is answered from the base (its
+  ard.json, commitment and card), so a throwaway key cannot use up forks. The first binding call forks the base: it copies the base profile (same seller key, same sample book) into `forks/<guest key_id>/` and every
   later call of that key reads and writes only that fork. Two guests never share a book, a card, a binding or an outbox.
 - The public `ard.json` and commitment are built from the base and never change after the seed. Each fork's own History
   card is served to its guest only (`ard_get /cards/<seller>.json`, a path the discovery lane adds). The sample history in
@@ -71,15 +91,17 @@ This plan keeps Ethan's choice (CNAME to a domain mapping) and treats mapping la
 | What | Limit |
 |---|---|
 | request body | 1 MiB (already in `seller_mcp`), 5 s to read |
-| requests | 60 per minute per key, 300 per minute per client address (the last `X-Forwarded-For` entry Google adds) |
+| requests | per key 300 per minute and per client address 600 per minute (the last `X-Forwarded-For` entry Google adds); the buyer's `wait` polls every 0.3 to 0.5 s (`link.py`), so the numbers are set above that poll rate with margin, from its measured request count per deal, and the buyer retries HTTP 429 with backoff (request below) |
 | unsigned or bad-signature requests | rejected first (no fork, no disk); counted against the client address |
 | forks per seller | 40 live; a new guest past 40 evicts the least recently used fork idle 30 minutes or more, else is refused ("this seller is serving its most guests; try again in a few minutes") |
-| per fork | 5 deals, 60 files, 16 MiB on disk |
+| per fork | 5 deals made by the guest (the copied sample history is not counted), and a disk budget of the base's measured size plus 16 MiB of growth, measured on a real seeded profile before the number is fixed (the seed leaves intermediate files per sample deal) |
 | retention | a fork is deleted after 6 hours idle, and with the instance when it is recycled (the base is untouched) |
 | payment | simulated rail only; the entrypoint has no real-rail code path or configuration |
 
 A guest whose instance is recycled mid-deal loses that deal and starts again (stated in the guest README text). The base
-is never lost.
+is never lost. The seed job publishes with a create-only write (`if-generation-match=0`) and refuses when the object exists, so
+a repeated or concurrent job cannot replace an identity; replacing one means deleting the object first (tested with two
+concurrent seeds against the local-directory store).
 
 ## 4. The adjudicator step
 
@@ -109,16 +131,34 @@ Assumption: 200 guest deals a month across both sellers, each keeping an instanc
 1 GiB: 120,000 vCPU-s and 120,000 GiB-s. Inside the free tier; with no free tier left (fluxxom's other services use it):
 2.88 + 0.30 + about 0.01 (requests) = about 3.2. Storage and registry: under 0.2 (bucket under 1 GB at 0.02 per GB; two
 images). Domain mappings and Cloud Run Jobs for the seed: no charge beyond the same CPU/memory seconds. Plan total:
-about 3.5 USD a month, 0 with the free tier unused by others. Ceiling if both services were saturated all month at
-1 vCPU/1 GiB (which the limits above prevent): about 137 USD, so a budget alert at 20 USD is a Steven step (2b).
+about 3.5 USD a month, 0 with the free tier unused by others. Exposure, stated plainly: rate limits bound request counts, not busy time, and a rejected request still reaches the billable
+container; two instances busy all month at 1 vCPU/1 GiB would cost about 137 USD in CPU and memory alone (plus requests). Max
+instances 1, concurrency 20 and the 60 s timeout bound it to that. A budget alert at 20 USD is a Steven step (2b); if it fires,
+the response is to set both services' max instances to 0 (stops serving, keeps state) until someone looks.
 Verified later against a measured bill and the pricing calculator before the deploy gate.
 
-## 7. Tests (no network)
+## 7. Tests
 
+Offline (CI): 
 Fork manager (copy, isolation of two keys, eviction, TTL, caps), rate limiter, the limits layer over ASGI with the real
 `httpsig`, the state store against a local-directory stand-in for the bucket (restore, upload, no key bytes in any log
 line), host header acceptance, `/healthz`, refusal of every unsigned path, and a check that the image's files and the
-repository hold no seed or key (`git ls-files` scan).
+repository hold no seed or key (`git ls-files` scan), a signature verified behind TLS termination (client signs the
+`https://<host>/mcp` target, server sees `http` plus `X-Forwarded-Proto`), generations, the per-fork lock under overlapping
+calls, a stalled step against the round deadline, create-only seed.
+
+With the real binaries (my local run, not CI's fast set): restore a seeded profile at a different absolute path, run two guests
+through delivery and both statements using only signed requests, check that the base and the other fork are byte-identical
+afterwards and that each fork's card verifies (`capsulectl verify --bundle`). Then the deployed buyer-only hand run (DNS, TLS,
+signatures, a restart in the middle).
+
+## 7b. First build step: fork relocation
+
+`Party.create` runs `deal init --dir <abs>/deal` (party.py:177); if the profile yaml records that absolute path, a copied
+fork would open the base's book (shared book, the contamination this design exists to prevent) or fail. Before anything
+else is built: seed one seller with the real binaries, copy its directory to another absolute path, run one deal step from
+the copy and assert the base is byte-identical. If the profile pins the path, the fork rewrites it at copy time or the seed
+inits with a home-relative dir. The design stands or changes on that test.
 
 ## 8. Requests to the discovery lane (exact; its files, not edited here)
 
@@ -127,8 +167,12 @@ repository hold no seed or key (`git ls-files` scan).
    keep the 127.0.0.1 path.
 2. `seller_mcp.ard`: also serve `/cards/<seller>.json`; `flow.fetch_card` reads it through `link.ard_get` when the seller is
    reached through a remote endpoint (today it reads the card from the local stage folder).
-3. `seller_mcp.app`: allow the endpoint's public Host (a parameter), if the host check rejects it.
+3. `seller_mcp`: the hosted request target is `https://<public host>/mcp` while the server sees plain HTTP behind Google's
+   TLS termination, and `_Signed` rebuilds the signed target as `http://<Host>...` (seller_mcp.py:279-283), so every signed
+   hosted request would be 401. Needed: `_Signed` takes the public origin (a constructor parameter, or `X-Forwarded-Proto`
+   when set by the hosting layer) and the Host the MCP transport accepts; the local HTTP path stays as is.
 4. `buyer.dispute`: against a hosted seller, one plain refusal line (section 4).
 5. README/RUNBOOK guest section (buyer-only install, what a guest sees, the limits in plain words); asked of the twin and
    Sherlock2 before it is written, since a guest reads it.
-6. Optional: `ard.publisher` for the hosted sellers is the DNS-AID name, not `alder.test`.
+6. `link`: treat HTTP 429 as retryable with backoff, not as an endpoint that is down.
+7. Optional: `ard.publisher` for the hosted sellers is the DNS-AID name, not `alder.test`.
