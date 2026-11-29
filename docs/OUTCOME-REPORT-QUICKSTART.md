@@ -27,8 +27,9 @@ replace `darwin-arm64` with `linux-amd64` or `linux-arm64` in every download
 and checksum command.
 
 `go` (to build one test fixture in step 5), `python3` with `venv`, `git`, `jq`,
-`gh` for the downloads. The only non-stdlib Python package is
-`jevals`, which step 2 installs into its own virtualenv.
+`gh` for the downloads. The scripts' few non-stdlib Python packages (`jevals`,
+`rfc8785`, `pyyaml`, `jsonschema`) are listed in the repository's
+`requirements.txt`; step 2 installs them into their own virtualenv.
 
 ## 1. Install `capsulectl` and the book plugin
 
@@ -80,7 +81,7 @@ verbs (`book result build`, `book report build`, ...) that `report.sh` calls.
 $ git clone https://github.com/action-state-group/evidencebook-skills.git
 $ cd evidencebook-skills
 $ python3 -m venv .venv && . .venv/bin/activate
-$ pip install --quiet jevals
+$ pip install --quiet -r requirements.txt
 ```
 
 Steps 2 onward all run from inside this checkout. Stay there:
