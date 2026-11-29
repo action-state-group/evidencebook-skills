@@ -56,7 +56,7 @@ V=$(
   done
   echo "no release that both capsule-cli and evidencebook have published was found" >&2
 )
-[ -n "$V" ] || echo "Stop: no capsulectl release was selected; the line above says why." >&2
+[ -n "$V" ] || echo "Stop: could not find a capsulectl release that both capsule-cli and evidencebook have published (any line above says why)." >&2
 [ -n "$V" ] && P=darwin-arm64 && echo "capsulectl $V" \
   && gh release download "$V" --repo action-state-group/capsule-cli -p "capsulectl-$V-$P" -p SHA256SUMS \
   && grep "capsulectl-$V-$P" SHA256SUMS | shasum -a 256 -c \
