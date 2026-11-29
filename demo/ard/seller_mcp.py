@@ -190,7 +190,9 @@ class SellerEndpoint:
         wire.check_names(deal_id)
         caller = self._caller(caller)
         if caller is not None and self._binding(deal_id) is None:
-            return "unknown"  # nothing of this deal ever reached this seller: there is no owner to protect
+            # nothing of this deal has reached this seller: no owner to protect, but an offer still on its way is refused
+            wire.tombstone(self.home, self.seller, deal_id)
+            return "unknown"
         self._owner(deal_id, caller)
         return wire.withdraw(self.home, self.seller, deal_id)
 

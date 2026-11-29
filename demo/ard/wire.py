@@ -173,6 +173,12 @@ def claim(home: Path, seller: str, deal_id: str) -> bool:
         return True
 
 
+def tombstone(home: Path, seller: str, deal_id: str) -> None:
+    """The buyer withdrew a deal that has nothing at this seller yet: an offer still on its way is refused when it arrives."""
+    with slot(home, seller, deal_id):
+        _withdrawn_mark(home, seller, deal_id).touch()
+
+
 def release(home: Path, seller: str, deal_id: str) -> None:
     """The seller did not take the offer it claimed (it refused it): the buyer may withdraw it again."""
     with slot(home, seller, deal_id):

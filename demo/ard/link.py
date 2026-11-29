@@ -112,17 +112,21 @@ class SellerLink:
         closes in the middle still holds the whole handoff (a payment's ``ref`` and ``paid``), and what is sent is
         never made again. True when all were acknowledged; Refused when the endpoint refused one."""
         wire.check_names(deal_id, name=seller)
-        names = []
-        for kind, data in files:
+        for kind, _data in files:
             wire.check_names(deal_id, kind)
             if kind not in wire.TO_SELLER:
                 raise Refused(f"a buyer does not hand a seller a {kind!r} file")
-            name = f"{time.time_ns():020d}.{deal_id}.{kind}.json"
-            wire.write_atomic(self._queue(seller) / name, data)
-            names.append(name)
-        for name, why in self.flush(seller, FLUSH_S):
-            if name in names:
-                raise Refused(f"{seller} did not take the {name.split('.')[2]}: {why}")
+        names = []
+        with self._flushing(seller):  # the whole batch becomes visible at once: no flusher sends part of it
+            for kind, data in files:
+                name = f"{time.time_ns():020d}.{deal_id}.{kind}.json"
+                wire.write_atomic(self._queue(seller) / name, data)
+                names.append(name)
+        self.flush(seller, FLUSH_S)
+        for name in names:  # refused by this flush or by another one that got there first
+            rejected = (self._queue(seller) / name).with_suffix(".rejected")
+            if rejected.exists():
+                raise Refused(f"{seller} did not take the {name.split('.')[2]}: {rejected.read_text()}")
         return not any((self._queue(seller) / n).exists() for n in names)
 
     def put_file(self, seller: str, deal_id: str, kind: str, file: str | Path) -> bool:

@@ -181,9 +181,13 @@ def seeded_home(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def _no_links_between_tests():
-    """A buyer's MCP link (link.links) lives in the process: one test's must not carry a later test's files."""
+def _no_links_between_tests(request):
+    """A buyer's MCP link (link.links) lives in the process: one test's must not carry a later test's files. The
+    end-to-end module's own fixture (``world``) makes its buyers' links once for all its tests, so it keeps them."""
     import link
+    if "world" in request.fixturenames:
+        yield
+        return
     link.links.clear()
     yield
     link.links.clear()

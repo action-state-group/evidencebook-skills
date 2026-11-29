@@ -438,3 +438,48 @@ def test_a_fetch_of_a_sellers_address_does_not_follow_a_redirect(tmp_path):
             ard._fetch(f"http://127.0.0.1:{srv.server_address[1]}/commitments/a.json")
     finally:
         srv.shutdown()
+
+
+def test_a_batch_is_visible_to_a_flusher_all_at_once_or_not_at_all(tmp_path, endpoint, monkeypatch):
+    lk = _link(tmp_path, endpoint)
+    queue = tmp_path / "maya" / "sendq" / "alder"
+    real_write, real_run, queued_at_first_send, started = wire.write_atomic, link._run, [], []
+
+    def spy(path, data):
+        real_write(path, data)
+        if "sendq" in str(path) and not started:  # another flusher starts while the batch is being published
+            started.append(threading.Thread(target=lk.flush, args=("alder", 5)))
+            started[0].start()
+            time.sleep(0.3)  # long enough for it to send the first file if nothing held it back
+
+    def run(*a, **k):
+        if not queued_at_first_send:
+            queued_at_first_send.append(len(list(queue.glob("*.json"))))
+        return real_run(*a, **k)
+    monkeypatch.setattr(wire, "write_atomic", spy)
+    monkeypatch.setattr(link, "_run", run)
+    lk.put_batch("alder", DEAL, [("ref", b'{"r": 1}'), ("paid", b'{"p": 1}')])
+    started[0].join()
+    assert queued_at_first_send == [2]  # nothing was sent until both files were queued
+    assert lk.sent("alder", DEAL, "ref") and lk.sent("alder", DEAL, "paid") and lk.queued() == 0
+
+
+def test_a_file_another_flusher_refused_is_still_a_refusal_to_its_sender(tmp_path, endpoint, monkeypatch):
+    lk = _link(tmp_path, endpoint)
+    real = lk.flush
+
+    def flush_elsewhere_first(seller=None, seconds=0):  # another flusher takes the queue and is refused
+        link.SellerLink(tmp_path, "maya", lambda s: endpoint.url).flush(seller, 5)
+        return real(seller, seconds)
+    monkeypatch.setattr(lk, "flush", flush_elsewhere_first)
+    with pytest.raises(Refused, match="a file is JSON"):
+        lk.put("alder", DEAL, "offer", b"not json")
+
+
+def test_a_withdrawal_that_comes_before_the_offer_refuses_the_offer_when_it_arrives(tmp_path, signed):
+    a = _signed_link(tmp_path, signed, KEY_A)
+    assert a.withdraw("alder", DEAL) == "unknown"  # nothing of the deal has reached the seller yet
+    for kind, body in (("from", b'{"buyer": "maya"}'), ("offer", _offer(A))):
+        with pytest.raises(Refused, match="withdrawn"):
+            a.put("alder", DEAL, kind, body)  # the upload that was on its way
+    assert not wire.path(tmp_path, "alder", DEAL, "offer").exists()
