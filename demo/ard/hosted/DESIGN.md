@@ -66,77 +66,68 @@ the seller's History card is the seller's own record and counts every deal, gues
 another guest's key, deal ids or files. So there is one book per seller (no per-guest forks; an earlier draft forked the book
 per guest and is replaced).
 
-- Request-driven: CPU is billed only while a request runs (min instances 0, max instances 1 per seller, concurrency 20,
-  request timeout 60 s). No background loop: after each `deal_put` and `deal_list`/`deal_get` the hosted entrypoint runs one
-  round of the one cached `SellerAgent` (`start=False`; the buyer's `wait` already polls `deal_list`, which moves steps along).
-  A round is the loop body (the eight steps and the cadence-gated `republish()`, so a finished deal shows in the card).
-- One exclusive lock per seller covers incoming writes, a round, card publication and the snapshot (steps check a done-marker,
-  act, then write it, so two overlapping rounds would seal a step twice). A round runs in a worker thread that holds the
-  lock until it ends, however long a step takes (each capsulectl call is bounded by `CORE_TIMEOUT_S` 90 s, a stamp wait by
-  `CARD_STAMP_WAIT_S` plus one stamp in flight); the request waits for it at most 40 s and returns what it has. A request that
-  finds the lock held answers HTTP 429, which the buyer retries with backoff (request 6); `REFUSED:` stays for terminal
-  refusals, which the buyer does not retry. Rounds serialize, so guests at once queue behind each other's steps: throughput
-  is measured with the real binaries (several guests at once) before the limits are fixed; if it is too slow the answer is a
-  guest cap below, not a second book.
-- Who sees what: the signing key binds each deal (#524), so a guest's `deal_list`, `deal_get` and `deal_withdraw` reach only
-  its own deals. The card and the commitment are public counts. Nothing returns another key, a deal id or a file.
-- The live book must survive scale-to-zero, a restart and a redeploy (acceptance), so the seller's directory is snapshotted to
-  the private bucket as `live/<seller>.tar` after each round that changed it, with a generation-match precondition on the
-  generation this instance loaded. Boot restores `live/` if present, else `base/`. If a snapshot is refused because another
-  instance wrote first (Cloud Run may briefly exceed max instances), this instance answers 503 until it reloads, so two
-  books can never diverge and no generation token is needed. The tar's size is measured on a real seeded profile; if a
-  snapshot per round is too heavy it is taken at the end of a deal step set instead.
-- If the hosted witness is down, stamps stay pending and cards publish without receipts (`keep_stamped`); the guest text says so.
+**All work happens inside the request.** Cloud Run request-based billing gives a container CPU only while a request is being
+served, so nothing is left to a background thread or a worker that outlives its request. A request that reads or writes:
+
+1. takes the seller's one lock (waits at most 30 s, else answers `REFUSED: busy, retry later`, which the buyer retries,
+   section 8 item 6);
+2. checks the `live` object's generation against the one this instance loaded and reloads the book if another instance
+   wrote since (a cheap metadata read), so no instance serves a stale book;
+3. applies the reset policy below if it is due;
+4. does its write (the signed `deal_put`, bound to the key as in #524) and runs one round of the one cached `SellerAgent`
+   (`start=False`; the eight steps of its loop body and the cadence-gated `republish()`), starting no step with under 15 s of
+   a 60 s round budget left;
+5. snapshots the book to `live/<seller>.tar` if it changed, conditional on the generation it loaded;
+6. only then answers. If the snapshot loses the race (Cloud Run may briefly run a second instance) the request answers 503, the
+   instance reloads `live`, and nothing the guest was told is lost: no answer leaves before its state is committed.
+
+A round runs in a thread the request joins for at most 100 s (request timeout 120 s). If it has not finished, the instance is
+wedged: it answers 503 to everything and exits, and the next instance restores `live` (steps are idempotent through their
+done-markers, so a repeated step is not a second step). `CORE_TIMEOUT_S` bounds only `Party.core`; this join is the bound for
+every capsulectl call and witness stamp.
+
+**What the snapshot holds** (the seller's whole operational state, no other party's keys): `home/<seller>` (profile, key,
+book, binding files `*.bound`), `home/stage/wire/<seller>` (incoming deal files), `home/stage/outbox/<seller>` (files for
+each buyer), `home/stage/commitments` and `home/stage/cards/<seller>.json`, and the ledger/meta file below. Restart between
+any two handoffs resumes the deal (tested). Disposable card bundles in the party's `tmp/` are deleted after each round when
+older than 10 minutes, so polling cannot grow the book; the snapshot's size is measured and bounded (section 7b).
+
+Who sees what: the signing key binds each deal (#524), so a guest's `deal_list`, `deal_get` and `deal_withdraw` reach only its
+own deals. The card and the commitment are public counts. Nothing returns another key, a deal id or a file. If the hosted
+witness is down, stamps stay pending and cards publish without receipts (`keep_stamped`); the guest text says so.
 
 ### Reset policy
 
-Guests' deals move the card (one guest's no-show or abandoned deal stays in everyone's counts), so the book is reset to the
-seed:
+Guests' deals move the card (one guest's no-show or abandoned deal stays in everyone's counts), so the book is reset to the seed:
 
-- Scheduled: weekly (Cloud Scheduler calls an authenticated reset job; the service's `live/` object is replaced by `base/`),
-  and early when the live book holds 50 guest deals, whichever comes first; the cap also stops new guest deals ("this seller
-  is at its guest limit until its weekly reset") if reset cannot run.
-- A reset runs only when no deal is open and the last request is 30 minutes old (else it waits, retried each hour); a reset in
-  the middle of a guest's deal is refused, never done.
-- A reset restores the seed book, key unchanged: the card's counts go back to the sample history (Alder 15, Kestrel 10, all
-  held). The card is signed by the same key, so a buyer that cached an old card sees a different, still valid card.
+- Due when (a) the book holds 50 guest deals, or (b) 7 days have passed since the last reset, and in both cases only when the
+  book has had no state change for 30 minutes. A deal untouched for 30 minutes is abandoned for this purpose, so an abandoned
+  deal never blocks a reset; its guest, if they return, is told to start the deal again. Until a due reset can run, at 50
+  deals new guest deals are refused with "this seller is at its guest limit until its reset".
+- The reset runs inside the request that finds it due (no scheduler, no admin endpoint, so nothing else can race it): under
+  the seller lock it replaces `live/` with `base/` with a precondition on the generation it loaded, and the book reloads.
+  An idle time survives scale-to-zero because last-change time is part of the snapshot's meta file.
+- A reset restores the seed book, key unchanged: counts go back to the sample history (Alder 15, Kestrel 10, all held). The card
+  is signed by the same key, so a buyer that cached an old card sees a different, still valid card.
 - The README says this in plain words: a hosted seller's History is a demo's, reset weekly, and counts guests' deals until then.
-- Never a reset by hand with a key change: replacing an identity means deleting `base/` and rerunning the seed job.
+- Replacing an identity (never part of a reset): scale the service to 0, delete both `live/<seller>.tar` and
+  `base/<seller>.tar`, rerun the seed job, scale up; boot prefers `live`, so deleting only `base` would keep the old key.
 
 Limits, all checked before any capsulectl call, with a plain `REFUSED:` line or HTTP 429, tested offline:
 
 | What | Limit |
 |---|---|
 | request body | 1 MiB (already in `seller_mcp`), 5 s to read |
-| requests | per key 300 per minute and per client address 600 per minute (the last `X-Forwarded-For` entry Google adds), set above the buyer's `wait` poll rate (0.3 to 0.5 s, `link.py`) from its measured request count per deal; the buyer retries HTTP 429 |
+| requests | per client address 600 per minute (the last `X-Forwarded-For` entry Google adds, HTTP 429 with Retry-After), per key 300 per minute (`REFUSED: busy, retry later`), both above the buyer's `wait` poll rate (0.3 to 0.5 s, `link.py`), set from its measured request count per deal |
 | unsigned or bad-signature requests | rejected first (no disk, no capsulectl); counted against the client address |
-| per key | 3 open deals and 40 files; a key that exceeds them is refused |
-| per seller | 50 guest deals between resets (above), at most 20 open deals at once |
+| per key | 3 new deals per 24 hours and 40 incoming files |
+| per seller | 50 guest deals between resets (above) |
 | payment | simulated rail only; the entrypoint has no real-rail code path or configuration |
 
 The seed job publishes `base/` with a create-only write (`if-generation-match=0`) and refuses when the object exists, so a
 repeated or concurrent job cannot replace an identity (tested with two concurrent seeds against the local-directory store).
-
-## 4. The adjudicator step
-
-Today the adjudicator's files go by a shared folder on one computer. A guest's buyer and a hosted seller share none, and
-the hosted adjudicator is evidencebook#861 PR 3 (README, "What is not there yet"). Sherlock2's ruling: in v1 a guest's run ends at the completed deal, and the guest screen says disputes are not in the guest
-run; a hosted adjudicator, labelled a stand-in, is #526-p2 (not this lane). The meeting run keeps the dispute (local). So: a guest's run is one deal
-through delivery and both statements, naming the guest's own local adjudicator (the offer's adjudicator key and rules page
-are the guest's local stage, as today). A dispute against a hosted seller is refused by the buyer with one plain line
-that says disputes need the local testbed. The full two-deal story (dispute, ruling, deal 2) stays the presenter's local
-path. Needs a buyer change (below).
-
-## 5. Image and entrypoint
-
-`hosted/Dockerfile` (python slim, non-root) installs the Python dependencies, the latest published capsulectl release
-with its book and deal plugins (capsule-cli and evidencebook releases, as `setup.sh` resolves them; the resolved
-versions and SHAs are printed by the build and written to the image's `/etc/ard-hosted-build`), and the evidencebook Goose
-reference the demo's `_paths.py` needs, then copies `demo/ard`. `hosted/server.py` is the entrypoint: `serve <seller>`
-(restore base, start the ASGI app on `$PORT`) and `seed <seller>`. The ASGI app wraps `SellerEndpoint.app()` with the
-limits layer, `/healthz` (no state), `/.well-known/ard.json` and `/commitments/...` from the base. Hosted Host headers
-must pass the MCP transport's host check (`streamable_http_app(host="127.0.0.1")` in #524 may reject
-`alder-svc.yzhang.io`); checked in a test, with a request to the discovery lane for a parameter if it does.
+A public, unsigned `GET /build.json` on the seller's HTTPS origin reports `WIRE`, the capsulectl version and the demo commit
+(section 3c).
 
 ## 3b. Whether guests' deals count on the card: a configuration
 
@@ -144,7 +135,7 @@ Sherlock2's call so far is yes (counts only, with the reset above); it is still 
 `BookProvider.book_for(key_id) -> directory`: `shared` (built now) returns the seller's one book; `fork` returns a per-key copy
 of the base (the earlier draft: a guest's deals count in that guest's card alone, nothing is shared, no reset needed). The
 choice is the environment variable `ARD_HOSTED_BOOK=shared|fork`; the rest (limits, snapshot, rounds) works on whichever
-directory the provider returns. `fork` is only the provider interface until she rules.
+
 
 ## 3c. Version skew: a guest's released buyer against the hosted sellers
 
@@ -154,9 +145,10 @@ and the same rule resolves its capsulectl, so skew arises when a release is publ
 
 - Deal records are capsulectl-deal's x-deal-v1 files; capsulectl and its plugins check each file they receive and refuse an
   incompatible one with their own message, so a skewed pair fails at a file, never silently.
-- The demo's own wire (the five MCP tools and the signature profile) carries a `WIRE` integer the seller reports in
-  `ard_get /build.json` (with the capsulectl version and demo commit); the buyer compares it before the first deal and says
-  in one plain line when it differs, instead of failing at a file (a change in the discovery lane's files, section 8).
+- The demo's own wire (the five MCP tools and the signature profile) carries a `WIRE` integer the seller reports in a public,
+  unsigned `GET https://<seller-host>/build.json` (with the capsulectl version and demo commit), outside the signed protocol so
+  it still answers when that protocol changes; the buyer compares it before the first deal and says in one plain line when it
+  differs, instead of failing at a file (section 8 item 8).
 - The seller image is rebuilt and redeployed whenever a new capsulectl release is published: a nightly check
   (`hosted/check_skew.py`, no secrets, a read of the release list) prints the latest release and the image's; a difference is
   a `ci-red` issue, so the hosted sellers never stay behind a release a guest installs. The image's versions are in
@@ -185,12 +177,12 @@ Verified later against a measured bill and the pricing calculator before the dep
 ## 7. Tests
 
 Offline (CI): 
-Rate limiter and per-key/per-seller caps, reset policy (weekly, 50 deals, only when idle), key isolation of two guests, the limits layer over ASGI with the real
+Rate limiter and per-key/per-seller caps, the reset policy (7 days or 50 deals, only after 30 idle minutes, an abandoned deal never blocks it, a binding request racing a reset), the request path (lock, generation check, snapshot before answer, 503 for the losing instance with nothing acknowledged), the wedged-round exit, snapshot scope and a restart between every handoff, tmp cleanup under repeated polling, key isolation of two guests, the limits layer over ASGI with the real
 `httpsig`, the state store against a local-directory stand-in for the bucket (restore, upload, no key bytes in any log
 line), host header acceptance, `/healthz`, refusal of every unsigned path, and a check that the image's files and the
 repository hold no seed or key (`git ls-files` scan), a signature verified behind TLS termination (client signs the
 `https://<host>/mcp` target, server sees `http` plus `X-Forwarded-Proto`), snapshot generation-match refusal between two instances, the per-seller lock under overlapping
-calls, a stalled step against the round deadline, create-only seed.
+calls, a stalled step against the 100 s join, create-only seed.
 
 With the real binaries (my local run, not CI's fast set): restore a seeded profile, run two guests
 through delivery and both statements using only signed requests, check that each guest sees only its own deals, that the card counts both guests' deals, and that it verifies (`capsulectl verify --bundle`). Then the deployed buyer-only hand run (DNS, TLS,
@@ -222,5 +214,7 @@ container's path is fixed, so that is free).
 4. `buyer.dispute`: against a hosted seller, one plain refusal line (section 4).
 5. README/RUNBOOK guest section (buyer-only install, what a guest sees, the limits in plain words); asked of the twin and
    Sherlock2 before it is written, since a guest reads it.
-6. `link`: treat HTTP 429 as retryable with backoff, not as an endpoint that is down.
-7. Optional: `ard.publisher` for the hosted sellers is the DNS-AID name, not `alder.test`.
+6. `link`: treat HTTP 429 and an answer starting `REFUSED: busy` as retryable with backoff, not as an endpoint that is down or a refused file.
+7. A public `SellerAgent.round()` (the loop body: the eight steps and the cadence-gated `republish()`), so the hosted layer does not call the private step methods.
+8. The buyer reads `/build.json` (plain GET on the endpoint's origin) and compares `WIRE` before the first deal.
+9. Optional: `ard.publisher` for the hosted sellers is the DNS-AID name, not `alder.test`.
