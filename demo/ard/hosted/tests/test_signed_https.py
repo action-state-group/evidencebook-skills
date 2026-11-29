@@ -95,3 +95,40 @@ def test_a_replayed_signature_for_another_target_is_refused(tmp_path):
     app = endpoint(tmp_path, (PUBLIC,))
     key = Ed25519PrivateKey.generate()
     assert statuses(app, [(PUBLIC, f"https://{PUBLIC}/other", key)]) == [401]  # signed for a different path
+
+
+HASH_URL_HOST = "alder-fbn53me2qq-uc.a.run.app"  # what `gcloud run services describe --format 'value(status.url)'` returned
+KESTREL_HOST = "kestrel-1020437450833.us-central1.run.app"
+
+
+def test_every_listed_run_app_name_of_the_service_is_accepted(tmp_path):
+    """The first redeploy run failed its signed check at the hash URL: a service has more than one run.app name, and the
+    deploy lists them all."""
+    app = endpoint(tmp_path, (PUBLIC, RUN_APP, HASH_URL_HOST))
+    key = Ed25519PrivateKey.generate()
+    got = statuses(app, [(h, f"https://{h}/mcp", key) for h in (HASH_URL_HOST, RUN_APP, PUBLIC)])
+    assert all(s not in (401, 421) for s in got), got
+
+
+def test_a_request_for_the_other_sellers_host_is_refused(tmp_path):
+    """Cross-seller replay: a request signed for kestrel's host, sent to alder with Host: kestrel, or with Host: alder."""
+    app = endpoint(tmp_path, (PUBLIC, RUN_APP, HASH_URL_HOST))  # alder's names only
+    key = Ed25519PrivateKey.generate()
+    got = statuses(app, [(KESTREL_HOST, f"https://{KESTREL_HOST}/mcp", key),  # Host not alder's: the host check
+                         (HASH_URL_HOST, f"https://{KESTREL_HOST}/mcp", key),  # alder's Host, kestrel's signed target
+                         ("kestrel-svc.yzhang.io", "https://kestrel-svc.yzhang.io/mcp", key)])
+    assert got == [421, 401, 421], got
+
+
+def test_no_pattern_or_port_form_is_a_public_host(tmp_path):
+    app = endpoint(tmp_path, (PUBLIC, RUN_APP))
+    key = Ed25519PrivateKey.generate()
+    got = statuses(app, [("x.run.app", "https://x.run.app/mcp", key), (PUBLIC + ":8080", f"https://{PUBLIC}:8080/mcp", key)])
+    assert got == [421, 421], got
+
+
+def test_the_host_check_is_the_endpoints_when_public_hosts_are_set_and_the_local_names_still_pass(tmp_path):
+    app = endpoint(tmp_path, (RUN_APP,))
+    key = Ed25519PrivateKey.generate()
+    got = statuses(app, [("localhost:8080", "http://localhost:8080/mcp", key), ("[::1]:9", "http://[::1]:9/mcp", key)])
+    assert all(s not in (401, 421) for s in got), got

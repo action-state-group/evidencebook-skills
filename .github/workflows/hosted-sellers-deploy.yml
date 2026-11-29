@@ -59,7 +59,6 @@ jobs:
     env:
       PROJECT_ID: fluxxom
       REGION: us-central1
-      PROJECT_NUMBER: "1020437450833"
       BUCKET: fluxxom-ard-demo-state
       REGISTRY: us-central1-docker.pkg.dev/fluxxom/ard-demo
       # The services run as a bucket-only account, not the project's default editor account, and carry the label the 20 USD
@@ -109,18 +108,41 @@ jobs:
           python-version: "3.12"
       - name: Python for the signed check
         run: pip install cryptography "mcp==2.3.0"
-      - name: Redeploy each service that exists, and check it before the next one
+      - name: Redeploy each service that exists and check it; a failure puts every deployed service back
         run: |
           set -euo pipefail
+          declare -A PREV
+          DEPLOYED=""
+          rollback() {  # both services run one image or neither: a service this run deployed goes back to the revision it served
+            for d in $DEPLOYED; do
+              echo "rolling $d back to ${PREV[$d]}"
+              gcloud run services update-traffic "$d" --project "$PROJECT_ID" --region "$REGION" --to-revisions "${PREV[$d]}=100" \
+                || echo "could not roll $d back: do it by hand (gcloud run services update-traffic $d --to-revisions ${PREV[$d]}=100)"
+            done
+          }
+          trap 'rc=$?; if [ "$rc" -ne 0 ] && [ -n "$DEPLOYED" ]; then rollback; fi' EXIT
           for s in $SELLERS; do
-            gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(metadata.name)' >/dev/null \
+            prev=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.latestReadyRevisionName)') \
+              && [ -n "$prev" ] \
               || { echo "$s is not deployed: its first deploy is demo/ard/hosted/DEPLOY.md's, after Steven's go"; exit 1; }
+            PREV[$s]=$prev
+            # the service's own run.app names (a service has more than one) and its mapped name, exact: the endpoint accepts
+            # only these Hosts, and a request signed for another seller's host fails
+            hosts=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" \
+              --format 'value(metadata.annotations."run.googleapis.com/urls")' \
+              | python3 -c 'import json,sys; print(",".join(u.split("://",1)[1] for u in json.load(sys.stdin)))')
+            [ -n "$hosts" ] || { echo "$s lists no run.app URL"; exit 1; }
+            hosts="$s-svc.yzhang.io,$hosts"
             # every flag of DEPLOY.md section 4 but the invoker-IAM one, which a redeploy keeps from the first deploy
             gcloud run deploy "$s" --project "$PROJECT_ID" --region "$REGION" --image "$DIGEST" --args "serve,$s" \
               --min-instances 0 --max-instances 1 --concurrency 20 --timeout 120 --cpu 1 --memory 2Gi \
               --service-account "$RUNTIME_SA" --labels app=ard-demo \
-              --set-env-vars "^|^ARD_HOSTED_BUCKET=$BUCKET|ARD_HOSTED_ORIGIN=https://$s-svc.yzhang.io|ARD_HOSTED_HOSTS=$s-svc.yzhang.io,$s-$PROJECT_NUMBER.$REGION.run.app|ARD_HOSTED_BOOK=fork"
+              --set-env-vars "^|^ARD_HOSTED_BUCKET=$BUCKET|ARD_HOSTED_ORIGIN=https://$s-svc.yzhang.io|ARD_HOSTED_HOSTS=$hosts|ARD_HOSTED_BOOK=fork"
+            DEPLOYED="$DEPLOYED $s"
+            # a rolled-back service keeps its traffic pinned: a new deploy must serve again
+            gcloud run services update-traffic "$s" --project "$PROJECT_ID" --region "$REGION" --to-latest
             url=$(gcloud run services describe "$s" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
+            case ",$hosts," in *",${url#https://},"*) ;; *) echo "$s's URL $url is not in its host list $hosts"; exit 1 ;; esac
             curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "$url/health" >/dev/null
             curl -fsS "$url/build.json" | grep -F "evidencebook-skills: $DEMO_SHA" >/dev/null \
               || { echo "$s does not report $DEMO_SHA in /build.json"; exit 1; }
