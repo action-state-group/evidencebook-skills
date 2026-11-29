@@ -50,6 +50,10 @@ def demo_homes(env, make=lambda var: tempfile.mkdtemp(prefix=f"{var.lower()}-"))
 # No test opens a page in the host's browser, whatever the shell exported: pages.open_page opens only on
 # ARD_OPEN_PAGES=1, which only a person's Goose Desktop windows carry (#465).
 os.environ.pop("ARD_OPEN_PAGES", None)
+# The tests hand files by the shared folder unless one exercises the MCP endpoints (those set ARD_TRANSPORT themselves), and
+# none looks DNS records up: no test depends on the network or on records on a domain somebody else runs.
+os.environ["ARD_TRANSPORT"] = "wire"
+os.environ["ARD_DNSAID"] = "off"
 
 _made = [v for v in DEMO_HOMES if not os.environ.get(v)]
 os.environ.update(demo_homes(os.environ))

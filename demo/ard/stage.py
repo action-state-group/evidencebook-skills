@@ -26,11 +26,15 @@ sys.path.insert(0, str(HERE))
 import adjudicator as adj  # noqa: E402
 import ard  # noqa: E402
 import feeds  # noqa: E402
+import wire  # noqa: E402
 from cast import SELLERS  # noqa: E402
 
 HTTP_PORT = int(os.environ.get("ARD_STAGE_PORT", "47481"))  # the stand-in registry's POST /search, and the rules page
 #: Each seller's own origin (its /.well-known/ard.json and commitment), a port of its own.
 SELLER_PORTS = {"alder": HTTP_PORT + 10, "kestrel": HTTP_PORT + 11}
+#: Each seller's MCP endpoint (:mod:`seller_mcp`), a port of its own beside the origin's; DNS-AID records name it.
+MCP_PORTS = {"alder": HTTP_PORT + 20, "kestrel": HTTP_PORT + 21}
+MCP_URLS = {n: f"http://127.0.0.1:{p}/mcp" for n, p in MCP_PORTS.items()}
 REGISTRY_URL = f"http://127.0.0.1:{HTTP_PORT}/search"
 #: The fixed table from each seller's publisher domain to the address it is served at (the demo's DNS stand-in).
 ORIGINS = {ard.publisher(n): f"http://127.0.0.1:{p}" for n, p in SELLER_PORTS.items()}
@@ -73,6 +77,16 @@ class Stage:
         sellers = {n: {**s, "catalog_url": catalog_url(n, s["product"])} for n, s in SELLERS.items()}
         self.discovery = Discovery(sellers, self.commitment, HTTP_PORT, SELLER_PORTS, get=self.page, policy=self.policy)
         self.url = self.discovery.registry.url
+        #: the sellers' MCP endpoints, which carry the buyer's deal files (none on the shared-folder transport)
+        self.endpoints = []
+        if wire.transport() == "mcp":
+            from seller_mcp import SellerEndpoint
+            try:
+                self.endpoints = [SellerEndpoint(self.home, n, MCP_PORTS[n], origin_get=self.discovery.sellers[n].get).start()
+                                  for n in SELLERS]
+            except BaseException:
+                self.close()
+                raise
 
     def commitment(self, name: str) -> dict | None:
         f = self.dir / "commitments" / f"{name}.json"
@@ -108,6 +122,8 @@ class Stage:
             self.close()
 
     def close(self) -> None:
+        for e in self.endpoints:
+            e.close()
         self.discovery.close()
 
 
@@ -123,7 +139,16 @@ def stage_up() -> bool:
     try:
         with urllib.request.urlopen(req, timeout=5) as r:  # the demo's own localhost stage
             if "query.text" in json.loads(r.read()).get("error", ""):
+                if wire.transport() == "mcp":  # a stage from before the sellers had MCP endpoints is not this one
+                    for port in MCP_PORTS.values():
+                        try:
+                            socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                        except OSError:
+                            raise RuntimeError(f"the stage on port {HTTP_PORT} has no MCP endpoint on port {port} (a stage "
+                                               "from an older demo, say): stop it and start the demo again") from None
                 return True
+    except RuntimeError:
+        raise
     except Exception:
         pass
     raise RuntimeError(f"port {HTTP_PORT} is taken by something that is not this run's stage.py (an earlier "

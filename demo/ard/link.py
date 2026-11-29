@@ -1,0 +1,269 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The buyer's side of the sellers' MCP endpoints (:mod:`seller_mcp`): the one place Maya's code hands a seller a file or
+reads one the seller sent, in place of the shared ``wire`` folder between her and the seller.
+
+Sending is durable: each file is first written whole to Maya's own send queue (``<home>/<me>/sendq/<seller>/``), then
+sent; the exact bytes are retried until the endpoint acknowledges them, never re-made, so a payment or a signature is
+never repeated by a retry, and a window that closes with files still queued sends them when it next syncs. Files go
+in the order they were queued (``from`` before ``offer``, ``ref`` before ``paid``). An acknowledged file leaves a receipt
+(``<home>/<me>/sent/``): that, not the seller's folder, is how Maya knows a file reached the seller.
+
+Reading is a sync: the files the seller has for Maya are fetched into Maya's own inbox ``wire/<me>/`` (never overwriting a
+file already there), where the rest of her code reads them as it always has. :meth:`SellerLink.wait` syncs throughout
+its deadline. Maya's code never opens a path under the seller's inbox or outbox."""
+from __future__ import annotations
+
+import asyncio
+import concurrent.futures
+import json
+import time
+from pathlib import Path
+from typing import Callable
+
+import httpsig
+import wire
+from party import Refused
+
+CALL_S = 20  # one tool call
+FLUSH_S = 8  # how long a send tries, in this call, before it leaves the file queued for the next sync
+
+
+def _run(coro_fn: Callable, *args, timeout: float = CALL_S):
+    """Run an async call to completion from sync code, in a thread of its own (so it also works inside a running
+    event loop, as an MCP tool handler may be)."""
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        return pool.submit(asyncio.run, asyncio.wait_for(coro_fn(*args), timeout)).result()
+
+
+def _signing_client(private):
+    """An HTTP client that signs every request it sends with the buyer's deal key (:mod:`httpsig`)."""
+    import httpx2
+
+    class SigAuth(httpx2.Auth):
+        requires_request_body = True
+
+        def auth_flow(self, request):
+            request.headers.update(httpsig.sign(private, request.method, str(request.url), request.content))
+            yield request
+
+    return httpx2.AsyncClient(auth=SigAuth(), timeout=httpx2.Timeout(CALL_S, read=CALL_S))
+
+
+async def _call(url: str, tool: str, args: dict, private=None) -> str:
+    from mcp.client import Client
+    from mcp.client.streamable_http import streamable_http_client
+
+    server = streamable_http_client(url, http_client=_signing_client(private)) if private is not None else url
+    async with Client(server) as c:
+        r = await c.call_tool(tool, args)
+    # raised after the client has closed: an exception inside its task group would reach the caller as a group
+    text = "".join(getattr(b, "text", "") for b in r.content)
+    if getattr(r, "is_error", False) or getattr(r, "isError", False):
+        raise RuntimeError(text or f"{tool} failed")  # the endpoint broke: not a refusal, so retried
+    if text.startswith("REFUSED:"):
+        raise Refused(text[len("REFUSED:"):].strip())
+    return text
+
+
+class SellerLink:
+    def __init__(self, home: Path, me: str, endpoint: Callable[[str], str | None], private=None):
+        """``endpoint(seller)`` is the URL of the seller's MCP endpoint (what DNS returned, or the stage's own table);
+        ``private`` is the buyer's deal key (an Ed25519 private key) that signs every request."""
+        wire.check_names("deal-00000000", name=me)
+        self.home, self.me, self.endpoint, self.private = Path(home).expanduser(), me, endpoint, private
+        self.dir = self.home / me
+
+    # -- what Maya has queued and what reached the seller -------------------------------------------------------
+
+    def _queue(self, seller: str) -> Path:
+        return self.dir / "sendq" / seller
+
+    def _receipt(self, seller: str, deal_id: str, kind: str) -> Path:
+        return self.dir / "sent" / f"{seller}.{deal_id}.{kind}"
+
+    def sent(self, seller: str, deal_id: str, kind: str) -> bool:
+        """Whether the seller's endpoint acknowledged this file (the sender's own record of it)."""
+        return self._receipt(seller, deal_id, kind).is_file()
+
+    def queued(self, seller: str | None = None) -> int:
+        roots = [self._queue(seller)] if seller else list((self.dir / "sendq").glob("*"))
+        return sum(len(list(r.glob("*.json"))) for r in roots if r.is_dir())
+
+    def _url(self, seller: str) -> str:
+        url = self.endpoint(seller)
+        wire.check_names("deal-00000000", name=seller)
+        if not url:
+            raise Refused(f"no MCP endpoint is known for {seller}")
+        return url
+
+    # -- sending ----------------------------------------------------------------------------------------------
+
+    def put(self, seller: str, deal_id: str, kind: str, data: bytes) -> bool:
+        """Queue ``data`` for ``seller`` and try to send what is queued. True when this file was acknowledged; False
+        when it stays queued (the endpoint is down or slow): it is sent, as it is, by the next :meth:`flush`."""
+        wire.check_names(deal_id, kind, seller)
+        if kind not in wire.TO_SELLER:
+            raise Refused(f"a buyer does not hand a seller a {kind!r} file")
+        name = f"{time.time_ns():020d}.{deal_id}.{kind}.json"
+        wire.write_atomic(self._queue(seller) / name, data)
+        self.flush(seller, FLUSH_S)
+        queued = self._queue(seller) / name
+        return not queued.exists() and not queued.with_suffix(".rejected").exists()
+
+    def put_file(self, seller: str, deal_id: str, kind: str, file: str | Path) -> bool:
+        return self.put(seller, deal_id, kind, Path(file).read_bytes())
+
+    def flush(self, seller: str | None = None, seconds: float = 0) -> None:
+        """Send what is queued for ``seller`` (every seller when None), oldest first; a file the endpoint did not
+        take stops that seller's queue, so the order holds. Retries for up to ``seconds``."""
+        sellers = [seller] if seller else [p.name for p in (self.dir / "sendq").glob("*") if p.is_dir()]
+        stop = time.monotonic() + seconds
+        for s in sellers:
+            while True:
+                files = sorted(self._queue(s).glob("*.json"))
+                if not files:
+                    break
+                f = files[0]
+                _seq, deal_id, kind, _ = f.name.split(".", 3)
+                try:
+                    url = self._url(s)
+                except Refused:  # no endpoint known yet: the file waits
+                    break
+                try:
+                    _run(_call, url, "deal_put", {"deal_id": deal_id, "kind": kind, "content": f.read_text()}, self.private)
+                except Refused:  # the endpoint answered and will never take this file: not retried
+                    f.rename(f.with_suffix(".rejected"))
+                    continue
+                except Exception:  # noqa: BLE001 -- down, slow or reset: keep the bytes and retry
+                    if time.monotonic() >= stop:
+                        break
+                    time.sleep(0.5)
+                    continue
+                r = self._receipt(s, deal_id, kind)
+                r.parent.mkdir(parents=True, exist_ok=True)
+                r.touch()
+                f.unlink()
+
+    def ard_get(self, seller: str, path: str) -> bytes:
+        """A page of the seller's own ARD origin, fetched from its MCP endpoint (its entry and its signed terms)."""
+        return _run(_call, self._url(seller), "ard_get", {"path": path}, self.private).encode()
+
+    def withdraw(self, seller: str, deal_id: str) -> str:
+        """Take back an offer (and its ``from``): ``withdrawn``, ``already_accepted`` or ``unknown``; ``uncertain``
+        when the endpoint could not be asked (the offer may stand). A file still queued for it is dropped first."""
+        for f in self._queue(seller).glob(f"*.{deal_id}.*.json"):
+            f.unlink(missing_ok=True)
+        try:
+            return _run(_call, self._url(seller), "deal_withdraw", {"deal_id": deal_id}, self.private)
+        except Exception:  # noqa: BLE001
+            return "uncertain"
+
+    # -- reading ----------------------------------------------------------------------------------------------
+
+    def sync(self, seller: str) -> int:
+        """Send what is queued, then fetch the files ``seller`` has for Maya into her inbox. Returns how many
+        arrived. An endpoint that does not answer leaves the inbox as it was."""
+        self.flush(seller)
+        url = self._url(seller)
+        try:
+            listed = json.loads(_run(_call, url, "deal_list", {"buyer": self.me}, self.private))
+        except Exception:  # noqa: BLE001
+            return 0
+        got = 0
+        for item in listed:
+            dest = wire.path(self.home, self.me, item["deal_id"], item["kind"])
+            if dest.is_file():
+                continue
+            try:
+                body = _run(_call, url, "deal_get", {"deal_id": item["deal_id"], "kind": item["kind"], "buyer": self.me}, self.private)
+            except Exception:  # noqa: BLE001
+                continue
+            wire.write_atomic(dest, body.encode())
+            got += 1
+        return got
+
+    def wait(self, seller: str, deal_id: str, kind: str, seconds: float) -> Path:
+        """The file of ``kind`` for this deal, once the seller has it for Maya (synced throughout the wait)."""
+        f = wire.path(self.home, self.me, deal_id, kind)
+        stop = time.monotonic() + seconds
+        while True:
+            if f.is_file():
+                return f
+            self.sync(seller)
+            if f.is_file():
+                return f
+            if time.monotonic() >= stop:
+                raise Refused(f"no {kind} from the other side in {int(seconds)} s")
+            time.sleep(0.3)
+
+
+#: Each buyer's link, by the buyer's name (a second buyer signs with its own deal key, so it has its own), set by
+#: :func:`use`. Empty on the shared-folder transport.
+links: dict[str, SellerLink] = {}
+
+
+def use(home: Path, me: str, endpoint: Callable[[str], str | None], private=None) -> SellerLink | None:
+    """Make ``me``'s code hand sellers files by MCP (or, on the ``wire`` transport, by the shared folder)."""
+    if wire.transport() == "wire":
+        links.pop(me, None)
+        return None
+    links[me] = SellerLink(home, me, endpoint, private)
+    return links[me]
+
+
+# -- what a buyer's code calls: the same on both transports ----------------------------------------------------------
+
+def send(home: Path, me: str, seller: str, deal_id: str, kind: str, file: str | Path) -> bool:
+    """Hand ``seller`` a file. True when it reached the seller; False when it stays queued (MCP only)."""
+    if me not in links:
+        wire.send(home, seller, deal_id, kind, file)
+        return True
+    return links[me].put_file(seller, deal_id, kind, file)
+
+
+def send_json(home: Path, me: str, seller: str, deal_id: str, kind: str, doc: dict) -> bool:
+    if me not in links:
+        wire.send_json(home, seller, deal_id, kind, doc)
+        return True
+    return links[me].put(seller, deal_id, kind, json.dumps(doc).encode())
+
+
+def sent(home: Path, me: str, seller: str, deal_id: str, kind: str) -> bool:
+    """Whether this file reached the seller: the buyer's own record of it, never a look into the seller's folder."""
+    return wire.path(home, seller, deal_id, kind).is_file() if me not in links else links[me].sent(seller, deal_id, kind)
+
+
+def refresh(me: str, sellers: list[str] | tuple[str, ...]) -> None:
+    """Bring ``me``'s inbox up to date with what each seller has for it (and send what is still queued)."""
+    if me in links:
+        for seller in sellers:
+            links[me].sync(seller)
+
+
+def wait(home: Path, me: str, seller: str, deal_id: str, kind: str, seconds: float) -> Path:
+    return wire.wait(home, me, deal_id, kind, seconds) if me not in links else links[me].wait(seller, deal_id, kind, seconds)
+
+
+def ard_get(me: str, seller: str, path: str) -> bytes:
+    """A page of the seller's own ARD origin through its MCP endpoint (the DNS path's way to the seller's entry)."""
+    if me not in links:
+        raise Refused("no MCP link is set up")
+    return links[me].ard_get(seller, path)
+
+
+def withdraw(home: Path, me: str, seller: str, deal_id: str) -> str:
+    """Take an offer back: ``withdrawn``, ``already_accepted``, ``unknown`` or ``uncertain``."""
+    if me in links:
+        return links[me].withdraw(seller, deal_id)
+    for kind in ("offer", "from"):
+        wire.path(home, seller, deal_id, kind).unlink(missing_ok=True)
+    return "withdrawn"
+
+
+def deal_key(party):
+    """The buyer's deal key, the Ed25519 key its capsulectl records are signed under (its seed is the party's own
+    ``deal/signing.seed``). Checked against the party's ``key_id``: a seed that is not that key signs nothing."""
+    private = httpsig.private_from_seed(party.seed_file.read_text())
+    if httpsig.key_id_of(private) != party.key_id:
+        raise Refused("the buyer's signing seed is not the key its records are signed under")
+    return private
