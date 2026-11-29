@@ -27,7 +27,7 @@
 # (evidencebook-skills#357).
 #
 # evidencebook, capsule-cli, capsule-engine and agent-action-capsule are taken at their current main, resolved
-# once per run (main_sha, which prints each commit) and cached by that commit (evidencebook-skills#513); the pins
+# by each job when it starts (main_sha, which prints each commit) and cached by that commit (evidencebook-skills#513); the pins
 # that stay (the local witness, the judge pin in requirements.txt) are read from the workflow files. ard-demo's end-to-end test stamps on a witness started on
 # this machine, as CI's local leg does (local_witness below, evidencebook-skills#371,
 # #378); CI's hosted leg, nightly only, is not run here. Pinned checkouts,
