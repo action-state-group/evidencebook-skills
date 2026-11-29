@@ -330,3 +330,23 @@ def _serve_catch(p):
         return p.serve(K1, False, lambda h: None)
     except Exception as exc:  # noqa: BLE001
         return exc
+
+
+def test_no_work_starts_once_the_deadline_has_passed(tmp_path, monkeypatch):
+    p, _ = provider(tmp_path)
+    p.serve(K1, True, write_deal(None, "deal-00000001"))
+    monkeypatch.setattr(bk, "REQUEST_S", -1)
+    with pytest.raises(bk.Unavailable):
+        p.serve(K1, False, lambda h: None)
+    assert not p.wedged  # nothing was running: this is not a wedge
+
+
+def test_a_failed_request_cannot_remove_an_entry_another_request_loaded(tmp_path):
+    p, _ = provider(tmp_path)
+    name, e = p._pin(K1)       # a first request pins the new entry, which has no agent yet
+    name2, e2 = p._pin(K1)     # a second request pins it too, loads it and finishes successfully
+    assert e is e2
+    e.agent = FakeAgent(Path("."))
+    p._unpin(name2, e2)
+    p._unpin(name, e)          # the first (failed) request's pin is the last: the loaded entry stays
+    assert p._loaded.get(K1) is e

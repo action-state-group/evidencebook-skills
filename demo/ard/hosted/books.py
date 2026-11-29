@@ -127,10 +127,12 @@ class BookProvider:
             e.pins += 1
             return name, e
 
-    def _unpin(self, name: str, e: Loaded, drop: bool = False) -> None:
+    def _unpin(self, name: str, e: Loaded) -> None:
+        """Release a pin; the last one removes an entry that never got (or lost) its agent, decided under the provider lock,
+        so a request that loaded the same entry meanwhile keeps it."""
         with self._mu:
             e.pins -= 1
-            if drop and e.pins == 0 and self._loaded.get(name) is e:
+            if e.pins == 0 and e.agent is None and self._loaded.get(name) is e:
                 del self._loaded[name]
 
     def _evict(self) -> None:
@@ -180,11 +182,14 @@ class BookProvider:
                 if holding:
                     e.lock.release()
         finally:
-            self._unpin(name, e, drop=e.agent is None)
+            self._unpin(name, e)
 
     def _bounded(self, fn: Callable[[], T], deadline: float) -> T:
         """Run ``fn`` in a thread joined until the request's deadline, re-raising what it raises. Past the deadline the
         instance is wedged: every later request answers an error and the process exits a second after this one is answered."""
+        remaining = deadline - self.clock()
+        if remaining <= 0:  # out of time before starting: nothing is running, so nothing is wedged
+            raise Unavailable("the request's deadline passed")
         box: dict = {}
 
         def run():
@@ -194,7 +199,7 @@ class BookProvider:
                 box["exc"] = exc
         t = threading.Thread(target=run, daemon=True)
         t.start()
-        t.join(max(1.0, min(ROUND_JOIN_S, deadline - self.clock())))
+        t.join(min(ROUND_JOIN_S, remaining))
         if t.is_alive():
             self.wedged = True
             self.on_wedged()
@@ -205,8 +210,8 @@ class BookProvider:
 
     def _locked(self, key, binding, work, address, e: Loaded, deadline: float):
         book = e.book
-        if e.agent is not None and book.stale():
-            expired = not book.exists() and book.gen != 0  # the object was deleted (a session that expired)
+        if e.agent is not None and self._bounded(book.stale, deadline):
+            expired = not self._bounded(book.exists, deadline) and book.gen != 0  # the object was deleted (a session that expired)
             e.agent.close()  # another instance wrote since (or the session expired): reload before answering anything
             e.agent = None
             if expired and not binding:
@@ -237,7 +242,7 @@ class BookProvider:
             e.agent.deadline = deadline  # lets the agent skip a step it cannot finish (HostedAgent.round)
             self._bounded(e.agent.round, deadline)
             clean_tmp(book.home, book.rels)
-            if fingerprint(book.home, book.rels) != before or not book.exists():
+            if fingerprint(book.home, book.rels) != before or book.gen == 0:  # gen 0: a book not yet stored
                 self._bounded(lambda: self._commit(book), deadline)
             return out
         except BaseException:
