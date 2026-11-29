@@ -24,7 +24,7 @@ REQUEST_S = 100  # one deadline for the whole request (lock, load, work, round, 
 ROUND_JOIN_S = 100
 MAX_LOADED = 20
 #: A book's snapshot may not exceed this many bytes (the container's disk is memory; set from the measured seed, DESIGN.md 7b)
-MAX_BOOK_BYTES = 16 << 20
+MAX_BOOK_BYTES = 48 << 20
 PACKING = threading.BoundedSemaphore(2)  # snapshots built at once: each holds a whole tar in memory
 EVICT_IDLE_S = 300
 TMP_MAX_AGE_S = 600
@@ -148,7 +148,8 @@ class BookProvider:
             e.agent.close()
         state.wipe(e.book.home, e.book.rels)
 
-    def serve(self, key: str, binding: bool, work: Callable[[Path], T], address: str = "") -> T:
+    def serve(self, key: str, binding: bool, work: Callable[[Path], T], address: str = "",
+              on_agent: Callable[[Agent], None] | None = None, after_round: bool = False) -> T:
         """Run ``work(book home)`` and one round of the book's agent, snapshot if anything changed, then return. The whole
         request has one deadline, spent on loading, the round and the commit alike; any failure after the book was touched
         reloads it from the bucket, so a request never sees state that was not committed. A wedged instance keeps the lock
@@ -166,7 +167,7 @@ class BookProvider:
             try:
                 if self.wedged:  # another request wedged the instance while this one waited for the lock
                     raise Unavailable("this instance is stopping")
-                return self._locked(key, binding, work, address, e, deadline)
+                return self._locked(key, binding, work, address, e, deadline, on_agent, after_round)
             except Wedge:
                 holding = False  # a live worker may still be writing under this lock: nothing else may touch the book
                 raise
@@ -208,7 +209,7 @@ class BookProvider:
             raise box["exc"]
         return box.get("out")
 
-    def _locked(self, key, binding, work, address, e: Loaded, deadline: float):
+    def _locked(self, key, binding, work, address, e: Loaded, deadline: float, on_agent=None, after_round=False):
         book = e.book
         if e.agent is not None and self._bounded(book.stale, deadline):
             expired = not self._bounded(book.exists, deadline) and book.gen != 0  # the object was deleted (a session that expired)
@@ -220,9 +221,9 @@ class BookProvider:
         charged = False
         if e.agent is None:
             made = not self._bounded(book.exists, deadline)
-            if made and not binding:
+            if made and not binding and self.mode == "fork":  # the one shared book always exists (from the base)
                 raise NoBook(key)
-            if made:
+            if made and self.mode == "fork":
                 if not self.new_book_allowed(address):
                     raise Busy("this seller is not taking new guests today; try again tomorrow")
                 charged = True
@@ -238,9 +239,13 @@ class BookProvider:
                 raise
         try:
             before = fingerprint(book.home, book.rels)
-            out = work(book.home)
+            out = None if after_round else work(book.home)
             e.agent.deadline = deadline  # lets the agent skip a step it cannot finish (HostedAgent.round)
+            if on_agent is not None:  # a hint to the agent for this round (a card read asks for a fresh stamp)
+                on_agent(e.agent)
             self._bounded(e.agent.round, deadline)
+            if after_round:  # what the round just made is what is read (a card read after its fresh stamp)
+                out = work(book.home)
             clean_tmp(book.home, book.rels)
             if fingerprint(book.home, book.rels) != before or book.gen == 0:  # gen 0: a book not yet stored
                 self._bounded(lambda: self._commit(book), deadline)

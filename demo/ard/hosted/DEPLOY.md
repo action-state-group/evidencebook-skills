@@ -68,7 +68,7 @@ rerun the job, scale up.
 gcloud run deploy SELLER --image $IMAGE --region us-central1 --args serve,SELLER \
   --min-instances 0 --max-instances 1 --concurrency 20 --timeout 120 --cpu 1 --memory 2Gi \
   --service-account ard-seller-runtime@fluxxom.iam.gserviceaccount.com --labels app=ard-demo \
-  --set-env-vars "^|^ARD_HOSTED_BUCKET=fluxxom-ard-demo-state|ARD_HOSTED_ORIGIN=https://SELLER-svc.yzhang.io|ARD_HOSTED_HOSTS=SELLER-svc.yzhang.io,SELLER-1020437450833.us-central1.run.app,SELLER-<hash>-uc.a.run.app|ARD_HOSTED_BOOK=fork" \
+  --set-env-vars "^|^ARD_HOSTED_BUCKET=fluxxom-ard-demo-state|ARD_HOSTED_ORIGIN=https://SELLER-svc.yzhang.io|ARD_HOSTED_HOSTS=SELLER-svc.yzhang.io,SELLER-1020437450833.us-central1.run.app,SELLER-<hash>-uc.a.run.app|ARD_HOSTED_BOOK=shared" \
   --no-invoker-iam-check
 ```
 
@@ -132,3 +132,14 @@ says it found the sellers through DNS-AID and that they are demo sellers run by 
 simulated rail; open Maya's view of the seller's card and check that after the witness stamps the deal (about a minute) the card shows N+1 deals, 1 not final yet (a guest's deal is counted at once as undecided and turns held only after its 7-day contest window; the guest screen says so, and says the demo book is gone 24 h after the last write); try a dispute and read the plain refusal; then repeat from a second Mac or
 a second home folder at the same time; stop in the middle of a deal, wait for the instance to scale to zero, and continue.
 Record each screen's text and every defect. Not run until the services are live and Steven has given his go.
+
+## 8. Replacing a seller (the guest-deal limit, or any reason to start over) — manual, needs Ethan's approval each time
+
+A hosted seller's one shared book takes 100 guest deals; then it refuses new ones ("this demo seller has reached its limit ..."). A reset to the
+seed is not possible (the witness refuses checkpoints that do not continue its last one, HTTP 409), so a seller is replaced by a new identity:
+1. Ethan approves the replacement (a new key, a new commitment, a redeploy).
+2. Scale the service to 0 (`gcloud run services update SELLER --region us-central1 --scaling=0`).
+3. Delete `base/SELLER.tar` and `live/SELLER.tar` in `gs://fluxxom-ard-demo-state` (and any `fork/SELLER/` objects, which only the first design wrote).
+4. Run the seed job again (section 3): a new key, a new chain, a new base.
+5. Run the redeploy workflow (it restores traffic and runs the signed check), or scale back up by hand; then run the hand run (section 7).
+Open deals of guests in the old seller are lost; say so in the guest text.
