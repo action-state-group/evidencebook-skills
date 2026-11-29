@@ -14,11 +14,13 @@ repository.
 Nothing on this page is pinned: step 1 asks GitHub for the latest `capsulectl`
 release when you run it (the newest one that both capsule-cli and evidencebook
 have published) and installs that, and step 2 takes the current `main` of this
-repository, which is tested against that release. `capsulectl` and the book
+repository. `capsulectl` and the book
 plugin must be the same release: `plugin install` refuses a mismatch, and the
 steps below use one variable, `V`, for both. If a step fails on a release newer
 than the one this page was last run on, say so in an issue on this repository
 instead of trying an older release by hand.
+
+Status (last run by hand, evidencebook-skills#515): 2026-11-29, capsulectl v0.1.3 (capsule-cli 5db6adb, evidencebook af2a845), on macOS arm64, every command of this page typed in order. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## Prerequisites
 
@@ -37,8 +39,10 @@ Find the latest release, download both binaries for your platform
 (`darwin-arm64`, `linux-amd64` or `linux-arm64`), check them against the
 release's `SHA256SUMS` (the plugin's lists other binaries too, so the check
 names the one file), and install the plugin. If GitHub cannot be asked, or has
-no release that both repositories published, the block prints "Stop:" and
-downloads and installs nothing; stop there instead of picking a version yourself.
+no release that both repositories published, the block says which and prints
+"Stop:", and downloads and installs nothing; stop there instead of picking a
+version yourself. If any line after `capsulectl <version>` prints `FAILED` or an
+error, stop there too and install nothing that was downloaded.
 
 ```sh
 V=$(
@@ -53,10 +57,11 @@ V=$(
       || { echo "could not ask GitHub about capsule-cli $t" >&2; exit 1; }
     [ "$b" = 404 ] && continue
     [ "$b" = 200 ] || { echo "GitHub answered $b about capsule-cli $t" >&2; exit 1; }
-    echo "$t"; break
+    echo "$t"; exit 0
   done
+  echo "no release that both capsule-cli and evidencebook have published was found" >&2
 )
-[ -n "$V" ] || echo "Stop: no capsulectl release that both capsule-cli and evidencebook have published was found." >&2
+[ -n "$V" ] || echo "Stop: no capsulectl release was selected; the line above says why." >&2
 [ -n "$V" ] && echo "capsulectl $V" \
   && gh release download "$V" --repo action-state-group/capsule-cli \
       -p "capsulectl-$V-darwin-arm64" -p SHA256SUMS \
@@ -175,8 +180,8 @@ $ scripts/report.sh --spec demo/airline-support-outcomes/compiled.json \
     --attach-input-originals
 ```
 
-`run_daily.py` closes the day it judges. A second run of the same day finds the
-day already closed and seals nothing new; `report.sh` then stops at the last
+`run_daily.py` closes the day it judges. On the release this page was last run against, a second run of the
+same day finds the day already closed and seals nothing new; `report.sh` then stops at the last
 step only because `report.html` already exists and is never overwritten, so give
 it another `--out` path. To judge the same conversations afresh, redo steps 4
 and 5 for a new book.

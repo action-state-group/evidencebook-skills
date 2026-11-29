@@ -4,6 +4,8 @@ An auditor wants to know whether the tool-call log of someone else's Goose agent
 
 Every command below runs offline against the latest released `capsulectl` and its book plugin (step 1 asks GitHub which release that is, so the page names no version). No judge and no model is called, so no key is needed. Nothing is built from source.
 
+Status (last run by hand, evidencebook-skills#515): 2026-11-29, capsulectl v0.1.3 (capsule-cli 5db6adb, evidencebook af2a845), on macOS arm64, every command of this page typed in order. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+
 1. [Install](#1-install)
 2. [The holder's book](#2-the-holders-book)
 3. [The auditor asks, by digest](#3-the-auditor-asks-by-digest)
@@ -36,16 +38,19 @@ V=$(
       || { echo "could not ask GitHub about capsule-cli $t" >&2; exit 1; }
     [ "$b" = 404 ] && continue
     [ "$b" = 200 ] || { echo "GitHub answered $b about capsule-cli $t" >&2; exit 1; }
-    echo "$t"; break
+    echo "$t"; exit 0
   done
+  echo "no release that both capsule-cli and evidencebook have published was found" >&2
 )
-[ -n "$V" ] || echo "Stop: no capsulectl release that both capsule-cli and evidencebook have published was found." >&2
+[ -n "$V" ] || echo "Stop: no capsulectl release was selected; the line above says why." >&2
 [ -n "$V" ] && P=darwin-arm64 && echo "capsulectl $V" \
   && gh release download "$V" --repo action-state-group/capsule-cli -p "capsulectl-$V-$P" -p SHA256SUMS \
   && grep "capsulectl-$V-$P" SHA256SUMS | shasum -a 256 -c \
   && gh release download "capsulectl/$V" --repo action-state-group/evidencebook -p "capsulectl-book-$V-$P" -p SHA256SUMS -D book-dl \
   && (cd book-dl && grep "capsulectl-book-$V-$P" SHA256SUMS | shasum -a 256 -c)
 ```
+
+If GitHub cannot be asked, or has no release that both repositories published, the block says which and prints "Stop:" and downloads nothing; stop there instead of picking a version yourself. If any line after the version is printed shows `FAILED` or an error, stop there too and use nothing that was downloaded.
 
 capsulectl keeps its profiles under `$XDG_CONFIG_HOME/capsule` and its plugins under `$HOME/.local/lib/capsulectl`, and has no flag that moves either. `env.sh` points `HOME` and the XDG directories inside `QS`, so everything this page writes lands there. The exports hold only in this shell: stay in this terminal for the rest of the page. capsulectl refuses to install a plugin on a path another user could change, so make the directory somewhere only you can write to, such as your home directory.
 
