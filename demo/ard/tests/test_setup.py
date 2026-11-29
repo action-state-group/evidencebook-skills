@@ -795,7 +795,7 @@ def test_the_tau2_readme_installs_nothing_when_no_release_is_found(fresh, shell,
     if not sh:
         pytest.skip(f"no {shell}")
     readme = (HERE.parent / "tau2-live" / "README.md").read_text()
-    start = readme.index("  (\n    # V:")
+    start = readme.index("  (\n    V=$(for t in")
     end = readme.index("\n", readme.index("  && export PATH", start))
     block = readme[start:end]  # the subshell and the `&& export` that follows it, as pasted
     mac = fresh
@@ -808,15 +808,25 @@ def test_the_tau2_readme_installs_nothing_when_no_release_is_found(fresh, shell,
         deal.write_text(deal.read_text() + "# changed\n")
     work = tmp_path / "tau2"
     work.mkdir()
-    run = subprocess.run([sh, "-c", block + "\necho done-rc=$?"], cwd=work, env=mac.env, capture_output=True, text=True)
+    flags = ["-f", "-i"] if shell == "zsh" else []  # a Mac's interactive zsh has comments switched off (Sherlock2, #516)
+    run = subprocess.run([sh, *flags, "-c", block + "\necho done-rc=$?"], cwd=work, env=mac.env, capture_output=True, text=True)
+    assert "command not found: #" not in run.stderr and "number expected" not in run.stderr, run.stderr
     assert "done-rc=0" not in run.stdout, run.stdout + run.stderr
     assert "PATH" not in run.stdout and not [c for c in mac.calls() if c.startswith("go install")]
     assert not (work / ".tools" / "bin" / "capsulectl").exists() and not (work / ".tools" / "plugins" / "capsulectl-deal").exists()
 
 
+def test_the_tau2_readme_block_has_no_comment_lines():
+    """Interactive zsh, a Mac's default shell, has comments switched off: a `#` line pasted into it runs as a command
+    (and a backticked word in it runs too), so the block's explanations are in the prose above it (Sherlock2, #516)."""
+    readme = (HERE.parent / "tau2-live" / "README.md").read_text()
+    block = readme[readme.index("  cd demo/tau2-live\n"):readme.index("\n  ```", readme.index("  cd demo/tau2-live\n"))]
+    assert not [l for l in block.splitlines() if l.lstrip().startswith("#") or re.search(r"\s#\s", l)], block
+
+
 def test_the_tau2_readme_installs_the_newest_engine_tag_and_records_both_versions(fresh, tmp_path):
     readme = (HERE.parent / "tau2-live" / "README.md").read_text()
-    start = readme.index("  (\n    # V:")
+    start = readme.index("  (\n    V=$(for t in")
     block = readme[start:readme.index("\n", readme.index("  && export PATH", start))]
     work = tmp_path / "tau2ok"
     work.mkdir()
@@ -830,7 +840,7 @@ def test_the_tau2_readme_installs_the_newest_engine_tag_and_records_both_version
 
 def test_the_tau2_readme_stops_when_the_installed_engine_is_not_the_tag(fresh, tmp_path):
     readme = (HERE.parent / "tau2-live" / "README.md").read_text()
-    start = readme.index("  (\n    # V:")
+    start = readme.index("  (\n    V=$(for t in")
     block = readme[start:readme.index("\n", readme.index("  && export PATH", start))]
     _exe(fresh.stubs / "go", 'echo "go $*" >>"$STUB_LOG"; case "$1" in install) mkdir -p "$GOBIN"; echo v0.0.1 >"$GOBIN/capsule-engine" ;; '
          'version) echo "	mod	x	v0.0.1" ;; esac')

@@ -51,7 +51,11 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   opens under). The commands below download the latest published capsulectl and both plugins from their releases,
   check each against its release's SHA256SUMS, and only then install them in this directory's
   `.tools`, so nothing outside it changes; the `export` line is needed in every shell you run
-  the demo from. Use `P=linux-amd64` or `P=linux-arm64` on Linux. The commands print the capsulectl and capsule-engine
+  the demo from. Use `P=linux-amd64` or `P=linux-arm64` on Linux. The block finds the newest capsulectl version that
+  capsule-cli and evidencebook have both published and installs capsule-engine at its newest `go/` tag (go checks the
+  module against the public checksum database, and the version the binary reports must be that tag); a failed lookup,
+  download or check, such as no network, stops everything after it. The last command prints `"book"` and `"deal"`
+  when both plugins are found. The commands print the capsulectl and capsule-engine
   versions they installed and keep them in `.tools/resolved.txt`. The last recorded engine for this demo is capsule-engine
   v0.6.0, the version this README installed before it followed the latest tag (evidencebook-skills#513); if a screen or
   a result differs from this guide, compare those two versions first.
@@ -59,8 +63,6 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   ```sh
   cd demo/tau2-live
   (
-    # V: the newest capsulectl version that capsule-cli and evidencebook have both published, found when you run this
-    # (a failed lookup or download, such as no network, stops everything below with `exit 1`)
     V=$(for t in $(git ls-remote --tags https://github.com/action-state-group/evidencebook 'refs/tags/capsulectl/v*' \
           | sed -n 's#.*refs/tags/capsulectl/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r); do
         a=$(curl -sSIL -o /dev/null -w '%{http_code}' https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$t/SHA256SUMS) || exit 1
@@ -85,8 +87,6 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
     && install -m 755 .tools/dl/eb/capsulectl-book-$V-$P .tools/plugins/capsulectl-book \
     || exit 1
     chmod 755 .tools/plugins || exit 1
-    # capsule-engine at its newest go/ tag; go checks the module against the public checksum database, and the version
-    # the binary reports must be the tag: both versions are printed and kept in .tools/resolved.txt
     E=$(git ls-remote --tags https://github.com/action-state-group/capsule-engine 'refs/tags/go/v*' \
           | sed -n 's#.*refs/tags/go/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' | sort -V -r | head -1)
     [ -n "$E" ] || { echo "capsule-engine has no go/vX.Y.Z tag"; exit 1; }
@@ -95,7 +95,7 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
     printf 'capsulectl %s\ncapsule-engine %s\n' "$V" "$E" | tee .tools/resolved.txt || exit 1
   ) \
   && export PATH=$PWD/.tools/bin:$PATH CAPSULECTL_PLUGIN_ROOTS=$PWD/.tools/plugins
-  capsulectl plugin ls | grep -o '"name":"[a-z]*"'    # "book" and "deal"
+  capsulectl plugin ls | grep -o '"name":"[a-z]*"'
   ```
 
 The demo keeps its own capsulectl profiles under `state/config` (it sets `XDG_CONFIG_HOME`),
