@@ -89,7 +89,8 @@ def _up(witness="local", ask=lambda q: "n", probe=True, agents="desktop"):
 def test_up_resets_then_starts_the_witness_seeds_and_opens_every_screen(world):
     steps, _ = world
     assert _up() == 0
-    assert steps == ["reset", "witness down", "witness up", "seed", "countersigner up", "tmux closed", "screen witness",
+    assert steps == ["agents closed", "reset", "witness down", "witness up", "seed", "countersigner up", "tmux closed",
+                     "screen witness",
                      "screen rail",
                      "screen catalog", "screen countersigner", "windows"]
 
@@ -115,7 +116,7 @@ def test_a_refused_reset_starts_nothing_and_stops_nothing(world):
     fail.add("reset")
     with pytest.raises(testbed.Stop, match="reset refused"):
         _up()
-    assert steps == ["reset"]
+    assert steps == ["agents closed", "reset"]
 
 
 def test_down_leaves_the_witness_when_reset_refuses(world):
@@ -581,10 +582,11 @@ def test_up_with_cli_agents_ends_the_old_sessions_resets_and_opens_goose_session
     assert "windows" not in steps and "osascript" not in steps
 
 
-def test_up_with_desktop_agents_still_opens_the_windows_and_never_touches_agent_sessions(world):
+def test_up_with_desktop_agents_opens_the_windows_and_first_ends_goose_sessions_a_cli_run_left(world):
+    """Switching from a cli run: its goose sessions end before the reset, whichever mode this run is in."""
     steps, _ = world
     assert _up(agents="desktop") == 0
-    assert steps[-1] == "windows" and "agents" not in steps and "agents closed" not in steps
+    assert steps[-1] == "windows" and "agents" not in steps and steps.index("agents closed") < steps.index("reset")
 
 
 def test_cli_agents_that_do_not_start_stop_the_run_like_windows_that_do_not_open(world):
@@ -870,3 +872,21 @@ def test_the_root_copies_settings_again_on_up_and_not_on_reopen(ow, tmp_path):
     assert "claude-acp" in (folder / "config" / "config.yaml").read_text()
     ow.cli_root(folder, refresh=True)
     assert "other" in (folder / "config" / "config.yaml").read_text()
+
+
+@pytest.mark.skipif(not shutil.which("tmux"), reason="tmux is needed")
+def test_a_command_that_ends_at_once_leaves_its_window_and_its_output_on_a_real_tmux_server(monkeypatch):
+    """The window is made and kept by one tmux call, so a command that fails instantly cannot lose its output first."""
+    monkeypatch.setenv("ARD_TESTBED_TMUX", f"ard-test-{os.getpid()}")
+    monkeypatch.delenv("TMUX", raising=False)
+    try:
+        for i in range(5):
+            name = f"Fast {i} (agent)"
+            testbed._new_window(name, "echo boom-" + str(i) + "; exit 3", "a test", keep_failed=True)
+        run = testbed._tmux("list-windows", "-t", f"={testbed.TMUX_SESSION}", "-F", "#{pane_dead}|#{window_name}")
+        assert sorted(run.stdout.splitlines()) == sorted(f"1|Fast {i} (agent)" for i in range(5))
+        for i in range(5):
+            shown = testbed._tmux("capture-pane", "-p", "-S", "-", "-t", f"={testbed.TMUX_SESSION}:=Fast {i} (agent)").stdout
+            assert f"boom-{i}" in shown
+    finally:
+        testbed._tmux("kill-server")

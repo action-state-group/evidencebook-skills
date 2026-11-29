@@ -258,14 +258,15 @@ def _new_window(name: str, cmd: str, what: str, keep_failed: bool = False) -> No
     a window whose command fails stays, showing its output, so the reason can be read."""
     if not shutil.which("tmux"):
         raise Stop("tmux is not installed, and the testbed runs in it: brew install tmux, then run this again")
+    # keep_failed: remain-on-exit failed (tmux 3.2 or later) is set by the same tmux call that makes the window, so a
+    # command that ends at once cannot take its window, and its output, with it before the option is there
+    keep = [";", "set-option", "-w", "-t", f"={TMUX_SESSION}:={name}", "remain-on-exit", "failed"] if keep_failed else []
     if _tmux("has-session", "-t", f"={TMUX_SESSION}").returncode == 0:
-        run = _tmux("new-window", "-d", "-t", f"={TMUX_SESSION}:", "-n", name, cmd)
+        run = _tmux("new-window", "-d", "-t", f"={TMUX_SESSION}:", "-n", name, cmd, *keep)
     else:
-        run = _tmux("new-session", "-d", "-s", TMUX_SESSION, "-n", name, "-x", "160", "-y", "48", cmd)
+        run = _tmux("new-session", "-d", "-s", TMUX_SESSION, "-n", name, "-x", "160", "-y", "48", cmd, *keep)
     if run.returncode != 0:
         raise Stop(f"could not open {what} in tmux: {' '.join(run.stderr.split()) or run.returncode}")
-    if keep_failed:  # tmux 3.2 or later; an older tmux refuses the value and the window closes as before
-        _tmux("set-option", "-w", "-t", f"={TMUX_SESSION}:={name}", "remain-on-exit", "failed")
 
 
 def open_windows(env: dict[str, str], rail: str) -> int:
@@ -299,7 +300,7 @@ def agent_windows_open() -> set[str]:
 
 def _why_it_ended(role: str) -> str:
     """The last lines a goose session printed before it ended (its window stays when it failed), else nothing."""
-    run = _tmux("capture-pane", "-p", "-t", f"={TMUX_SESSION}:={agent_window(role)}")
+    run = _tmux("capture-pane", "-p", "-S", "-", "-t", f"={TMUX_SESSION}:={agent_window(role)}")  # -S -: tmux moves a dead pane's screen into its history
     lines = [l.rstrip() for l in run.stdout.splitlines() if l.strip()] if run.returncode == 0 else []
     return "\n".join("    " + l for l in lines[-12:])
 
@@ -394,8 +395,7 @@ def up(c: dict, say=print, ask=input, probe: bool = True) -> int:
             c["witness"] = "local"
     if c["witness"] == "local" or "countersigner" in c["roles"]:
         witness_python()  # both run capsule-anchor, which needs 3.11: refused here, before the reset, not after it
-    if cli:
-        close_agents()  # an earlier run's goose sessions own the demo's extensions: end them before the reset does
+    close_agents()  # an earlier run's goose sessions (whichever mode this run is) own the demo's extensions: end them before the reset does
     if subprocess.run([_python(), str(HERE / "demo.py"), "reset"], env=os.environ).returncode != 0:
         raise Stop("reset refused (it says why above); nothing else was done")
     stop_witness(say)  # only once the reset went through: a refused reset leaves the earlier run as it was
