@@ -438,3 +438,29 @@ def test_the_generation_is_claimed_before_the_agent_stamps(tmp_path):
     with pytest.raises(bk.Unavailable):
         b._locked(K1, True, lambda h: None, "", entry_b, b.clock() + 100)
     assert len(built) == n_before + 1  # only A's agent was built: B lost the claim and never built its own, so it never stamped
+
+
+def test_a_dirty_book_whose_generation_another_instance_took_is_reloaded_not_retried_for_ever(tmp_path):
+    class Stamps(FakeAgent):
+        def __init__(self, home):
+            super().__init__(home)
+            (home / "alder" / "stamped").write_text("x")
+    store = state.LocalStore(tmp_path / "bucket")
+    make_home(tmp_path / "seed")
+    state.Book(store, "alder", tmp_path / "seed").publish_base()
+    a = bk.BookProvider(store, "alder", tmp_path / "A", Stamps, mode="shared")
+    real, calls = store.put, []
+
+    def flaky(*x, **k):
+        calls.append(1)
+        if len(calls) > 1:
+            raise OSError("down")
+        return real(*x, **k)
+    store.put = flaky
+    with pytest.raises(bk.CommitFailed):
+        a.serve(K1, True, lambda h: None)
+    store.put = real
+    b = bk.BookProvider(store, "alder", tmp_path / "B", FakeAgent, mode="shared")
+    b.serve(K1, True, write_deal(None, "deal-00000001"))  # another instance commits meanwhile
+    a.serve(K1, False, lambda h: None)  # a's dirty commit loses: it reloads b's book and carries on
+    assert not a._loaded["shared"].dirty and (a._loaded["shared"].book.home / "stage" / "wire" / "alder" / "deal-00000001.offer.json").is_file()

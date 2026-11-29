@@ -223,7 +223,16 @@ class BookProvider:
     def _locked(self, key, binding, work, address, e: Loaded, deadline: float, on_agent=None, after_round=False):
         book = e.book
         if e.dirty and e.agent is not None:  # commit what the last request could not, before anything else (a metadata read comes after)
-            self._bounded(lambda: self._commit(book), deadline)
+            try:
+                self._bounded(lambda: self._commit(book), deadline)
+            except Unavailable as exc:
+                if isinstance(exc, (CommitFailed, Wedge)) or "another instance" not in str(exc):
+                    raise
+                # another instance committed first: its book is the one that stands. Ours is dropped and reloaded, or every request
+                # would repeat the same stale-generation commit for good
+                e.agent.close()
+                e.agent = None
+                state.wipe(book.home, book.rels)
             e.dirty = False
         if e.agent is not None and self._bounded(book.stale, deadline):
             expired = not self._bounded(book.exists, deadline) and book.gen != 0  # the object was deleted (a session that expired)

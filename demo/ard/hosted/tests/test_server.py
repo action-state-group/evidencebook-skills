@@ -99,3 +99,25 @@ def test_an_offer_is_not_taken_past_the_guest_deal_limit_even_when_it_was_stored
     with pytest.raises(ValueError):
         h.agent._take_offer("deal-00000002", None, None, 1)  # at the limit: the agent rejects it
     assert taken == ["deal-00000001"]
+
+
+def test_an_accepted_deal_is_retried_at_the_limit_not_rejected(tmp_path, monkeypatch):
+    import endpoint as ep
+    import flow
+    taken = []
+
+    class Agent:
+        failed = staticmethod(lambda what, exc: None)
+
+        def __init__(self, home, seller, start=False):
+            self.party = type("P", (), {"tick": lambda s, *a, **k: {}, "stamp": lambda s, *a, **k: {}})()
+
+        def _take_offer(self, deal_id, f, p, listed):
+            taken.append(deal_id)
+    monkeypatch.setattr(flow, "SellerAgent", Agent)
+    monkeypatch.setattr(ep, "MAX_GUEST_DEALS", 1)
+    h = server.HostedAgent(tmp_path, "alder")
+    (tmp_path / "alder" / "handled").mkdir(parents=True)
+    (tmp_path / "alder" / "handled" / "deal-00000001.agreed").write_text("")  # sealed; the handoff to the buyer then failed
+    h.agent._take_offer("deal-00000001", None, None, 1)  # the retry at the cap completes it
+    assert taken == ["deal-00000001"]

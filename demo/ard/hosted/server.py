@@ -67,7 +67,9 @@ class HostedAgent:
 
         def limited(deal_id, f, p, listed):
             import endpoint as ep
-            if len(list((Path(home) / seller / "handled").glob("*.agreed"))) >= ep.MAX_GUEST_DEALS:
+            handled = Path(home) / seller / "handled"
+            # a deal already accepted (its own `agreed` mark) goes on to its end: a retry after a failed handoff is not a new deal
+            if not (handled / f"{deal_id}.agreed").is_file() and len(list(handled.glob("*.agreed"))) >= ep.MAX_GUEST_DEALS:
                 raise ValueError("the demo seller's guest deal limit is reached")  # the agent marks the offer rejected and releases it
             return take(deal_id, f, p, listed)
         self.agent._take_offer = limited

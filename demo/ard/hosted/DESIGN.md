@@ -434,3 +434,9 @@ against the live services.
   stamp the witness gave and an instance that dies before the bucket took the book (a wedge or a kill during the upload) leaves the book one checkpoint
   behind the witness; that needs the checkpoint made durable before it is submitted, which is the seller's own stamping code (not this layer). The
   detection is the `witness pending` log line, the recovery is the identity replacement (DEPLOY.md 8); the window is one upload.
+- **Review round 4 (Codex verify on the merged code):** a dirty book that loses the generation to another instance is reloaded from the winner instead of retrying
+  the stale commit for good; a deal already accepted (its own `agreed` mark) is completed at the cap rather than rejected. **Known limit, not fixed:** the
+  generation claim (commit before the agent stamps) narrows but does not exclude two overlapping instances: A claims G+1, B restores G+1 and claims G+2
+  before A stamps, and both then stamp children of one checkpoint. Excluding that needs a lease held across restore, stamp and snapshot. The service runs
+  with max instances 1, so only a revision change or a Cloud Run overshoot overlaps; detection is the `witness pending` log, recovery is the identity
+  replacement (DEPLOY.md 8). Same family as evidencebook#1172.
