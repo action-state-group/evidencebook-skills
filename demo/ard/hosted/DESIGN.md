@@ -43,7 +43,9 @@ This plan keeps Ethan's choice (CNAME to a domain mapping) and treats mapping la
 - The object is exactly the seller's own directory (`home/<seller>`), never the seed home: that also holds the adjudicator's
   and the sample buyers' keys. `seed.py` makes all sellers in one home with one `HELD_FROM` gate, so `hosted/seed_one.py`
   makes one seller's profile and sample history by calling `party`/`flow`/`seed.sample_deal` (no edit to `seed.py`) and
-  tars only that directory.
+  tars only that directory. The base card is cut by the seed job only after the sample deals' held-from minute
+  (`seed_one.py` replicates `seed.py`'s gate and records it inside the tar), so every guest's first card counts the sample
+  deals held.
 - The seed runs as a Cloud Run Job from the same image (`entrypoint seed <seller>`): it makes the profile and the sample
   history with `seed.py`'s code, then uploads the tar. The key is generated inside Google's network and is never printed or
   logged (the entrypoint logs key ids only, the public half). Nothing passes through a laptop.
@@ -64,16 +66,20 @@ This plan keeps Ethan's choice (CNAME to a domain mapping) and treats mapping la
   hosted entrypoint runs one round of `SellerAgent`'s steps for that guest's fork (`start=False`; the buyer's `wait` already
   polls `deal_list`, which is how steps keep moving).
 - One instance only is a requirement, not a hope: Cloud Run may briefly exceed max instances, and a second instance would
-  fork the same key independently. Each fork carries a generation (the instance's boot id, kept in the fork's
-  directory); a request that finds a fork from another generation, or no fork for a key that already has a binding in
-  its request (an `agree`, `paid`... file for a deal this instance never saw), is refused with `REFUSED: this seller
-  restarted; start the deal again`, so the buyer starts over instead of mixing two books. Tested with two instances
-  sharing nothing.
+  fork the same key independently. Residual risk, accepted and bounded rather than designed away: a mutating call
+  (`agree`, `paid`, `statement`, `dispute`, `named`) from a key with no fork on this instance is refused with `REFUSED: this
+  seller restarted; start the deal again`, so the buyer starts over instead of mixing two books; reads from an unbound key
+  get the base (an empty `deal_list`), which the buyer's `wait` keeps polling. A generation token carried by the buyer
+  was considered and declined: it changes the #524 protocol for a burst that max instances 1 makes rare, and the cost of the
+  rare case is one restarted deal. Tested with two instances sharing nothing.
 - One exclusive lock per fork covers incoming writes, a step round, card publication and eviction (the steps check a
-  done-marker, act, then write it: two overlapping requests would otherwise seal a step twice). A round has an
-  application deadline of 40 s (under the 60 s request timeout): it runs steps while time remains, never starts a step it
-  cannot finish, leaves completed-step markers as they are, and a retry that arrives while a round runs waits for the lock
-  or gets `REFUSED: busy, retry`; a delayed witness cannot make two rounds overlap. Tested with a stub that stalls.
+  done-marker, act, then write it: two overlapping requests would otherwise seal a step twice). A round runs in a worker
+  thread that holds the fork's lock until the round ends, however long a step takes (each capsulectl call is bounded by
+  `CORE_TIMEOUT_S` 90 s, a stamp wait by `CARD_STAMP_WAIT_S` plus one stamp in flight); the request waits for the worker at
+  most 40 s (under the 60 s request timeout) and then returns what it has. A request that finds the lock held answers
+  HTTP 429, which the buyer retries with backoff (request 6); `REFUSED:` stays for terminal refusals, which the buyer does
+  not retry. So a stalled witness can delay a guest but cannot make two rounds overlap or outlive the lock. Tested with a
+  stub step that stalls past the deadline.
 - One `SellerAgent` per fork, built once and cached (its constructor advertises, and `republish(now=True)` can wait up to
   12 s on the witness); a round is the loop body (the eight steps and the cadence-gated `republish()`, so a finished deal
   shows in the fork's card), eviction calls `stop()`. If the hosted witness is down, stamps stay pending and cards publish
@@ -134,7 +140,8 @@ images). Domain mappings and Cloud Run Jobs for the seed: no charge beyond the s
 about 3.5 USD a month, 0 with the free tier unused by others. Exposure, stated plainly: rate limits bound request counts, not busy time, and a rejected request still reaches the billable
 container; two instances busy all month at 1 vCPU/1 GiB would cost about 137 USD in CPU and memory alone (plus requests). Max
 instances 1, concurrency 20 and the 60 s timeout bound it to that. A budget alert at 20 USD is a Steven step (2b); if it fires,
-the response is to set both services' max instances to 0 (stops serving, keeps state) until someone looks.
+the response is `gcloud run services update <service> --scaling=0` on both services (Cloud Run's documented way to disable a
+service; the bucket base is kept, instance-local guest forks are not preserved) until someone looks.
 Verified later against a measured bill and the pricing calculator before the deploy gate.
 
 ## 7. Tests
