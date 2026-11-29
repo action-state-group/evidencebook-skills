@@ -91,7 +91,9 @@ fi
 if [ "$1" = install ] && [ -n "${GOBIN:-}" ]; then  # go install pkg@version: the binary reports that module version
   mkdir -p "$GOBIN"; last=${!#}; case "$last" in *@*) printf '%s\n' "${last##*@}" >"$GOBIN/capsule-engine" ;; esac
 fi
-if [ "$1 $2" = "mod edit" ]; then  # go mod edit -modfile=F -replace M=P: F gets the replace line (or the edit fails)
+if [ "$1 $2" = "mod edit" ] && [ "$3" = -json ]; then  # go mod edit -json F: the replace lines the stand-in wrote, as Go prints them
+  sed -n 's/^replace \(.*\) => \(.*\)$/{"Replace":[{"Old":{"Path":"\1"},"New":{"Path":"\2"}}]}/p' "$4" | head -1
+elif [ "$1 $2" = "mod edit" ]; then  # go mod edit -modfile=F -replace M=P: F gets the replace line (or the edit fails)
   [ ! -f "$STUB_DIR/fail-modedit" ] || { echo "go: cannot edit" >&2; exit 1; }
   f=${3#-modfile=}; echo "replace ${5%%=*} => ${5#*=}" >>"$f"
 fi
@@ -795,6 +797,21 @@ def test_a_modfile_edit_that_fails_leaves_no_modfile_and_stops_the_set_up(mainma
     assert run.returncode != 0 and "against capsule-viewer main" in run.stderr
     assert not (mac.demo / "dist" / "modfile").exists() and not list((mac.demo / "dist").glob("modfile.partial*"))
     assert not [c for c in mac.calls() if c.startswith("release-build")], "no plugin was built without the replacement"
+
+
+@pytest.mark.skipif(not shutil.which("go"), reason="needs the real go")
+def test_the_viewer_modfile_is_checked_with_real_go_in_a_folder_with_spaces(tmp_path):
+    """Go writes a path with spaces quoted in go.mod; the check reads the replacement through `go mod edit -json`."""
+    ctl, viewer, out = tmp_path / "ctl dir", tmp_path / "viewer dir", tmp_path / "out dir" / "modfile"
+    ctl.mkdir()
+    (ctl / "go.mod").write_text("module example.com/ctl\n\ngo 1.21\n\nrequire github.com/action-state-group/capsule-viewer/go v0.1.0\n")
+    (ctl / "go.sum").write_text("")
+    run = subprocess.run(["/bin/bash", "-c", f'. "{HERE / "main_viewer.sh"}" && viewer_modfile "{ctl}" "{viewer}" "{out}"'],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert str(viewer / "go") in (out / "go.mod").read_text()
+    assert "replace" not in (ctl / "go.mod").read_text(), "the checkout's own go.mod is never written"
+    assert not list(out.parent.glob("*.partial*"))
 
 
 @pytest.mark.parametrize("fault", ["corrupted script", "checksum gone"])

@@ -17,7 +17,8 @@ viewer_modfile() {  # built beside OUT_DIR, checked, and moved in whole: a stop 
   local ctl=$1 viewer=$2 out=$3 stage="$3.partial.$$"
   rm -rf "$stage" && mkdir -p "$stage" && cp "$ctl/go.mod" "$ctl/go.sum" "$stage/" \
     && (cd "$ctl" && go mod edit -modfile="$stage/go.mod" -replace "$VIEWER_GO_MODULE=$viewer/go") \
-    && grep -qF "$VIEWER_GO_MODULE => $viewer/go" "$stage/go.mod" \
+    && go mod edit -json "$stage/go.mod" \
+      | jq -e --arg m "$VIEWER_GO_MODULE" --arg p "$viewer/go" '(.Replace // []) | any(.Old.Path == $m and .New.Path == $p)' >/dev/null \
     && rm -rf "$out" && mv "$stage" "$out"
   local rc=$?
   rm -rf "$stage"
