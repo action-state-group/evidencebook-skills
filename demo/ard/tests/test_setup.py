@@ -217,6 +217,7 @@ def mac(tmp_path):
     (skills / ".git").mkdir(parents=True)
     (skills / ".git" / "HEAD-stub").write_text(MAIN + "\n")
     (skills / "demo").symlink_to(HERE.parent)  # the checkout's copy of the script is the one under test
+    (skills / "scripts").symlink_to(HERE.parents[1] / "scripts")  # and the helper it sources for the latest release
     (skills / ".venv" / "bin").mkdir(parents=True)
     # with $STUB_DIR/venv-cut the venv was cut short: no pip and no packages, until pip installs them
     # the witness check (witness_check.py) says $STUB_DIR/witness-out and exits with $STUB_DIR/witness-rc
