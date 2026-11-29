@@ -240,7 +240,7 @@ The real rail is a separate path from "Before each run" and "The run" as written
    ln-pay-local invoice 10000 --wallet $HOME/ard-wallets/buyer
    ```
 
-   **Expect:** `{"invoice": "lnbc…", "amount_msat": 10000}`. About 9,900 msat arrives after Lexe's 100 msat minimum receive fee: enough for 3 runs, each needing 3,200 msat (1,000 and 2,000 for the two payments and 100 msat of fee for each).
+   **Expect:** `{"invoice": "lnbc…", "amount_msat": 10000}`. About 9,900 msat arrives after Lexe's 100 msat minimum receive fee: enough for about 3 runs when each payment's fee is the 100 msat minimum (a run needs at least 3,200 msat: 1,000 and 2,000 for the two payments, plus a fee on each).
 
 **Each real run: do these in order.** They stand in for "Before each run"; then follow "The run" steps 1 to 16 with the changes in step 8 below.
 
@@ -269,13 +269,13 @@ The real rail is a separate path from "Before each run" and "The run" as written
 
    **Expect:** four Goose windows open, arranged in quarters. If they come up stacked, tile them by hand as in "Before each run" step 4.
 
-5. Click Trust and Execute in every window that shows it, as in "Before each run" step 5, with one change. On the real rail Maya's window is the one that pays, and its prompt is your check of what it runs, so Maya's window must show it. If Maya's window opens with no prompt (whether or not the terminal names it), do not go on: quit Goose and do this list again from step 2. If Maya's window again opens with no prompt, stop and use the simulated rail instead ("Before each run"). The terminal line says the same: do this "Real rail" list again from step 2.
+5. Click Trust and Execute in every window that shows it, as in "Before each run" step 5, with one change. On the real rail Maya's window is the one that pays, and its prompt is your check of what it runs, so Maya's window must show it. If Maya's window opens with no prompt (whether or not the terminal names it), do not go on: quit Goose and do this list again from step 2. If Maya's window again opens with no prompt, stop and use the simulated rail instead ("Before each run"). If any other window shows no prompt and then nothing at all after a minute, quit Goose and do this list again from step 2. The terminal line says the same: do this "Real rail" list again from step 2.
 
 6. Check each window's extensions, as in "Before each run" step 6.
 
 7. Keep the screen awake and unlocked while the windows are open.
 
-8. Do the steps of "The run" in Maya's window and the other windows, with these changes. At step 1, say that the payments are real and small, not the simulated opening line. At step 15 the receipt does not end with "Test money: this deal's payment was on a simulated rail. No real money moved.", because that line appears only on the simulated rail. At steps 6 and 14 the payments are real, 1,000 msat and then 2,000 msat over Lightning: the question says the payment is over Lightning and moves real money, where the run says "on the simulated rail: no money moves", and after you approve, Maya says the buyer's wallet paid it, where the run says "the simulated rail paid it (no money moved)".
+8. Do the steps of "The run" in Maya's window and the other windows, with these changes. At step 1, say that the payments are real and small, not the simulated opening line. In a seller's window, the paid line reads "paid: the buyer says it paid … msat; your own wallet is not checked here" where the run says "(simulated rail: no money moved)", and Kestrel's card line reads "after them came the only deal made in this run (on the real Lightning rail)" where the run says "(simulated payment, no money moved)". At step 15 the receipt does not end with "Test money: this deal's payment was on a simulated rail. No real money moved.", because that line appears only on the simulated rail. At steps 6 and 14 the payments are real, 1,000 msat and then 2,000 msat over Lightning: the question says the payment is over Lightning and moves real money, where the run says "on the simulated rail: no money moves", and after you approve, Maya says the buyer's wallet paid it, where the run says "the simulated rail paid it (no money moved)".
 
 9. After step 16, read both balances again with the command of step 3. The buyer's balance has gone down by the two payments and their fees, at least 3,200 msat in all. A balance that did not move means that payment did not go through: look at what Maya said at steps 6 and 14.
 
@@ -507,7 +507,7 @@ Type in Maya's window unless a step names another; each step takes 30 to 60 s. C
    Assess both sellers.
    ```
 
-   **Expect:** Maya says these are example rules for this demo, then "GO" for both sellers: Kestrel at 1,000 msat and Alder at 2,000 msat, both within your 3,000 msat limit.
+   **Expect:** Maya says these are example rules for this demo, then "GO" for both sellers: Kestrel at 1,000 msat and Alder at 2,000 msat, both within your 3,000 msat limit. If a seller shows "not assessed: no checked History card", ask for the History cards again (step 3), then assess again.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
@@ -522,7 +522,7 @@ Type in Maya's window unless a step names another; each step takes 30 to 60 s. C
    Pick Kestrel Print, the cheaper one.
    ```
 
-   **Expect:** Maya says your pick is saved before any payment, then asks you before paying.
+   **Expect:** Maya says your pick is saved before any payment, then asks you before paying. If she says to assess first, ask her to assess both sellers (step 4) and pick again.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
