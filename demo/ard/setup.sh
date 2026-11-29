@@ -41,7 +41,7 @@ GOOSE_VERSION=1.59.2
 ACP_VERSION=0.108.0
 
 ORG=https://github.com/action-state-group
-DEMO="$HOME/ard-demo"
+DEMO="${ARD_DEMO_DIR:-$HOME/ard-demo}"  # ARD_DEMO_DIR: another folder, which reset.py and pages.py read as well
 VIEWER_MAIN="$DEMO/viewer-main"  # --main only: the History page script built from capsule-viewer main (pages.py reads it)
 SKILLS="$DEMO/evidencebook-skills"
 VPY="$SKILLS/.venv/bin/python"
@@ -266,7 +266,10 @@ build_plugins_main() {  # evidencebook's own release build, so the views come fr
 # What the plugins and the History script were built from is stamped in $VIEWER_MAIN/built, removed before any rebuild and
 # written last, so a stop midway is rebuilt, and a capsule-viewer that moved alone is noticed (capsulectl_at_pin knows
 # only capsule-cli and evidencebook).
-viewer_at_pin() { [ "$(cat "$VIEWER_MAIN/built" 2>/dev/null)" = "$VIEWER_COMMIT" ] && [ -f "$VIEWER_MAIN/history-view.iife.js" ]; }
+viewer_at_pin() {  # the stamp names this commit and the script still is the one its checksum names (a corrupted or half-deleted folder is rebuilt)
+  [ "$(cat "$VIEWER_MAIN/built" 2>/dev/null)" = "$VIEWER_COMMIT" ] \
+    && (cd "$VIEWER_MAIN" && shasum -a 256 -c history-view.iife.js.sha256 >/dev/null 2>&1)
+}
 capsulectl_main_step() {
   # shellcheck disable=SC1091  # the helper is checked on its own (demo/ard/tests/test_setup.py, test_shellcheck)
   . "$SKILLS/demo/ard/main_viewer.sh"  # from the checkout this copy runs in (step 2 moved it already)
@@ -539,15 +542,19 @@ witness_step() {
 # The commits this set-up built from, printed and kept in $DEMO/resolved.txt (a hand run's or CI's record of what "main"
 # meant that day). It is written whole and only after every build passed, so a stop midway leaves the last good record.
 record_resolved() {
-  local mode=release tmp built
+  local mode=release tmp built digest=""
   [ "$MAIN_MODE" = 0 ] || mode=main
+  if [ "$MAIN_MODE" = 1 ]; then
+    digest=$(awk '{print $1}' "$VIEWER_MAIN/history-view.iife.js.sha256")
+    [ "${#digest}" = 64 ] || stop "the History script's checksum in $VIEWER_MAIN is missing or unreadable; run this again."
+  fi
   tmp=$(mktemp "$DEMO/resolved.XXXXXX") || stop "$DEMO/resolved.txt could not be written."
   {
     printf 'mode: %s\n' "$mode"
     [ "$MAIN_MODE" = 1 ] || printf 'capsulectl: %s\ncapsule-engine-tag: %s\n' "$CORE_V" "$CAPSULE_ENGINE_TAG"
     printf 'evidencebook: %s\ncapsule-cli: %s\ncapsule-engine: %s\n' "$EVIDENCEBOOK_COMMIT" "$CAPSULE_CLI_COMMIT" "$CAPSULE_ENGINE_COMMIT"
     if [ "$MAIN_MODE" = 1 ]; then  # the repository's name is the key, as for the others; the script's digest is what pages.py reads
-      printf 'capsule-viewer: %s\ncapsule-viewer-history-sha256: %s\n' "$VIEWER_COMMIT" "$(awk '{print $1}' "$VIEWER_MAIN/history-view.iife.js.sha256")"
+      printf 'capsule-viewer: %s\ncapsule-viewer-history-sha256: %s\n' "$VIEWER_COMMIT" "$digest"
     fi
   } >"$tmp" || stop "$DEMO/resolved.txt could not be written."
   mv -f "$tmp" "$DEMO/resolved.txt" || stop "$DEMO/resolved.txt could not be written."

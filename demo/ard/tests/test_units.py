@@ -1188,11 +1188,12 @@ def test_the_history_page_draws_with_capsule_viewer_main_in_main_mode_and_with_t
 
 
 @pytest.mark.skipif(not os.environ.get("ARD_VIEWER_MAIN"), reason="only the CI main run builds the script (ARD_VIEWER_MAIN)")
-def test_the_ci_main_run_draws_its_pages_with_the_script_it_built():
+def test_the_ci_main_run_draws_its_pages_with_the_script_it_built(monkeypatch):
     from pathlib import Path
     folder = Path(os.environ["ARD_VIEWER_MAIN"])
+    # the vendored script is out of reach, so a page drawn at all was drawn with the built one (the two may be the same bytes)
+    monkeypatch.setattr(pages, "VIEWER_SCRIPT", Path("/nonexistent/vendored-history-view.iife.js"))
     assert pages.viewer_script().encode() == (folder / "history-view.iife.js").read_bytes()
-    assert pages.viewer_script() != pages.VIEWER_SCRIPT.read_text(), "the vendored release script was used"
 
 
 @pytest.mark.parametrize("fault", ["no script", "no checksum", "wrong checksum"])

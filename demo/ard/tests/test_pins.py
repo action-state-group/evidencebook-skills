@@ -60,6 +60,7 @@ def test_setup_main_mode_is_the_internal_path_and_never_falls_back():
         assert f"at_commit {repo} origin/main built" in SETUP
     assert "--main" in RUNBOOK and "resolved.txt" in RUNBOOK and "never falls back" in RUNBOOK
     assert "--main" in (HERE / "testbed.sh").read_text()
+    assert 'DEMO="${ARD_DEMO_DIR:-$HOME/ard-demo}"' in SETUP and "ARD_DEMO_DIR" in (HERE / "testbed.sh").read_text()  # one folder for set-up, reset and pages
 
 
 def test_the_code_pins_are_in_the_header():

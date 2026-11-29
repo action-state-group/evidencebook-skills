@@ -782,6 +782,23 @@ def test_a_build_stopped_midway_is_built_again_and_a_script_without_its_stamp_is
     assert (mac.demo / "viewer-main" / "built").read_text().strip() == MAIN_SHA["capsule-viewer"]
 
 
+@pytest.mark.parametrize("fault", ["corrupted script", "checksum gone"])
+def test_a_history_script_that_no_longer_matches_its_checksum_is_built_again(mainmac, fault):
+    """The recovery pages.py names (setup.sh --main --update) must really rebuild, not trust the stamp alone."""
+    mac = mainmac
+    _clone_capsule_cli(mac, MAIN_SHA["capsule-cli"])
+    assert mac.run(None, "--main").returncode == 0
+    d = mac.demo / "viewer-main"
+    if fault == "corrupted script":
+        (d / "history-view.iife.js").write_text("truncated")
+    else:
+        (d / "history-view.iife.js.sha256").unlink()
+    run = mac.run(None, "--main", "--update")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert mac.viewer_script() == f"script-{MAIN_SHA['capsule-viewer']}"
+    assert _resolved(mac)["capsule-viewer-history-sha256"] == _digest(MAIN_SHA["capsule-viewer"])
+
+
 def test_a_viewer_main_that_does_not_build_with_evidencebook_stops_the_set_up_naming_it(mainmac):
     mac = mainmac
     _viewer_stands_alone(mac)
