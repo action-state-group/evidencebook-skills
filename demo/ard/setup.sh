@@ -551,10 +551,10 @@ main() {
   export GOTOOLCHAIN=auto PATH="$LOCAL_BIN:$PATH"
   if [ "$MAIN_MODE" = 1 ]; then capsulectl_main_step; else capsulectl_step; fi
   engine_and_venv_step
+  record_resolved  # before Goose and the witness, which need a person: the commits are on record whatever stops later
   goose_step
   goose_settings_step
   witness_step
-  record_resolved
   say ""
   say "Set-up is done at evidencebook-skills $(git -C "$SKILLS" rev-parse --short=7 HEAD), capsulectl $CORE_V (capsule-cli ${CAPSULE_CLI_PIN:0:7}, evidencebook ${EVIDENCEBOOK_PIN:0:7}), capsule-engine ${CAPSULE_ENGINE_PIN:0:7}, Goose Desktop $GOOSE_VERSION, provider $PROVIDER."
   say "Next: \"Before each run\" in the RUNBOOK."

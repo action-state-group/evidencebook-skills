@@ -89,9 +89,12 @@ def test_the_testbed_starts_the_witness_the_local_check_starts():
 
 
 def test_tau2_live_installs_the_header_capsulectl():
-    """#383: tau2-live installs the RUNBOOK's capsulectl release (#435); ard-demo builds main instead (#513, test above)."""
-    m = re.search(r"CAPSULECTL_VERSION: (\S+)", CI.split("\n  tau2-live:", 1)[1])
-    assert m and m.group(1) == _pin("CAPSULECTL_VERSION")
+    """tau2-live's README installs the RUNBOOK's capsulectl release for a person outside Action State (#435); its CI job
+    and ard-demo's build main instead (#513, test above and below)."""
+    job = CI.split("\n  tau2-live:", 1)[1]
+    for repo in ("evidencebook", "capsule-cli", "capsule-engine"):
+        assert re.search(rf"repository: action-state-group/{repo}\n\s+ref: main\n", job), repo
+    assert not re.search(r"(CAPSULECTL_VERSION|CAPSULE_ENGINE_REF):", job)
     tau2 = (HERE.parent / "tau2-live" / "README.md").read_text()
     assert f"V={_pin('CAPSULECTL_VERSION')};" in tau2, "tau2-live's README installs another capsulectl release"
 
@@ -100,3 +103,15 @@ def test_the_countersigner_is_the_header_capsule_anchor():
     import countersigner
 
     assert f"capsule-anchor {countersigner.ANCHOR_REF[:7]} " in HEADER
+
+
+def test_fast_ci_follows_the_siblings_main():
+    """evidencebook-skills#513: fast.yml's jobs build or check out the siblings at main and print the commits; the pins that
+    stay are the witness release the hosted witness runs (tests.yml LOCAL_WITNESS_*) and the judge pin in requirements.txt,
+    each tied to something that must not move with main."""
+    fast = (HERE.parents[1] / ".github" / "workflows" / "fast.yml").read_text()
+    assert not re.search(r"(?m)^\s+[A-Z_]+_REF: [0-9a-f]{40}", fast), "fast.yml pins a sibling"
+    assert not re.search(r"CAPSULECTL_VERSION|AAC_REF|CAPSULE_CLI_REF|EVIDENCEBOOK_REF", fast)
+    for repo in ("agent-action-capsule", "capsule-engine", "evidencebook", "capsule-cli"):
+        assert re.search(rf"repository: action-state-group/{repo}\n\s+ref: main\n", fast), repo
+    assert "GITHUB_STEP_SUMMARY" in fast

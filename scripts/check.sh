@@ -224,10 +224,9 @@ plugins() {
 }
 
 job_unit() {
-  local ref aac py req
+  local aac py req
   req=$(req_venv)
-  ref=$(pin fast.yml unit AAC_REF)
-  aac=$(checkout agent-action-capsule "$ref")
+  aac=$(checkout agent-action-capsule "$(main_sha agent-action-capsule)")
   py=$(venv "$req" -r requirements.txt)
   AAC_CHECKOUT=$aac PATH="$py/bin:$PATH" python -m unittest discover -s tests -p 'test_*.py'
 }
@@ -397,7 +396,7 @@ job_viewer_drift() {
 
 job_admission_engine() {
   local ref ce py req
-  ref=$(pin fast.yml admission-engine CAPSULE_ENGINE_REF)
+  ref=$(main_sha capsule-engine)
   ce=$(engine "$ref")
   req=$(req_venv)
   py=$(venv "$req" -r requirements.txt)
@@ -406,7 +405,7 @@ job_admission_engine() {
 
 job_live_engine() {
   local ref eng py req
-  ref=$(pin fast.yml live-engine CAPSULE_ENGINE_PY_REF)
+  ref=$(main_sha capsule-engine)
   eng=$(venv "engine-py-${ref:0:12}" "git+https://github.com/action-state-group/capsule-engine@${ref}#subdirectory=python")
   req=$(req_venv)
   py=$(venv "$req" -r requirements.txt)
@@ -415,8 +414,8 @@ job_live_engine() {
 
 job_report_grades() {
   local eb_ref cli_ref eb cli ctl book roots py
-  eb_ref=$(pin fast.yml report-grades EVIDENCEBOOK_REF)
-  cli_ref=$(pin fast.yml report-grades CAPSULE_CLI_REF)
+  eb_ref=$(main_sha evidencebook)
+  cli_ref=$(main_sha capsule-cli)
   eb=$(checkout evidencebook "$eb_ref")
   cli=$(checkout capsule-cli "$cli_ref")
   ctl=$(gobuild "$cli" capsulectl "$cli_ref" ./cmd/capsulectl)
@@ -428,24 +427,27 @@ job_report_grades() {
 }
 
 job_obligations_report() {
-  local v ctl book roots py
-  v=$(pin fast.yml obligations-report CAPSULECTL_VERSION)
-  ctl=$(release capsule-cli "$v" "capsulectl-$v-$plat")
-  book=$(release evidencebook "capsulectl/$v" "capsulectl-book-$v-$plat")
+  local eb_ref cli_ref ctl book roots py
+  eb_ref=$(main_sha evidencebook)
+  cli_ref=$(main_sha capsule-cli)
+  ctl=$(gobuild "$(checkout capsule-cli "$cli_ref")" capsulectl "$cli_ref" ./cmd/capsulectl)
+  book=$(gobuild "$(checkout evidencebook "$eb_ref")/capsulectl" capsulectl-book "$eb_ref" ./cmd/capsulectl-book)
   roots=$(plugins "capsulectl-book=$book")
   py=$(venv bare)
   CAPSULECTL="$ctl" CAPSULECTL_PLUGIN_ROOTS="$roots" PATH="$py/bin:$PATH" bash tests/fresh_env_obligations.sh
 }
 
-# tau2_setup: the binaries tau2-live's two jobs use, at the job's pins, on PATH (capsulectl, capsule-engine), and the
-# plugin root in the caller's local roots. capsulectl and its plugins are the job's release (#435).
+# tau2_setup: the binaries tau2-live's two jobs use, built from capsule-cli's, evidencebook's and capsule-engine's main
+# (evidencebook-skills#513; the commits are printed), capsulectl and capsule-engine on PATH and the plugin root in the
+# caller's local roots.
 tau2_setup() {
-  local w=tests.yml v ce ctl deal book bin
-  v=$(pin $w tau2-live CAPSULECTL_VERSION)
-  ce=$(engine "$(pin $w tau2-live CAPSULE_ENGINE_REF)")
-  ctl=$(release capsule-cli "$v" "capsulectl-$v-$plat")
-  deal=$(release evidencebook "capsulectl/$v" "capsulectl-deal-$v-$plat")
-  book=$(release evidencebook "capsulectl/$v" "capsulectl-book-$v-$plat")
+  local ce ctl deal book bin cli_sha eb_sha
+  cli_sha=$(main_sha capsule-cli)
+  eb_sha=$(main_sha evidencebook)
+  ce=$(engine "$(main_sha capsule-engine)")
+  ctl=$(gobuild "$(checkout capsule-cli "$cli_sha")" capsulectl "$cli_sha" ./cmd/capsulectl)
+  deal=$(gobuild "$(checkout evidencebook "$eb_sha")/capsulectl" capsulectl-deal "$eb_sha" ./cmd/capsulectl-deal)
+  book=$(gobuild "$(checkout evidencebook "$eb_sha")/capsulectl" capsulectl-book "$eb_sha" ./cmd/capsulectl-book)
   roots=$(plugins "capsulectl-deal=$deal" "capsulectl-book=$book")
   bin=$(mktemp -d "$tmp/tau2-bin.XXXX")
   ln -sf "$ctl" "$bin/capsulectl"
