@@ -887,11 +887,11 @@ The macOS `dig` (9.10) does not know the name SVCB, so `dig SVCB ...` prints not
 
 ## After the run: shut down and reset
 
-1. Quit Goose, then reset.
+1. Quit Goose, then reset. `--end-of-run` makes it only remove the demo's folder: it never refreshes main (the set-up's `--main` mode), so it needs no network and `~/ard-demo/resolved.txt` keeps naming the commits this run used. The reset that starts a run ("Before each run" step 1) refreshes main as before.
 
    ```
    osascript -e 'quit app "Goose"'
-   (cd demo/ard && ../../.venv/bin/python demo.py reset)
+   (cd demo/ard && ../../.venv/bin/python demo.py reset --end-of-run)
    ```
 
    **Expect:** the terminal says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes (if none was trusted it says nothing about trust, which is fine).
