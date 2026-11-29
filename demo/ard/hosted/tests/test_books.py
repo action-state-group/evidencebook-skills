@@ -384,8 +384,14 @@ def test_a_book_that_could_not_be_saved_after_a_stamp_is_kept_and_committed_by_t
     make_home(tmp_path / "seed")
     state.Book(store, "alder", tmp_path / "seed").publish_base()
     p = bk.BookProvider(store, "alder", tmp_path / "i1", Stamps, mode="shared")
-    real = store.put
-    store.put = lambda *a, **k: (_ for _ in ()).throw(OSError("bucket down"))
+    real, calls = store.put, []
+
+    def flaky(*a, **k):  # the claim (the first write) goes through; the write after the stamp does not
+        calls.append(1)
+        if len(calls) > 1:
+            raise OSError("bucket down")
+        return real(*a, **k)
+    store.put = flaky
     with pytest.raises(bk.CommitFailed):
         p.serve(K1, True, lambda h: None)
     assert p._loaded["shared"].dirty and (p._loaded["shared"].book.home / "alder" / "stamped-at-construction").is_file()  # kept
@@ -404,3 +410,31 @@ def test_a_lost_race_still_reloads_what_the_other_instance_wrote(tmp_path):
     a = bk.BookProvider(store, "alder", tmp_path / "A", FakeAgent, mode="shared")
     a.serve(K1, True, write_deal(None, "deal-00000001"))
     assert not a._loaded["shared"].dirty
+
+
+def test_the_generation_is_claimed_before_the_agent_stamps(tmp_path):
+    """Two cold instances restore the same generation: the one that loses the claim must never have stamped, or the witness could take
+    its chain while the bucket keeps the other's."""
+    built = []
+
+    class Stamps(FakeAgent):
+        def __init__(self, home):
+            super().__init__(home)
+            built.append(home)
+    store = state.LocalStore(tmp_path / "bucket")
+    make_home(tmp_path / "seed")
+    state.Book(store, "alder", tmp_path / "seed").publish_base()
+    a = bk.BookProvider(store, "alder", tmp_path / "A", Stamps, mode="shared")
+    b = bk.BookProvider(store, "alder", tmp_path / "B", Stamps, mode="shared")
+    entry_b = b._pin(K1)[1]
+    restore = entry_b.book.restore
+
+    def restore_then_a_claims():
+        which = restore()  # B restored the base ...
+        a.serve(K1, True, lambda h: None)  # ... and before B's claim, A claimed the book and stamped
+        return which
+    entry_b.book.restore = restore_then_a_claims
+    n_before = len(built)
+    with pytest.raises(bk.Unavailable):
+        b._locked(K1, True, lambda h: None, "", entry_b, b.clock() + 100)
+    assert len(built) == n_before + 1  # only A's agent was built: B lost the claim and never built its own, so it never stamped

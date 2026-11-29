@@ -410,7 +410,7 @@ against the live services.
 - **Also enforced at the endpoint, not only in the buyer** (review round 1, Codex): a signed `dispute` put is refused at the hosted endpoint (a caller
   can bypass the buyer's code); a withdrawal of a deal that is not the key's own answers `unknown` and writes nothing (it would otherwise leave a lock
   file and a marker no quota counts, and would tell another key's deal from none); a retry of a file already held is not refused at the file cap; a deal
-  counts against the limit only once the seller *took* its offer (its own `handled` mark, written for a verified offer), so an offer file a key writes
+  counts against the limit only once the seller *accepted* it (its `agreed` mark, written only after the offer was verified and the agreement sealed), so an offer file a key writes
   for free never counts and is dropped with its binding after 15 minutes.
 - **What construction stamps is committed first** (review round 1, Codex P1): building the agent stamps (the chain moves on), so `serve` commits the book
   right after the load, before the request's own work can fail and put the book back behind the witness.
@@ -425,3 +425,6 @@ against the live services.
   minutes) is refused with "start the deal again" and spends no allowance; the redeploy passes `--scaling=auto` in the deploy command itself, so the new
   revision and automatic scaling arrive together (an earlier separate step would have switched the old revision on first). If a replacement run fails
   after that, scale the service back to 0 by hand before anything else (DEPLOY.md 8).
+- **The generation is claimed before the agent stamps** (Kimi, round 2): a cold load restores the book, commits it at once (a write under the generation
+  check, even unchanged), and only then builds the agent. Two cold instances that restored the same generation cannot both stamp children of it: the one that
+  loses the claim reloads without ever having stamped, so the witness only sees the surviving chain.

@@ -240,15 +240,17 @@ class BookProvider:
                     raise Busy("this seller is not taking new guests today; try again tomorrow")
                 charged = True
 
-            def load():
-                book.restore()
-                before_agent = fingerprint(book.home, book.rels)
-                return self.make_agent(book.home), before_agent
             try:
-                e.agent, before_agent = self._bounded(load, deadline)
+                self._bounded(book.restore, deadline)
+                # Claim the generation BEFORE the agent stamps: two cold instances that both restored generation G must not both stamp
+                # children of G (the witness would take one chain and the bucket the other, and every later stamp would be refused).
+                # The one that loses the write reloads without ever having stamped.
+                self._bounded(lambda: self._commit(book), deadline)
+                restored = fingerprint(book.home, book.rels)
+                e.agent = self._bounded(lambda: self.make_agent(book.home), deadline)
                 # Building the agent stamps (the witness takes a checkpoint, and the chain moves on): that must be committed before the
                 # request can fail, or a refused request would put the book back behind the witness for good (409 for every guest)
-                if fingerprint(book.home, book.rels) != before_agent or book.gen == 0:
+                if fingerprint(book.home, book.rels) != restored:
                     self._bounded(lambda: self._commit(book), deadline)
             except BaseException:
                 if charged:
