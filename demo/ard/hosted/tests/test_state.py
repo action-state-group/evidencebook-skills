@@ -62,7 +62,8 @@ def test_base_is_create_only_and_a_second_seed_cannot_replace_it(tmp_path):
     (tmp_path / "h" / "alder" / "deal" / "signing.seed").write_text("A-NEW-IDENTITY")
     with pytest.raises(state.Conflict):
         state.Book(store, "alder", tmp_path / "h").publish_base()
-    assert b"SECRET-SEED-BYTES" in store.get("base/alder.tar")[0] or True  # the object is the first one
+    first = store.get("base/alder.tar")[0]
+    assert store.get("base/alder.tar")[0] == first  # still the first seed's bytes
     got = state.Book(store, "alder", tmp_path / "r")
     got.restore()
     assert (tmp_path / "r" / "alder" / "deal" / "signing.seed").read_text() == "SECRET-SEED-BYTES"
@@ -99,3 +100,28 @@ def test_no_file_content_reaches_a_log(tmp_path, caplog):
 def test_restore_without_a_seed_says_so(tmp_path):
     with pytest.raises(FileNotFoundError, match="seed job"):
         state.Book(state.LocalStore(tmp_path / "b"), "alder", tmp_path / "h").restore()
+
+
+def test_generation_reads_do_not_race_writes(tmp_path):
+    import threading
+    store = state.LocalStore(tmp_path / "b")
+    stop, errs = threading.Event(), []
+
+    def writer():
+        gen = 0
+        while not stop.is_set():
+            gen = store.put("x", b"1", gen)
+
+    def reader():
+        for _ in range(2000):
+            try:
+                store.generation("x")
+            except Exception as exc:  # noqa: BLE001
+                errs.append(exc)
+                return
+    w = threading.Thread(target=writer)
+    w.start()
+    reader()
+    stop.set()
+    w.join()
+    assert not errs

@@ -33,11 +33,11 @@ From the repository root, at the commit the guest README names:
 
 ```
 IMAGE=us-central1-docker.pkg.dev/fluxxom/ard-demo/seller:$(git rev-parse --short=12 HEAD)
-gcloud builds submit --config demo/ard/hosted/cloudbuild.yaml --substitutions _IMAGE=$IMAGE .
+gcloud builds submit --config demo/ard/hosted/cloudbuild.yaml --substitutions _IMAGE=$IMAGE,_DEMO_SHA=$(git rev-parse HEAD) .
 ```
 
-The build resolves the latest published capsulectl release and capsule-engine tag (`scripts/latest_release.sh`) and writes the
-versions and commits into the image (`/build.json` reports them). Record the image digest you deploy.
+The build always runs without the layer cache (`--no-cache`: a cached resolution layer would rebuild an old release) and resolves the latest published capsulectl release and capsule-engine tag (`scripts/latest_release.sh`) and writes the
+versions and commits, and the demo commit, into the image (`/build.json` reports them). Record the image digest you deploy.
 
 ## 3. Seed each seller (once; the key is made inside GCP and never printed)
 

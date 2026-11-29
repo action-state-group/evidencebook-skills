@@ -6,6 +6,7 @@ signature check and any capsulectl call; the per-key and per-book limits are app
 where the signing key is known (a limit keyed on an unverified claimed key would let anyone spend another guest's quota)."""
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import threading
 import time
@@ -67,6 +68,11 @@ class NewBooks:
         self.per_ip = RateLimiter(per_ip, DAY_S, clock)
         self.per_seller = RateLimiter(per_seller, DAY_S, clock)
 
+    def refund(self, address: str) -> None:
+        """Give back the allowance of a book that was charged but never stored."""
+        self.per_seller.release("seller")
+        self.per_ip.release(address)
+
     def allow(self, address: str) -> bool:
         if not self.per_seller.allow("seller"):
             return False
@@ -104,7 +110,10 @@ class IpLimits:
             """Count what is actually read (a chunked body declares no length) and stop a slow one: both before the signature
             check buffers it."""
             nonlocal total
-            msg = await receive()
+            try:
+                msg = await asyncio.wait_for(receive(), max(0.1, READ_S - (time.monotonic() - started)))
+            except asyncio.TimeoutError:
+                raise BodyRefused() from None
             total += len(msg.get("body", b""))
             if total > MAX_BODY or time.monotonic() - started > READ_S:
                 raise BodyRefused()

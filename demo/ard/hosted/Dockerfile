@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # One hosted seller (DESIGN.md 5). Build from the repository root:
-#   docker build -f demo/ard/hosted/Dockerfile -t ard-hosted .
-# or on Cloud Build: gcloud builds submit --config demo/ard/hosted/cloudbuild.yaml .
+#   docker build --no-cache --build-arg DEMO_SHA=$(git rev-parse HEAD) -f demo/ard/hosted/Dockerfile -t ard-hosted .
+# --no-cache is required: the layers that resolve the latest releases have unchanged inputs when a release ships, so a cache
+# would rebuild the old ones.
+# or on Cloud Build: see cloudbuild.yaml.
 # The image holds no key, no seed and no state: those come from the private bucket at run time.
 
 # capsule-engine at its newest go/vX.Y.Z tag (the seller's admission decision is its), built from source as setup.sh does.
@@ -22,8 +24,9 @@ COPY scripts/latest_release.sh /app/scripts/latest_release.sh
 COPY demo/ard/hosted/install_release.sh /tmp/install_release.sh
 # capsulectl and its book and deal plugins: the latest published release (the one setup.sh installs for a guest), checked
 # against the release's SHA256SUMS; the Goose reference the demo imports, at the evidencebook commit of that release.
+ARG DEMO_SHA=unknown
 USER ard
-RUN bash /tmp/install_release.sh /app/scripts/latest_release.sh /tmp/engine-build
+RUN DEMO_SHA=$DEMO_SHA bash /tmp/install_release.sh /app/scripts/latest_release.sh /tmp/engine-build
 USER root
 COPY demo/ard/hosted/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt

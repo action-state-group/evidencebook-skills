@@ -79,3 +79,27 @@ def test_a_chunked_body_is_counted_as_it_is_read():
     scope = {"type": "http", "path": "/mcp", "client": ("1.1.1.1", 1), "method": "POST", "headers": []}  # no content-length
     asyncio.run(limits.IpLimits(reader)(scope, receive, send))
     assert sent[0]["status"] == 413
+
+
+def test_a_body_that_stops_arriving_is_cut_off(monkeypatch):
+    monkeypatch.setattr(limits, "READ_S", 0.2)
+
+    async def reader(scope, receive, send):
+        await receive()
+    sent = []
+
+    async def receive():
+        await asyncio.sleep(30)  # a client that sent its headers and then nothing
+
+    async def send(m):
+        sent.append(m)
+    scope = {"type": "http", "path": "/mcp", "client": ("1.1.1.1", 1), "method": "POST", "headers": []}
+    asyncio.run(limits.IpLimits(reader)(scope, receive, send))
+    assert sent[0]["status"] == 413
+
+
+def test_new_books_refund_returns_both_allowances():
+    n = limits.NewBooks(per_ip=1, per_seller=1, clock=Clock())
+    assert n.allow("a") and not n.allow("a")
+    n.refund("a")
+    assert n.allow("a")

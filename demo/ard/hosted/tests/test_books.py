@@ -251,3 +251,60 @@ def test_an_expired_book_is_not_remade_by_a_call_that_continues_a_deal(tmp_path)
         p.serve(K1, False, lambda h: None)
     p.serve(K1, True, write_deal(None, "deal-00000009"))  # a new binding call starts a new book from the base
     assert has(p, K1, "deal-00000009") and not has(p, K1, "deal-00000001")
+
+
+def test_an_exception_in_the_round_is_not_acknowledged_or_stored(tmp_path):
+    p, store = provider(tmp_path)
+    p.serve(K1, True, write_deal(None, "deal-00000001"))
+    g = store.generation(f"fork/alder/{K1}.tar")
+
+    def boom():
+        raise RuntimeError("step blew up")
+    p._loaded[K1].agent.round = boom
+    with pytest.raises(RuntimeError):
+        p.serve(K1, False, write_deal(None, "deal-00000002"))
+    assert store.generation(f"fork/alder/{K1}.tar") == g  # the partial write was not committed
+
+
+def test_a_wedged_instance_keeps_its_lock_and_serves_nothing_more(tmp_path, monkeypatch):
+    monkeypatch.setattr(bk, "ROUND_JOIN_S", 0.05)
+    monkeypatch.setattr(bk, "LOCK_WAIT_S", 0.05)
+    p, store = provider(tmp_path, on_wedged=lambda: None)
+    p.serve(K1, True, write_deal(None, "deal-00000001"))
+    release = threading.Event()
+    p._loaded[K1].agent.round = lambda: release.wait(5)
+    with pytest.raises(bk.Wedge):
+        p.serve(K1, False, lambda h: None)
+    e = p._loaded[K1]
+    assert e.lock.locked() and e.agent is not None  # nothing was closed or wiped under the live worker
+    with pytest.raises(bk.Unavailable):
+        p.serve(K1, False, lambda h: None)
+    release.set()
+
+
+def test_a_stalled_load_wedges_instead_of_outliving_the_request(tmp_path, monkeypatch):
+    monkeypatch.setattr(bk, "ROUND_JOIN_S", 0.05)
+    release = threading.Event()
+    store = state.LocalStore(tmp_path / "bucket")
+    make_home(tmp_path / "seed")
+    state.Book(store, "alder", tmp_path / "seed").publish_base()
+
+    class Slow(FakeAgent):
+        def __init__(self, home):
+            release.wait(5)
+            super().__init__(home)
+    p = bk.BookProvider(store, "alder", tmp_path / "i", Slow, on_wedged=lambda: None)
+    with pytest.raises(bk.Wedge):
+        p.serve(K1, True, write_deal(None, "deal-00000001"))
+    release.set()
+
+
+def test_a_failed_first_request_refunds_the_allowance_and_frees_its_slot(tmp_path):
+    charged = []
+    p, store = provider(tmp_path, new_book_allowed=lambda a: charged.append(a) or True,
+                        new_book_refund=lambda a: charged.remove(a))
+    store.put_orig = store.put
+    store.put = lambda *a, **k: (_ for _ in ()).throw(OSError("upload failed"))
+    with pytest.raises(OSError):
+        p.serve(K1, True, write_deal(None, "deal-00000001"), "9.9.9.9")
+    assert charged == [] and not p._loaded  # nothing charged, no slot kept

@@ -19,8 +19,7 @@ from typing import Callable, Protocol, TypeVar
 import state
 
 T = TypeVar("T")
-KEY_ID = re.compile(r"[0-9a-f]{64}")
-LOCK_WAIT_S = 30
+LOCK_WAIT_S = 15  # under the buyer's 20 s call timeout, so a busy answer arrives instead of a timeout
 REQUEST_S = 100  # one deadline for the whole request (lock, load, work, round, commit); the HTTP timeout is 120 s
 ROUND_JOIN_S = 100
 MAX_LOADED = 20
@@ -41,6 +40,10 @@ class NoBook(Exception):
 
 class Unavailable(Exception):
     """Another instance wrote the book first: this instance reloads and answers 503; nothing was acknowledged."""
+
+
+class Wedge(Unavailable):
+    """An operation outlived the request's deadline: the instance stops (the next one restores from the bucket)."""
 
 
 class Agent(Protocol):
@@ -94,11 +97,12 @@ class BookProvider:
     def __init__(self, store: state.ObjectStore, seller: str, root: Path, make_agent: Callable[[Path], Agent],
                  mode: str = "fork", clock: Callable[[], float] = time.monotonic,
                  new_book_allowed: Callable[[str], bool] = lambda _addr: True,
+                 new_book_refund: Callable[[str], None] = lambda _addr: None,
                  on_wedged: Callable[[], None] = lambda: threading.Timer(1.0, os._exit, (3,)).start()):
         if mode not in ("fork", "shared"):
             raise ValueError(f"ARD_HOSTED_BOOK is fork or shared, not {mode!r}")
         self.store, self.seller, self.root, self.make_agent, self.mode = store, seller, Path(root), make_agent, mode
-        self.clock, self.new_book_allowed, self.on_wedged = clock, new_book_allowed, on_wedged
+        self.clock, self.new_book_allowed, self.new_book_refund, self.on_wedged = clock, new_book_allowed, new_book_refund, on_wedged
         self._loaded: dict[str, Loaded] = {}
         self._mu = threading.Lock()
         self.wedged = False
@@ -144,71 +148,107 @@ class BookProvider:
 
     def serve(self, key: str, binding: bool, work: Callable[[Path], T], address: str = "") -> T:
         """Run ``work(book home)`` and one round of the book's agent, snapshot if anything changed, then return. The whole
-        request has one deadline; any failure after the book was touched reloads it from the bucket, so a request never
-        sees state that was not committed."""
+        request has one deadline, spent on loading, the round and the commit alike; any failure after the book was touched
+        reloads it from the bucket, so a request never sees state that was not committed. A wedged instance keeps the lock
+        it holds and answers nothing more."""
         if self.wedged:
             raise Unavailable("this instance is stopping")
         deadline = self.clock() + REQUEST_S
         name, e = self._pin(key)
-        drop = False
+        holding = False
         try:
             if not e.lock.acquire(timeout=min(LOCK_WAIT_S, REQUEST_S)):
                 raise Busy("busy")
+            holding = True
+            if self.wedged:
+                raise Unavailable("this instance is stopping")
+            e.used = self.clock()
             try:
-                e.used = self.clock()
-                try:
-                    return self._locked(key, binding, work, address, e, deadline)
-                except NoBook:
-                    drop = e.agent is None
-                    raise
-                except BaseException:
-                    if e.agent is not None:  # state may be partly changed in memory or on disk: reload what is committed
-                        e.agent.close()
-                        e.agent = None
-                    state.wipe(e.book.home, e.book.rels)
-                    raise
+                return self._locked(key, binding, work, address, e, deadline)
+            except Wedge:
+                holding = False  # a live worker may still be writing under this lock: nothing else may touch the book
+                raise
+            except NoBook:
+                raise
+            except BaseException:
+                if e.agent is not None:  # state may be partly changed in memory or on disk: reload what is committed
+                    e.agent.close()
+                    e.agent = None
+                state.wipe(e.book.home, e.book.rels)
+                raise
             finally:
-                e.lock.release()
+                if holding:
+                    e.lock.release()
         finally:
-            self._unpin(name, e, drop)
+            self._unpin(name, e, drop=e.agent is None)
+
+    def _bounded(self, fn: Callable[[], T], deadline: float) -> T:
+        """Run ``fn`` in a thread joined until the request's deadline, re-raising what it raises. Past the deadline the
+        instance is wedged: every later request answers an error and the process exits a second after this one is answered."""
+        box: dict = {}
+
+        def run():
+            try:
+                box["out"] = fn()
+            except BaseException as exc:  # noqa: BLE001 -- carried to the request's thread
+                box["exc"] = exc
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        t.join(max(1.0, min(ROUND_JOIN_S, deadline - self.clock())))
+        if t.is_alive():
+            self.wedged = True
+            self.on_wedged()
+            raise Wedge("an operation did not finish; this instance is stopping")
+        if "exc" in box:
+            raise box["exc"]
+        return box.get("out")
 
     def _locked(self, key, binding, work, address, e: Loaded, deadline: float):
         book = e.book
         if e.agent is not None and book.stale():
             expired = not book.exists() and book.gen != 0  # the object was deleted (a session that expired)
+            e.agent.close()  # another instance wrote since (or the session expired): reload before answering anything
+            e.agent = None
             if expired and not binding:
-                e.agent.close()
-                e.agent = None
                 state.wipe(book.home, book.rels)
                 raise NoBook(key)
-            if e.agent is not None:  # another instance wrote since: reload before answering anything from this one
-                e.agent.close()
-                e.agent = None
+        charged = False
         if e.agent is None:
-            made = not book.exists()
+            made = not self._bounded(book.exists, deadline)
             if made and not binding:
                 raise NoBook(key)
-            if made and not self.new_book_allowed(address):
-                raise Busy("this seller is not taking new guests today; try again tomorrow")
-            book.restore()
-            e.agent = self.make_agent(book.home)
-        before = fingerprint(book.home, book.rels)
-        out = work(book.home)
-        self._round(e, deadline)
-        clean_tmp(book.home, book.rels)
-        if fingerprint(book.home, book.rels) != before or not book.exists():
-            with PACKING:
-                try:
-                    book.snapshot(MAX_BOOK_BYTES)
-                except state.Conflict:
-                    raise Unavailable("another instance wrote this book first") from None
-        return out
+            if made:
+                if not self.new_book_allowed(address):
+                    raise Busy("this seller is not taking new guests today; try again tomorrow")
+                charged = True
 
-    def _round(self, e: Loaded, deadline: float) -> None:
-        t = threading.Thread(target=e.agent.round, daemon=True)
-        t.start()
-        t.join(max(1.0, min(ROUND_JOIN_S, deadline - self.clock())))
-        if t.is_alive():
-            self.wedged = True  # every later request answers 503; the exit comes a second after this one is answered
-            self.on_wedged()
-            raise Unavailable("a round did not finish; this instance is stopping")
+            def load():
+                book.restore()
+                return self.make_agent(book.home)
+            try:
+                e.agent = self._bounded(load, deadline)
+            except BaseException:
+                if charged:
+                    self.new_book_refund(address)
+                raise
+        try:
+            before = fingerprint(book.home, book.rels)
+            out = work(book.home)
+            e.agent.deadline = deadline  # lets the agent skip a step it cannot finish (HostedAgent.round)
+            self._bounded(e.agent.round, deadline)
+            clean_tmp(book.home, book.rels)
+            if fingerprint(book.home, book.rels) != before or not book.exists():
+                self._bounded(lambda: self._commit(book), deadline)
+            return out
+        except BaseException:
+            if charged:  # the new book was never stored: the guest's allowance is not spent
+                self.new_book_refund(address)
+            raise
+
+    @staticmethod
+    def _commit(book: state.Book) -> None:
+        with PACKING:
+            try:
+                book.snapshot(MAX_BOOK_BYTES)
+            except state.Conflict:
+                raise Unavailable("another instance wrote this book first") from None

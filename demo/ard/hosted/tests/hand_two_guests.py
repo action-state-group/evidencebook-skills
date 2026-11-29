@@ -88,10 +88,12 @@ def main(store_dir: str, seller: str, work: str) -> None:
         seller_key = pt.Party(base, seller).key_id
         os.environ["ARD_TRANSPORT"] = "mcp"
         t0 = time.monotonic()
-        a = guest_deal(work / "guestA", "maya-a", seller, url, seller_key)
-        t1 = time.monotonic()
-        b = guest_deal(work / "guestB", "maya-b", seller, url, seller_key)
-        print(f"one guest deal took {t1 - t0:.0f} s and {time.monotonic() - t1:.0f} s")
+        import concurrent.futures as cf
+        with cf.ThreadPoolExecutor(2) as pool:  # both guests at once
+            fa = pool.submit(guest_deal, work / "guestA", "maya-a", seller, url, seller_key)
+            fb = pool.submit(guest_deal, work / "guestB", "maya-b", seller, url, seller_key)
+            a, b = fa.result(), fb.result()
+        print(f"two guests at once took {time.monotonic() - t0:.0f} s")
         for f in sorted(Path(store_dir).glob("*.tar")):
             print("object", f.name[:24], f.stat().st_size, "bytes")
         print("guest A deal", a[:13], "guest B deal", b[:13])
@@ -103,8 +105,13 @@ def main(store_dir: str, seller: str, work: str) -> None:
             f = home / "card.json"
             f.write_bytes(l.ard_get(seller, f"/cards/{seller}.json"))
             card, _, _ = flow.read_card(f)
-            print(me, "sees only its own deal; its card counts", card["outcomes"]["of"], "deals (the sample history is",
-                  SAMPLE_DEALS[seller], ")")
+            counted = card["outcomes"]["of"]
+            if os.environ.get("ARD_WITNESS") == "off":
+                print(me, "sees only its own deal; card counts", counted, "(the sample history is", SAMPLE_DEALS[seller],
+                      "): the card change is NOT checked without the witness")
+            else:  # what a card counts of a live deal (witnessed, past its contest window) is read by eye in the hosted hand run
+                print(me, "sees only its own deal; its card counts", counted, "deals (sample history", SAMPLE_DEALS[seller], ")",
+                      json.dumps(card.get("in_window")))
         print("OK")
     finally:
         srv.terminate()

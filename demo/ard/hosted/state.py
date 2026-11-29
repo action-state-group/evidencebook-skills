@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Protocol
 
 ROOT_NOTE = ".packed-root"
+GCS_TIMEOUT_S = 30  # each bucket call; the request has one deadline besides (books.REQUEST_S)
 
 
 class TooLarge(Exception):
@@ -60,7 +61,8 @@ class LocalStore:
         return int(g.read_text()) if g.is_file() else 0
 
     def generation(self, name: str) -> int:
-        return self._gen(name)
+        with self._exclusive():
+            return self._gen(name)
 
     def get(self, name: str):
         with self._exclusive():
@@ -86,19 +88,20 @@ class GcsStore:
         self.bucket = storage.Client().bucket(bucket)
 
     def generation(self, name: str) -> int:
-        blob = self.bucket.get_blob(name)
+        blob = self.bucket.get_blob(name, timeout=GCS_TIMEOUT_S)
         return blob.generation if blob is not None else 0
 
     def get(self, name: str):
-        blob = self.bucket.get_blob(name)
-        return (blob.download_as_bytes(), blob.generation) if blob is not None else None
+        blob = self.bucket.get_blob(name, timeout=GCS_TIMEOUT_S)
+        return (blob.download_as_bytes(timeout=GCS_TIMEOUT_S), blob.generation) if blob is not None else None
 
     def put(self, name: str, data: bytes, if_generation_match: int) -> int:
         from google.api_core.exceptions import PreconditionFailed
 
         blob = self.bucket.blob(name)
         try:
-            blob.upload_from_string(data, content_type="application/x-tar", if_generation_match=if_generation_match)
+            blob.upload_from_string(data, content_type="application/x-tar", if_generation_match=if_generation_match,
+                                    timeout=GCS_TIMEOUT_S)
         except PreconditionFailed:
             raise Conflict(name) from None
         return blob.generation
@@ -106,13 +109,8 @@ class GcsStore:
 
 def seller_paths(seller: str) -> list[str]:
     """What a seller's snapshot holds, relative to the demo home: its profile and book (``<seller>``, with the key and the
-    deal bindings), the deal files it received and the ones it holds for each buyer, its commitment and its card, and the
-    ledger. No other party's directory: the seed home also holds the adjudicator's and the sample buyers' keys."""
-    return [seller, f"stage/wire/{seller}", f"stage/outbox/{seller}", f"stage/commitments", f"stage/cards/{seller}.json",
-            META]
-
-
-META = "hosted-meta.json"
+    deal bindings), the deal files it received and the ones it holds for each buyer, its commitment and its card. No other party's directory: the seed home also holds the adjudicator's and the sample buyers' keys."""
+    return [seller, f"stage/wire/{seller}", f"stage/outbox/{seller}", "stage/commitments", f"stage/cards/{seller}.json"]
 
 
 def pack(home: Path, rels: list[str]) -> bytes:

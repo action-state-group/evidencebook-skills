@@ -44,7 +44,7 @@ This plan keeps Ethan's choice (CNAME to a domain mapping) and treats mapping la
   and the sample buyers' keys. `seed.py` makes all sellers in one home with one `HELD_FROM` gate, so `hosted/seed_one.py`
   makes one seller's profile and sample history by calling `party`/`flow`/`seed.sample_deal` (no edit to `seed.py`) and
   tars only that directory. The base card is cut by the seed job only after the sample deals' held-from minute
-  (`seed_one.py` replicates `seed.py`'s gate and records it inside the tar), so every guest's first card counts the sample
+  (`seed_one.py` replicates `seed.py`'s gate), so every guest's first card counts the sample
   deals held.
 - The seed runs as a Cloud Run Job from the same image (`entrypoint seed <seller>`): it makes the profile and the sample
   history with `seed.py`'s code, then uploads the tar. The key is generated inside Google's network and is never printed or
@@ -77,7 +77,7 @@ served, so nothing is left to a background thread or a worker that outlives its 
 
 0. pins the guest's book on this instance (constant time, under the provider lock; a pinned book is never evicted, so
    nothing deletes a book between being picked and being locked), then
-1. takes that guest's lock (waits at most 30 s, else `REFUSED: busy, retry later`, which the buyer retries, section 8 item 6);
+1. takes that guest's lock (waits at most 15 s, under the buyer's 20 s call timeout so a busy answer arrives instead of a client timeout, else `REFUSED: busy, retry later`, which the buyer retries, section 8 item 6);
 2. loads the guest's book into the instance if it is not there (from `fork/...`, or made from `base/` on a first binding call)
    and, if it is there, checks the object's generation (a cheap metadata read) and reloads if another instance wrote since;
 3. does its write (the signed `deal_put`, bound to the key as in #524) and runs one round of that book's cached `SellerAgent`
@@ -244,6 +244,6 @@ checked in the hosted hand run).
 4. `buyer.dispute`: against a hosted seller, one plain refusal line (section 4).
 5. README/RUNBOOK guest section (buyer-only install, what a guest sees, the limits in plain words); asked of the twin and
    Sherlock2 before it is written, since a guest reads it.
-6. `link`: treat HTTP 429 and an answer starting `REFUSED: busy` as retryable with backoff, not as an endpoint that is down or a refused file.
+6. `link`: treat HTTP 429 and an answer starting `REFUSED: busy` as retryable with backoff, not as an endpoint that is down or a refused file; and give a call to a hosted endpoint a longer timeout than the 20 s `CALL_S` (a request that changes state can legitimately take up to the server's 100 s deadline when the witness is slow), so the buyer does not abandon a call the seller is still serving. An abandoned call still holds one of the instance's 20 request slots until it ends, which is why the lock wait is 15 s.
 7. A public `SellerAgent.round()` (the loop body: the eight steps and the cadence-gated `republish()`), so the hosted layer does not call the private step methods.
 8. Optional: `ard.publisher` for the hosted sellers is the DNS-AID name, not `alder.test`.

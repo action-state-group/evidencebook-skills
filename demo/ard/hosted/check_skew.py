@@ -19,10 +19,12 @@ LATEST = Path(__file__).resolve().parents[3] / "scripts" / "latest_release.sh"
 
 
 def latest_release() -> str:
-    out = subprocess.run(["bash", "-c", f". {LATEST} && resolve_latest_capsulectl && printf '%s' \"$CAPSULECTL_VERSION\""],
-                         capture_output=True, text=True, check=True).stdout.strip()
+    run = subprocess.run(["bash", "-c", f". {LATEST} && resolve_latest_capsulectl && printf '%s' \"$CAPSULECTL_VERSION\""],
+                         capture_output=True, text=True)
+    out = run.stdout.strip() if run.returncode == 0 else ""
     if not re.fullmatch(r"v\d+\.\d+\.\d+", out):
-        raise SystemExit(f"2: could not resolve the latest release ({out!r})")
+        print(f"could not resolve the latest release ({out!r})")
+        sys.exit(2)
     return out
 
 

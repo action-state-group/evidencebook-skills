@@ -29,6 +29,7 @@ import state  # noqa: E402
 
 BUILD_FILE = Path(os.environ.get("ARD_HOSTED_BUILD_FILE", "/etc/ard-hosted-build"))
 HEALTHZ, BUILD = "/healthz", "/build.json"
+STEP_MARGIN_S = 15  # DESIGN.md 3 step 3
 
 
 def store_from_env() -> state.ObjectStore:
@@ -52,6 +53,7 @@ class HostedAgent:
 
         self.agent = flow.SellerAgent(home, seller, start=False)
         self.last_card = 0.0
+        self.deadline = float("inf")  # set by the request path before each round (the provider's monotonic clock)
 
     def round(self) -> None:
         a = self.agent
@@ -61,6 +63,8 @@ class HostedAgent:
                            ("answering the adjudicator's request for your books", a._requests),
                            ("entering the adjudicator's ruling", a._rulings),
                            ("keeping the buyer's copy of the ruling", a._named)):
+            if time.monotonic() + STEP_MARGIN_S > self.deadline:  # no step is started that the request cannot finish
+                break
             try:
                 step()
             except Exception as exc:  # one plain line in the book's own log, retried on the next request
@@ -129,7 +133,7 @@ def build_app(seller: str, store: state.ObjectStore, root: Path, origin: str, mo
     state.unpack(got[0], root / "base")
     new_books = hostlimits.NewBooks()
     provider = bk.BookProvider(store, seller, root, lambda home: HostedAgent(home, seller), mode=mode,
-                               new_book_allowed=new_books.allow, on_wedged=lambda: threading.Timer(1, os._exit, (3,)).start())
+                               new_book_allowed=new_books.allow, new_book_refund=new_books.refund, on_wedged=lambda: threading.Timer(1, os._exit, (3,)).start())
     get = base_pages(root, seller, origin)
     ep = HostedEndpoint(provider, seller, get, address=hostlimits.ADDRESS.get)
     return hostlimits.IpLimits(PublicPages(ep.app(), get))
@@ -148,6 +152,8 @@ def seed_one(seller: str, home: Path, store: state.ObjectStore, say=print) -> No
     home = Path(home)
     if store.get(f"base/{seller}.tar") is not None:
         raise SystemExit(f"{seller} already has a base: replacing an identity is a decision (DESIGN.md 3), not a rerun")
+    if (home / seller / "deal").exists():  # a seed that stopped part way: its deals' windows are over and can never count held
+        raise SystemExit(f"{home} holds {seller}'s profile from a seed that did not finish: delete it, then run the seed again")
     named = adj.Adjudicator(home).create().named()
     s = pt.Party(home, seller).create("node", neutral=True, witness=False)
     b = pt.Party(home, sample_buyer(seller)).create("person", neutral=True, witness=False)
@@ -197,7 +203,10 @@ def main(argv: list[str]) -> None:
         return
     import uvicorn
 
-    app = build_app(seller, store, root, os.environ["ARD_HOSTED_ORIGIN"], os.environ.get("ARD_HOSTED_BOOK", "fork"))
+    mode = os.environ.get("ARD_HOSTED_BOOK", "fork")
+    if mode != "fork":
+        raise SystemExit("ARD_HOSTED_BOOK=shared is the designed fallback (DESIGN.md 3b), not built: its limits and reset are not there")
+    app = build_app(seller, store, root, os.environ["ARD_HOSTED_ORIGIN"], mode)
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), log_level="warning", proxy_headers=False)
 
 
