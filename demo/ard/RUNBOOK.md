@@ -7,12 +7,12 @@ This guide runs a two-seller shopping deal on your own Mac, in four Goose window
 **Five words you will meet:**
 
 - *capsulectl*: the command-line tool that seals each deal's records and checks them.
-- *witness*: an outside service that time-stamps the records, so nobody can backdate them.
-- *countersigner*: a service that adds a second signature to the buyer's own records of a deal.
+- *witness*: an outside service that records the time the records existed, so a later change would show.
+- *countersigner*: a service that adds a second signature to the buyer's own copy of a deal's records.
 - *ACP* (Agent Client Protocol): the connection that lets Goose use your Claude Code subscription.
 - *pins*: the exact versions of each piece of software this guide was checked with; the set-up script installs those.
 
-You do not need to read the versions to run the demo: they are in "Versions used" below, for anyone checking what this guide was run against.
+You do not need to read the versions to run the demo: they are in "Versions used" below, for anyone checking what this guide was run against. Last run by hand on 2026-11-28 in the goose command line; Goose Desktop's windows and the real rail were not run, and the known differences from the Expect lines are listed under "Versions used".
 
 <details>
 <summary>Versions used (the pins and the last hand runs; skip them to run the demo)</summary>
