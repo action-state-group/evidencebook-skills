@@ -93,6 +93,8 @@ A CAA record, if the zone has one, must allow `pki.goog` and `letsencrypt.org`. 
 
 ## 6. Operating it
 
+- A redeploy by hand from GitHub: the manually triggered workflow `hosted-sellers-deploy` (DESIGN.md section 9 lists the settings it
+  needs; it redeploys only services that exist). Actions, Run workflow, choose the ref and the sellers; the run waits for approval.
 - Redeploy after a release ships (`hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io` says whether
   the image is behind): rebuild (section 2), `gcloud run deploy SELLER --image $NEW ...` (state is in the bucket, so keys and
   base survive; guests' open deals continue because their books are bucket objects).

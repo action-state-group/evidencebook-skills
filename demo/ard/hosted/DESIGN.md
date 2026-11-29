@@ -255,3 +255,33 @@ record, no shortened window, no demo-only setting. This needs the witness, so it
 6. `link`: treat HTTP 429 and an answer starting `REFUSED: busy` as retryable with backoff, not as an endpoint that is down or a refused file; and give a call to a hosted endpoint a longer timeout than the 20 s `CALL_S` (a request that changes state can legitimately take up to the server's 100 s deadline when the witness is slow), so the buyer does not abandon a call the seller is still serving. An abandoned call still holds one of the instance's 20 request slots until it ends, which is why the lock wait is 15 s.
 7. A public `SellerAgent.round()` (the loop body: the eight steps and the cadence-gated `republish()`), so the hosted layer does not call the private step methods.
 8. Optional: `ard.publisher` for the hosted sellers is the DNS-AID name, not `alder.test`.
+
+## 9. Redeploy workflow and the settings it needs
+
+Ethan (2026-11-29): "evidencebook-skill 那个 mcp 应该弄一个手动触发的 action 用来 re-deploy". `.github/workflows/hosted-sellers-deploy.yml`
+is one `workflow_dispatch` workflow (no schedule, no push trigger) with inputs `ref` (default `main`) and `sellers` (both, alder,
+kestrel). It builds the image from that ref on the runner (no layer cache, the latest published releases, the commit in
+`/build.json`), pushes it to Artifact Registry, redeploys each service that already exists with the flags of DEPLOY.md section 4
+(it refuses a service that is not deployed: the first deploy, the seed jobs and the mappings stay DEPLOY.md's, after Steven's go),
+and checks `/healthz` and that `/build.json` names the deployed commit. Its existence is not a go to deploy, and this lane never
+dispatches it without the coordinator's relay of Steven's go.
+
+Hardening, each checked by `tests/test_deploy_workflow.py`: workflow-level `permissions: {}` and a job block of only `contents:
+read` and `id-token: write`; every action pinned to a commit SHA (tag in a comment); `ref` reaches the shell only through
+`actions/checkout`'s `with:`, `sellers` only through an environment variable that a `case` checks before use, and no `${{ }}`
+appears in a `run:` line; no secret and no key (`credentials_json`) anywhere: auth is Workload Identity Federation; a job
+`environment` so a run waits for approval; concurrency of one run, never cancelled; a `github.repository` guard against forks.
+
+**Settings it needs (none created by this lane; each is a settings change that needs a yes, Steven being the org owner):**
+
+| Where | Setting |
+|---|---|
+| GitHub `action-state-group/evidencebook-skills` | An environment named `hosted-sellers` with required reviewers (Steven and Ethan) and a deployment-branch policy of `main` only (so the workflow definition that runs is main's, whatever `ref` is built) |
+| GitHub, repository (or environment) variables, not secrets | `HOSTED_WIF_PROVIDER` = `projects/<fluxxom project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`; `HOSTED_DEPLOY_SA` = the service account's email |
+| GCP `fluxxom`: Workload Identity pool and an OIDC provider | Issuer `https://token.actions.githubusercontent.com`; attribute mapping `google.subject=assertion.sub`, `attribute.repository=assertion.repository`, `attribute.environment=assertion.environment`; attribute condition `assertion.repository == "action-state-group/evidencebook-skills" && assertion.environment == "hosted-sellers"` |
+| GCP `fluxxom`: a deploy service account (for example `hosted-sellers-deploy`) | `roles/iam.workloadIdentityUser` on it for the principal set of that pool's `attribute.repository/action-state-group/evidencebook-skills` |
+| The deploy service account's roles | `roles/run.developer` on the project (it includes `run.services.create`, `get`, `update` and no IAM policy permission: read from `gcloud iam roles describe`); `roles/artifactregistry.writer` on the `ard-demo` repository (`uploadArtifacts`, `repositories.get`: read the same way); `roles/iam.serviceAccountUser` on the Cloud Run runtime service account (Cloud Run needs `iam.serviceAccounts.actAs` to deploy a service that runs as it; not exercised until the first run) |
+| GCP APIs | `iamcredentials.googleapis.com` and `sts.googleapis.com` enabled (an Editor can) |
+
+The pool, provider, service account and every binding are IAM changes: Steven's (Owner). Until they exist the workflow fails at the
+auth step and changes nothing.
