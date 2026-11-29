@@ -59,10 +59,10 @@ def test_base_is_create_only_and_a_second_seed_cannot_replace_it(tmp_path):
     store = state.LocalStore(tmp_path / "bucket")
     make_home(tmp_path / "h")
     state.Book(store, "alder", tmp_path / "h").publish_base()
+    first = store.get("base/alder.tar")[0]
     (tmp_path / "h" / "alder" / "deal" / "signing.seed").write_text("A-NEW-IDENTITY")
     with pytest.raises(state.Conflict):
         state.Book(store, "alder", tmp_path / "h").publish_base()
-    first = store.get("base/alder.tar")[0]
     assert store.get("base/alder.tar")[0] == first  # still the first seed's bytes
     got = state.Book(store, "alder", tmp_path / "r")
     got.restore()

@@ -69,7 +69,7 @@ class HostedAgent:
                 step()
             except Exception as exc:  # one plain line in the book's own log, retried on the next request
                 a.failed(what, exc)
-        if time.monotonic() - self.last_card > 20:
+        if time.monotonic() - self.last_card > 20 and time.monotonic() + STEP_MARGIN_S <= self.deadline:
             a.republish()
             self.last_card = time.monotonic()
 

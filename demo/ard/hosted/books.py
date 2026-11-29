@@ -160,10 +160,10 @@ class BookProvider:
             if not e.lock.acquire(timeout=min(LOCK_WAIT_S, REQUEST_S)):
                 raise Busy("busy")
             holding = True
-            if self.wedged:
-                raise Unavailable("this instance is stopping")
             e.used = self.clock()
             try:
+                if self.wedged:  # another request wedged the instance while this one waited for the lock
+                    raise Unavailable("this instance is stopping")
                 return self._locked(key, binding, work, address, e, deadline)
             except Wedge:
                 holding = False  # a live worker may still be writing under this lock: nothing else may touch the book

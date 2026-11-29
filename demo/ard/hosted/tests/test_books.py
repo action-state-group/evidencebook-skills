@@ -308,3 +308,25 @@ def test_a_failed_first_request_refunds_the_allowance_and_frees_its_slot(tmp_pat
     with pytest.raises(OSError):
         p.serve(K1, True, write_deal(None, "deal-00000001"), "9.9.9.9")
     assert charged == [] and not p._loaded  # nothing charged, no slot kept
+
+
+def test_a_request_that_finds_the_instance_wedged_after_waiting_releases_the_lock(tmp_path):
+    p, _ = provider(tmp_path, on_wedged=lambda: None)
+    p.serve(K1, True, write_deal(None, "deal-00000001"))
+    e = p._loaded[K1]
+    e.lock.acquire()
+    result = []
+    t = threading.Thread(target=lambda: result.append(_serve_catch(p)))
+    t.start()
+    time.sleep(0.1)
+    p.wedged = True  # set while the second request waits for the lock
+    e.lock.release()
+    t.join(5)
+    assert isinstance(result[0], bk.Unavailable) and not e.lock.locked()
+
+
+def _serve_catch(p):
+    try:
+        return p.serve(K1, False, lambda h: None)
+    except Exception as exc:  # noqa: BLE001
+        return exc
