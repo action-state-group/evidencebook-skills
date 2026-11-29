@@ -275,7 +275,8 @@ def test_a_sellers_ruling_lines_and_help_line_say_none_of_the_words():
         assert not clean(line), clean(line)
 
 
-LAG = "A ruling above was entered after that checkpoint, so this card does not count it yet."
+LAG = ("A ruling above was entered after that checkpoint, so this card does not count it yet. A card from a later "
+       "checkpoint will.")
 
 
 @pytest.mark.parametrize("stamped,lags", [("2026-11-27T21:16:00Z", True), ("2026-11-27T21:14:00Z", False), ("", False)])
@@ -300,4 +301,22 @@ def test_the_buyer_is_told_to_search_before_asking_the_limit():  # #476
     skill = (ROOT / "skills/buy-with-evidence/SKILL.md").read_text()
     assert "never ask about a limit before the search has run" in " ".join(skill.split())
     doc = " ".join(ds.ard_set_limit.__doc__.split())
-    assert "Never before the search" in doc and "call ard_find_sellers and show both sellers first" in doc
+    assert "Never before the search" in doc and "call ard_find_sellers and show the sellers it found first" in doc
+
+
+def test_the_lag_line_is_not_printed_when_no_ruling_line_was_shown(tmp_path, monkeypatch):  # #474, Codex round 1
+    agent = _Agent(tmp_path)
+    (tmp_path / "kestrel").mkdir()
+    monkeypatch.setattr(ds, "ROLE", "kestrel")
+    monkeypatch.setattr(ds, "seller", lambda: agent)
+    monkeypatch.setattr(flow, "rulings_entered", lambda p: {"deal-fedcba9876543210": "2026-11-27T21:16:00Z"})
+
+    def refused(deal_id):
+        raise ds.pt.Refused("no report")
+    monkeypatch.setattr(agent.party, "report", refused, raising=False)
+    monkeypatch.setattr(flow, "read_card", lambda b: ({"outcomes": {"of": 10, "held": 10, "did_not_hold": 0,
+                                                                    "undecided": 0}}, {"anchor_time": "2026-11-27T21:15:00Z"},
+                                                      None))
+    out = ds.ard_seller_activity()
+    assert "its report is not ready yet" in out and LAG not in out, out
+    assert not ds._later("2026-11-27T21:16:00", "2026-11-27T21:15:00Z")  # a time with no zone is never compared
