@@ -27,18 +27,27 @@ import httpsig
 import wire
 from party import Refused
 
-CALL_S = 20  # one tool call
+CALL_S = 20  # one tool call to an endpoint on this computer
+#: One tool call to a hosted seller (https): a request that changes state may take the server's whole deadline when its witness is
+#: slow (hosted/books.py REQUEST_S, 100 s), and a call given up on is still served, holding a request slot.
+HOSTED_CALL_S = 130
 FLUSH_S = 8  # how long a send tries, in this call, before it leaves the file queued for the next sync
 
 
-def _run(coro_fn: Callable, *args, timeout: float = CALL_S):
+def _timeout_for(args: tuple) -> float:
+    """The time one call may take: the endpoint's own (``args[0]`` is its URL) is longer for a hosted one."""
+    return HOSTED_CALL_S if args and isinstance(args[0], str) and args[0].startswith("https://") else CALL_S
+
+
+def _run(coro_fn: Callable, *args, timeout: float | None = None):
     """Run an async call to completion from sync code, in a thread of its own (so it also works inside a running
     event loop, as an MCP tool handler may be)."""
+    timeout = _timeout_for(args) if timeout is None else timeout
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
         return pool.submit(asyncio.run, asyncio.wait_for(coro_fn(*args), timeout)).result()
 
 
-def _signing_client(private):
+def _signing_client(private, timeout: float = CALL_S):
     """An HTTP client that signs every request it sends with the buyer's deal key (:mod:`httpsig`)."""
     import httpx2
 
@@ -49,23 +58,29 @@ def _signing_client(private):
             request.headers.update(httpsig.sign(private, request.method, str(request.url), request.content))
             yield request
 
-    return httpx2.AsyncClient(auth=SigAuth(), timeout=httpx2.Timeout(CALL_S, read=CALL_S))
+    return httpx2.AsyncClient(auth=SigAuth(), timeout=httpx2.Timeout(timeout, read=timeout))
 
 
 async def _call(url: str, tool: str, args: dict, private=None) -> str:
     from mcp.client import Client
     from mcp.client.streamable_http import streamable_http_client
 
-    server = streamable_http_client(url, http_client=_signing_client(private)) if private is not None else url
+    server = streamable_http_client(url, http_client=_signing_client(private, _timeout_for((url,)))) if private is not None else url
     async with Client(server) as c:
         r = await c.call_tool(tool, args)
     # raised after the client has closed: an exception inside its task group would reach the caller as a group
     text = "".join(getattr(b, "text", "") for b in r.content)
     if getattr(r, "is_error", False) or getattr(r, "isError", False):
         raise RuntimeError(text or f"{tool} failed")  # the endpoint broke: not a refusal, so retried
+    if text.startswith(BUSY):  # a hosted seller that is serving another request or at its allowance: nothing is wrong, try again
+        raise RuntimeError(text)  # not a refusal: retried like an endpoint that is down
     if text.startswith("REFUSED:"):
         raise Refused(text[len("REFUSED:"):].strip())
     return text
+
+
+#: What a hosted seller answers when it cannot take a call now (hosted/endpoint.py): retried, never a refusal of the file.
+BUSY = "REFUSED: busy"
 
 
 class SellerLink:
@@ -91,6 +106,10 @@ class SellerLink:
     def queued(self, seller: str | None = None) -> int:
         roots = [self._queue(seller)] if seller else list((self.dir / "sendq").glob("*"))
         return sum(len(list(r.glob("*.json"))) for r in roots if r.is_dir())
+
+    def hosted(self, seller: str) -> bool:
+        """Whether ``seller``'s endpoint is a hosted one: reached over HTTPS, under the zone's own domain (dnsaid.decide)."""
+        return (self.endpoint(seller) or "").startswith("https://")
 
     def _url(self, seller: str) -> str:
         url = self.endpoint(seller)
@@ -289,6 +308,11 @@ def refresh(me: str, sellers: list[str] | tuple[str, ...]) -> None:
 
 def wait(home: Path, me: str, seller: str, deal_id: str, kind: str, seconds: float) -> Path:
     return wire.wait(home, me, deal_id, kind, seconds) if me not in links else links[me].wait(seller, deal_id, kind, seconds)
+
+
+def hosted(me: str, seller: str) -> bool:
+    """Whether ``me``'s link to ``seller`` is a hosted endpoint (False on the shared-folder transport)."""
+    return me in links and links[me].hosted(seller)
 
 
 def ard_get(me: str, seller: str, path: str) -> bytes:

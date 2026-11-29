@@ -27,6 +27,7 @@ class Found:
     path: str  # "dns-aid" or "registry"
     lines: list[str]  # what the person is told about the way discovery went
     registry: str  # what the buyer's record names as the place it searched
+    hosted: tuple[str, ...] = ()  # the sellers found at a hosted endpoint (https, under the zone's domain)
 
 
 def find(home: Path, maya, text: str = stage.QUERY) -> Found:
@@ -38,10 +39,14 @@ def find(home: Path, maya, text: str = stage.QUERY) -> Found:
     link.use(home, me, endpoints.get, link.deal_key(maya) if wire.transport() == "mcp" else None)
     if d.path == "dns-aid":
         dom = d.finding.domain
-        entries = ard.lookup_dns(d.endpoints, stage.ORIGINS, lambda seller, path: link.ard_get(me, seller, path), stage.CATALOG_ORIGIN)
+        # a hosted seller's own site is the host its record names; a local one's is this stage's table
+        origins = {**stage.ORIGINS, **{ard.publisher(n): d.endpoints[n].removesuffix("/mcp") for n in d.hosted}}
+        entries = ard.lookup_dns(d.endpoints, origins, lambda seller, path: link.ard_get(me, seller, path), stage.CATALOG_ORIGIN)
+        for e in entries:
+            e["hosted"] = e.get("id") in d.hosted
         return Found(entries, "dns-aid", screens.discovery_lines("dns-aid", dom, d.finding.asked(list(d.endpoints)), [],
-                                                                   stage.REGISTRY_URL, text),
-                     f"dns-aid:{dom}")
+                                                                   stage.REGISTRY_URL, text, sorted(d.hosted)),
+                     f"dns-aid:{dom}", tuple(sorted(d.hosted)))
     entries = ard.lookup(stage.REGISTRY_URL, stage.ORIGINS, text, stage.CATALOG_ORIGIN)
     return Found(entries, "registry", screens.discovery_lines("registry", dnsaid.domain(), [], d.reasons,
                                                                stage.REGISTRY_URL, text), stage.REGISTRY_URL)
