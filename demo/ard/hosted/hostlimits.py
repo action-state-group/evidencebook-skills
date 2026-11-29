@@ -7,6 +7,7 @@ where the signing key is known (a limit keyed on an unverified claimed key would
 from __future__ import annotations
 
 import contextvars
+import threading
 import time
 from collections import defaultdict, deque
 from typing import Callable
@@ -17,6 +18,7 @@ NEW_BOOKS_PER_IP_DAY, NEW_BOOKS_PER_SELLER_DAY = 10, 300
 #: The client address of the request being served (set by :class:`IpLimits`), for the per-address new-book allowance.
 ADDRESS: contextvars.ContextVar[str] = contextvars.ContextVar("hosted_client_address", default="")
 MAX_BODY = 1 << 20
+READ_S = 10.0  # the whole body, from the first byte read
 DAY_S = 86400
 
 
@@ -32,8 +34,19 @@ class RateLimiter:
 
     def __init__(self, limit: int, window_s: float = 60.0, clock: Callable[[], float] = time.monotonic):
         self.limit, self.window, self.clock, self._seen = limit, window_s, clock, defaultdict(deque)
+        self._mu = threading.Lock()
 
     def allow(self, key: str) -> bool:
+        with self._mu:
+            return self._allow(key)
+
+    def release(self, key: str) -> None:
+        """Give back the newest token of ``key`` (a reservation that was not used)."""
+        with self._mu:
+            if self._seen.get(key):
+                self._seen[key].pop()
+
+    def _allow(self, key: str) -> bool:
         now, q = self.clock(), self._seen[key]
         while q and now - q[0] >= self.window:
             q.popleft()
@@ -58,9 +71,13 @@ class NewBooks:
         if not self.per_seller.allow("seller"):
             return False
         if not self.per_ip.allow(address):
-            self.per_seller._seen["seller"].pop()  # the seller's allowance is not spent by a refused address
+            self.per_seller.release("seller")  # the seller's allowance is not spent by a refused address
             return False
         return True
+
+
+class BodyRefused(Exception):
+    pass
 
 
 class IpLimits:
@@ -81,8 +98,21 @@ class IpLimits:
         if not self.limiter.allow(address):
             return await _plain(send, 429, b"too many requests; retry later", [(b"retry-after", b"30")])
         token = ADDRESS.set(address)
+        started, total = time.monotonic(), 0
+
+        async def bounded_receive():
+            """Count what is actually read (a chunked body declares no length) and stop a slow one: both before the signature
+            check buffers it."""
+            nonlocal total
+            msg = await receive()
+            total += len(msg.get("body", b""))
+            if total > MAX_BODY or time.monotonic() - started > READ_S:
+                raise BodyRefused()
+            return msg
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, bounded_receive, send)
+        except BodyRefused:
+            await _plain(send, 413, b"the request body is too large or too slow")
         finally:
             ADDRESS.reset(token)
 

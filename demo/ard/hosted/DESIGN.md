@@ -75,27 +75,39 @@ a book is answered from the base (its ard.json, commitment and card): a throwawa
 **All work happens inside the request.** Cloud Run request-based billing gives a container CPU only while a request is being
 served, so nothing is left to a background thread or a worker that outlives its request. A request from a guest:
 
+0. pins the guest's book on this instance (constant time, under the provider lock; a pinned book is never evicted, so
+   nothing deletes a book between being picked and being locked), then
 1. takes that guest's lock (waits at most 30 s, else `REFUSED: busy, retry later`, which the buyer retries, section 8 item 6);
 2. loads the guest's book into the instance if it is not there (from `fork/...`, or made from `base/` on a first binding call)
    and, if it is there, checks the object's generation (a cheap metadata read) and reloads if another instance wrote since;
 3. does its write (the signed `deal_put`, bound to the key as in #524) and runs one round of that book's cached `SellerAgent`
-   (`start=False`; the eight steps and the cadence-gated `republish()`), starting no step with under 15 s of a 60 s budget left;
+   (`start=False`; the eight steps and the cadence-gated `republish()`), starting no step with under 15 s of the request's 100 s left;
 4. snapshots the book to `fork/<seller>/<key_id>.tar` if it changed, conditional on the generation it loaded;
 5. only then answers. If the snapshot loses the race (Cloud Run may briefly run a second instance) the request answers 503, the
    book reloads, and nothing the guest was told is lost: no answer leaves before its state is committed.
 
-A round runs in a thread the request joins for at most 100 s (request timeout 120 s). If it has not finished, the instance is
-wedged: it answers 503 to everything and exits; the next instance restores the books from the bucket (steps are idempotent
+The whole request has one 100 s deadline (lock, load, work, round, commit) under the 120 s request timeout; loading a book
+and building its agent happen under that book's own lock, never the provider lock, so one guest's cold start blocks no other
+guest. If a round has not finished by the deadline the instance is wedged: this request and every later one answer an error
+(503-like, so the buyer retries) and the instance exits a second later; the next instance restores the books from the bucket (steps are idempotent
 through their done-markers). `CORE_TIMEOUT_S` bounds only `Party.core`; this join bounds every capsulectl call and witness stamp.
+
+**Failure leaves nothing half-done.** Any failure after a book was touched (a failed or lost upload, an exception in the
+round) drops the book's in-memory agent and files and reloads what the bucket holds on the next request, so a later request
+never sees or serves uncommitted state. A book whose snapshot would exceed 16 MiB (`MAX_BOOK_BYTES`, to be set from the measured
+seed in 7b) is refused and not stored; at most 2 snapshots are built at once. Cloud Run's writable disk is memory, so the
+instance has 2 GiB for 20 books (20 x 16 MiB of files, the same again for a tar being built, the agents' processes).
 
 **Memory and eviction.** An instance keeps at most 20 books loaded (a book's home is on the instance's disk, an agent beside
 it); a request for a 21st evicts the least recently used book idle 5 minutes or more, losslessly (its state is in the bucket and
-comes back on the guest's next request), else answers `REFUSED: busy, retry later`.
+comes back on the guest's next request), else answers `REFUSED: busy, ...`, which the buyer retries (any capacity answer starts with `busy`; the daily new-guest allowance
+being used up is a terminal refusal that says to come back tomorrow).
 
 **What a book's snapshot holds** (the seller's whole operational state, no other party's keys): `<seller>` (profile, key, book,
 `*.bound` bindings), `stage/wire/<seller>` (incoming deal files), `stage/outbox/<seller>` (files for each buyer),
 `stage/commitments`, `stage/cards/<seller>.json`. Restart between any two handoffs resumes the deal (tested). Disposable card
-bundles in the party's `tmp/` older than 10 minutes are deleted after each round, so polling cannot grow a book; the snapshot
+bundles (`<12 hex>-card-shared.json`, `<12 hex>-card.json`, the only files in the party's `tmp/` nothing refers to later)
+older than 10 minutes are deleted after each round; every other file there is left, since step markers name them, so polling cannot grow a book; the snapshot
 size is measured and bounded (section 7b).
 
 **Expiry.** The bucket has a lifecycle rule that deletes `fork/` objects 24 hours after their last write (a rewrite restarts the
@@ -110,10 +122,10 @@ Limits, all checked before any capsulectl call, with a plain `REFUSED:` line or 
 
 | What | Limit |
 |---|---|
-| request body | 1 MiB (already in `seller_mcp`), 5 s to read |
+| request body | 1 MiB counted as it is read (a chunked body declares no length), 10 s to read it, both before the signature check buffers it |
 | requests | per client address 600 per minute (the last `X-Forwarded-For` entry Google adds, HTTP 429 with Retry-After), per key 300 per minute (`REFUSED: busy, retry later`), both above the buyer's `wait` poll rate (0.3 to 0.5 s, `link.py`), set from its measured request count per deal |
 | unsigned or bad-signature requests | rejected first (no disk, no capsulectl); counted against the client address |
-| new books | 10 per client address per day, 300 per seller per day (a book is made from `base/` and costs a snapshot); past either the seller refuses a new guest until the day turns |
+| new books | 10 per client address per day, 300 per seller per day, counted in memory per instance (an instance restart resets the count; the storage bound is the 24 h expiry, the 16 MiB per book and the 20 loaded books, not this counter); a book is charged only when it is actually made |
 | per book | 5 deals and 60 incoming files, beyond the copied sample history |
 | payment | simulated rail only; the entrypoint has no real-rail code path or configuration |
 
@@ -181,7 +193,7 @@ images). Domain mappings and Cloud Run Jobs for the seed: no charge beyond the s
 0.005 per 1,000 and under 1 GB stored for a day each, under 0.1 USD, so the estimate is unchanged. Plan total:
 about 3.5 USD a month, 0 with the free tier unused by others. Exposure, stated plainly: rate limits bound request counts, not busy time, and a rejected request still reaches the billable
 container; two instances busy all month at 1 vCPU/1 GiB would cost about 137 USD in CPU and memory alone (plus requests). Max
-instances 1, concurrency 20 and the 60 s timeout bound it to that. A budget alert at 20 USD is a Steven step (2b); if it fires,
+instances 1, concurrency 20 and the 120 s timeout bound it to that. A budget alert at 20 USD is a Steven step (2b); if it fires,
 the response is `gcloud run services update <service> --scaling=0` on both services (Cloud Run's documented way to disable a
 service; the bucket's base and live objects are kept) until someone looks.
 Verified later against a measured bill and the pricing calculator before the deploy gate.

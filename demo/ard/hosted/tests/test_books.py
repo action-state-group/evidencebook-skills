@@ -94,6 +94,7 @@ def test_a_losing_instance_answers_unavailable_and_reloads(tmp_path):
     with pytest.raises(bk.Unavailable):
         b.serve(K1, False, write_deal(None, "deal-00000004"))
     e.book.stale = orig
+    b.serve(K1, False, lambda h: None)  # the next request loads what is committed
     assert has(b, K1, "deal-00000003") and not has(b, K1, "deal-00000004")  # reloaded, B's write discarded
 
 
@@ -148,7 +149,7 @@ def test_a_stalled_round_wedges_the_instance(tmp_path, monkeypatch):
     p.serve(K1, True, write_deal(None, "deal-00000001"))
     release = threading.Event()
     p._loaded[K1].agent.round = lambda: release.wait(5)
-    with pytest.raises(bk.Wedged):
+    with pytest.raises(bk.Unavailable):  # answered as an error (503), then the instance exits
         p.serve(K1, False, lambda h: None)
     assert stopped == [1]
     with pytest.raises(bk.Unavailable):
@@ -178,15 +179,18 @@ def test_polling_does_not_grow_the_book(tmp_path):
     home = p._loaded[K1].book.home
     tmp = home / "alder" / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
-    old = tmp / "x-card-shared.json"
+    old = tmp / "0123456789ab-card-shared.json"
+    marker_target = tmp / "0123456789ab-agree.json"  # a verb's output that a step marker names: never deleted
     old.write_text("{}")
+    marker_target.write_text("{}")
     import os
     os.utime(old, (1, 1))
+    os.utime(marker_target, (1, 1))
     g = store.generation(f"fork/alder/{K1}.tar")
     for _ in range(5):
-        (tmp / f"{time.time_ns()}-card-shared.json").write_text("{}")  # what each publication leaves
+        (tmp / f"{time.time_ns() % 10**12:012x}-card-shared.json").write_text("{}")  # what each publication leaves
         p.serve(K1, False, lambda h: None)
-    assert not old.exists()  # an old bundle is deleted
+    assert not old.exists() and marker_target.exists()  # an old card bundle is deleted, a marker's file is not
     assert store.generation(f"fork/alder/{K1}.tar") == g  # and tmp churn alone is not a state change
 
 
@@ -201,3 +205,49 @@ def test_shared_mode_gives_every_key_one_book(tmp_path):
 def test_the_mode_is_validated(tmp_path):
     with pytest.raises(ValueError):
         provider(tmp_path, mode="both")
+
+
+def test_a_book_is_never_evicted_between_being_picked_and_locked(tmp_path, monkeypatch):
+    monkeypatch.setattr(bk, "MAX_LOADED", 1)
+    t = [0.0]
+    p, store = provider(tmp_path, clock=lambda: t[0])
+    p.serve(K1, True, write_deal(None, "deal-00000001"))
+    t[0] = 1000  # K1 is long idle
+    name, e = p._pin(K1)  # a request for K1 has picked its book but not yet locked it
+    with pytest.raises(bk.Busy, match="^busy"):
+        p.serve(K2, True, write_deal(None, "deal-00000002"))  # eviction skips the pinned book
+    assert p._loaded[K1] is e
+    p._unpin(name, e)
+
+
+def test_a_failed_snapshot_leaves_no_uncommitted_state_to_the_next_request(tmp_path, monkeypatch):
+    p, store = provider(tmp_path)
+    p.serve(K1, True, write_deal(None, "deal-00000001"))
+    real = store.put
+    store.put = lambda *a, **k: (_ for _ in ()).throw(OSError("upload failed"))
+    with pytest.raises(OSError):
+        p.serve(K1, False, write_deal(None, "deal-00000002"))
+    store.put = real
+    p.serve(K1, False, lambda h: None)
+    assert has(p, K1, "deal-00000001") and not has(p, K1, "deal-00000002")  # the unacknowledged write is gone
+
+
+def test_a_book_over_its_byte_budget_is_refused_and_not_stored(tmp_path, monkeypatch):
+    p, store = provider(tmp_path)
+    p.serve(K1, True, write_deal(None, "deal-00000001"))
+    monkeypatch.setattr(bk, "MAX_BOOK_BYTES", 10)
+    g = store.generation(f"fork/alder/{K1}.tar")
+    with pytest.raises(state.TooLarge):
+        p.serve(K1, False, write_deal(None, "deal-00000002"))
+    assert store.generation(f"fork/alder/{K1}.tar") == g
+
+
+def test_an_expired_book_is_not_remade_by_a_call_that_continues_a_deal(tmp_path):
+    p, store = provider(tmp_path)
+    p.serve(K1, True, write_deal(None, "deal-00000001"))
+    (tmp_path / "bucket" / f"fork__alder__{K1}.tar").unlink()  # the lifecycle rule deleted it
+    (tmp_path / "bucket" / f"fork__alder__{K1}.tar.gen").unlink()
+    with pytest.raises(bk.NoBook):
+        p.serve(K1, False, lambda h: None)
+    p.serve(K1, True, write_deal(None, "deal-00000009"))  # a new binding call starts a new book from the base
+    assert has(p, K1, "deal-00000009") and not has(p, K1, "deal-00000001")

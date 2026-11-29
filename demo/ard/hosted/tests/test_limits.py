@@ -58,3 +58,24 @@ def test_ip_limits_429_413_and_healthz_exempt():
     assert _call(app, "/healthz") == 200
     assert _call(app, headers={"content-length": str(limits.MAX_BODY + 1)}, peer="2.2.2.2") == 413
     assert _call(app, headers={"x-forwarded-for": "7.7.7.7"}) == 200  # another address has its own allowance
+
+
+def test_a_chunked_body_is_counted_as_it_is_read():
+    chunks = [{"type": "http.request", "body": b"x" * (limits.MAX_BODY // 2 + 1), "more_body": True}] * 2
+
+    async def reader(scope, receive, send):
+        while True:
+            m = await receive()
+            if not m.get("more_body"):
+                break
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+    sent, it = [], iter(chunks)
+
+    async def receive():
+        return next(it)
+
+    async def send(m):
+        sent.append(m)
+    scope = {"type": "http", "path": "/mcp", "client": ("1.1.1.1", 1), "method": "POST", "headers": []}  # no content-length
+    asyncio.run(limits.IpLimits(reader)(scope, receive, send))
+    assert sent[0]["status"] == 413

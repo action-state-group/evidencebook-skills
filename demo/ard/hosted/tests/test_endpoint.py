@@ -18,9 +18,11 @@ from test_state import make_home  # noqa: E402
 FROM = json.dumps({"buyer": "maya"})
 
 
-def make(tmp_path, **kw):
+def make(tmp_path, sample_files=0, **kw):
     store = state.LocalStore(tmp_path / "bucket")
     make_home(tmp_path / "seed")
+    for i in range(sample_files):  # the sample deals' own files, in the folder a guest's files go to
+        (tmp_path / "seed" / "stage" / "wire" / "alder" / f"deal-{i:08x}.agree.json").write_text("{}")
     (tmp_path / "seed" / "stage" / "cards").mkdir(parents=True)
     (tmp_path / "seed" / "stage" / "cards" / "alder.json").write_text('{"card": "sample"}')
     state.Book(store, "alder", tmp_path / "seed").publish_base()
@@ -81,3 +83,8 @@ def test_the_per_key_rate_answers_busy(tmp_path):
     with pytest.raises(Refused, match="busy, retry later"):
         e.files("maya", K1)
     e.files("maya", K2)  # another key has its own allowance
+
+
+def test_the_sample_historys_files_do_not_count_against_a_guests_file_cap(tmp_path):
+    e, _ = make(tmp_path, sample_files=ep.MAX_FILES_PER_BOOK + 5)
+    assert e.put("deal-ffffff01", "from", FROM, K1) == "stored"

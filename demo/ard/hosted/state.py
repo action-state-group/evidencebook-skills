@@ -12,15 +12,19 @@ test, DESIGN.md 7b), so :func:`pack` records the root it was packed at and :func
 files; a restore at the same path rewrites nothing."""
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import io
-import json
-import os
 import tarfile
 import threading
 from pathlib import Path
 from typing import Protocol
 
 ROOT_NOTE = ".packed-root"
+
+
+class TooLarge(Exception):
+    """A book grew past its byte budget: nothing is written and the request does not succeed."""
 
 
 class Conflict(Exception):
@@ -39,6 +43,17 @@ class LocalStore:
     def __init__(self, root: Path):
         self.root, self._lock = Path(root), threading.Lock()
         self.root.mkdir(parents=True, exist_ok=True)
+        self._lockfile = self.root / ".lock"
+
+    @contextlib.contextmanager
+    def _exclusive(self):
+        """One writer or reader at a time across threads and across stores on the same directory (the bucket's atomicity)."""
+        with self._lock, open(self._lockfile, "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
 
     def _gen(self, name: str) -> int:
         g = self.root / (name.replace("/", "__") + ".gen")
@@ -48,11 +63,12 @@ class LocalStore:
         return self._gen(name)
 
     def get(self, name: str):
-        f = self.root / name.replace("/", "__")
-        return (f.read_bytes(), self._gen(name)) if f.is_file() else None
+        with self._exclusive():
+            f = self.root / name.replace("/", "__")
+            return (f.read_bytes(), self._gen(name)) if f.is_file() else None
 
     def put(self, name: str, data: bytes, if_generation_match: int) -> int:
-        with self._lock:
+        with self._exclusive():
             if self._gen(name) != if_generation_match:
                 raise Conflict(name)
             gen = self._gen(name) + 1
@@ -173,10 +189,13 @@ class Book:
         """Whether another instance wrote this book's object since this instance loaded it."""
         return self.store.generation(self.obj) != self.gen
 
-    def snapshot(self) -> int:
+    def snapshot(self, max_bytes: int = 1 << 30) -> int:
         """Write the object from the files; raises :class:`Conflict` if another instance wrote since this one loaded
-        (or, for a new book, made it first)."""
-        self.gen = self.store.put(self.obj, pack(self.home, self.rels), self.gen)
+        (or, for a new book, made it first), and :class:`TooLarge` over ``max_bytes`` (nothing is written)."""
+        data = pack(self.home, self.rels)
+        if len(data) > max_bytes:
+            raise TooLarge(f"{self.obj}: {len(data)} bytes")
+        self.gen = self.store.put(self.obj, data, self.gen)
         return self.gen
 
     def publish_base(self) -> None:

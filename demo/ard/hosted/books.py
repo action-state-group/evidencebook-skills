@@ -21,8 +21,12 @@ import state
 T = TypeVar("T")
 KEY_ID = re.compile(r"[0-9a-f]{64}")
 LOCK_WAIT_S = 30
+REQUEST_S = 100  # one deadline for the whole request (lock, load, work, round, commit); the HTTP timeout is 120 s
 ROUND_JOIN_S = 100
 MAX_LOADED = 20
+#: A book's snapshot may not exceed this many bytes (the container's disk is memory; set from the measured seed, DESIGN.md 7b)
+MAX_BOOK_BYTES = 16 << 20
+PACKING = threading.BoundedSemaphore(2)  # snapshots built at once: each holds a whole tar in memory
 EVICT_IDLE_S = 300
 TMP_MAX_AGE_S = 600
 
@@ -39,10 +43,6 @@ class Unavailable(Exception):
     """Another instance wrote the book first: this instance reloads and answers 503; nothing was acknowledged."""
 
 
-class Wedged(Exception):
-    """A round did not finish in time: the instance must stop (the next one restores from the bucket)."""
-
-
 class Agent(Protocol):
     def round(self) -> None: ...
     def close(self) -> None: ...
@@ -50,10 +50,13 @@ class Agent(Protocol):
 
 @dataclass
 class Loaded:
+    """A book registered on this instance. ``agent`` is None until the request that holds its lock has loaded it; ``pins``
+    counts the requests that hold or wait for it (eviction never takes a pinned book)."""
     book: state.Book
-    agent: Agent
+    agent: Agent | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
     used: float = 0.0
+    pins: int = 0
 
 
 def fingerprint(home: Path, rels: list[str]) -> str:
@@ -68,15 +71,20 @@ def fingerprint(home: Path, rels: list[str]) -> str:
     return h.hexdigest()
 
 
+#: What ``Party.card_bundle`` writes at each publication (``<12 hex>-card-shared.json``, ``<12 hex>-card.json``): the only
+#: files in ``tmp/`` that nothing refers to later. Every other file there is a verb's output that a step marker names.
+DISPOSABLE = re.compile(r"[0-9a-f]{12}-card(-shared)?\.json")
+
+
 def clean_tmp(home: Path, rels: list[str], now: float | None = None) -> None:
     """Delete disposable card bundles in each party's ``tmp/`` older than :data:`TMP_MAX_AGE_S`, so polling cannot grow a
-    book (a bundle is made at each publication). The step markers do not live there."""
+    book (a bundle is made at each publication). Nothing else in ``tmp/`` is touched: the step markers point at it."""
     now = time.time() if now is None else now
     for rel in rels:
         t = home / rel / "tmp"
         if t.is_dir():
             for f in t.iterdir():
-                if f.is_file() and now - f.stat().st_mtime > TMP_MAX_AGE_S:
+                if f.is_file() and DISPOSABLE.fullmatch(f.name) and now - f.stat().st_mtime > TMP_MAX_AGE_S:
                     f.unlink(missing_ok=True)
 
 
@@ -86,7 +94,7 @@ class BookProvider:
     def __init__(self, store: state.ObjectStore, seller: str, root: Path, make_agent: Callable[[Path], Agent],
                  mode: str = "fork", clock: Callable[[], float] = time.monotonic,
                  new_book_allowed: Callable[[str], bool] = lambda _addr: True,
-                 on_wedged: Callable[[], None] = lambda: os._exit(3)):
+                 on_wedged: Callable[[], None] = lambda: threading.Timer(1.0, os._exit, (3,)).start()):
         if mode not in ("fork", "shared"):
             raise ValueError(f"ARD_HOSTED_BOOK is fork or shared, not {mode!r}")
         self.store, self.seller, self.root, self.make_agent, self.mode = store, seller, Path(root), make_agent, mode
@@ -101,65 +109,106 @@ class BookProvider:
     def _obj(self, key: str) -> str:
         return f"live/{self.seller}.tar" if self.mode == "shared" else f"fork/{self.seller}/{key}.tar"
 
-    def _entry(self, key: str, binding: bool, address: str) -> Loaded:
-        """The book for ``key`` on this instance, loaded or made now. ``MAX_LOADED`` bounds what an instance holds."""
+    def _pin(self, key: str) -> tuple[str, Loaded]:
+        """Register (never load) the book for ``key`` and pin it, under the provider lock and in constant time. A book
+        that would be the 21st evicts the least recently used idle one (never a pinned one) or answers busy."""
         name = self._name(key)
         with self._mu:
             e = self._loaded.get(name)
             if e is None:
-                book = state.Book(self.store, self.seller, self.root / "books" / name, self._obj(key))
-                made = not book.exists()
-                if made and not binding:
-                    raise NoBook(key)
-                if made and not self.new_book_allowed(address):
-                    raise Busy("this seller is not taking new guests right now; try again later")
                 if len(self._loaded) >= MAX_LOADED:
                     self._evict()
-                book.restore()
-                e = self._loaded[name] = Loaded(book, self.make_agent(book.home))
-            return e
+                e = self._loaded[name] = Loaded(state.Book(self.store, self.seller, self.root / "books" / name, self._obj(key)))
+                e.used = self.clock()
+            e.pins += 1
+            return name, e
+
+    def _unpin(self, name: str, e: Loaded, drop: bool = False) -> None:
+        with self._mu:
+            e.pins -= 1
+            if drop and e.pins == 0 and self._loaded.get(name) is e:
+                del self._loaded[name]
 
     def _evict(self) -> None:
-        """Drop the least recently used book idle for :data:`EVICT_IDLE_S` (lossless: its state is in the bucket)."""
+        """Drop the least recently used book idle for :data:`EVICT_IDLE_S` and unpinned (lossless: its state is in the
+        bucket). Called with the provider lock held."""
         now = self.clock()
-        idle = [(n, e) for n, e in self._loaded.items() if now - e.used >= EVICT_IDLE_S and not e.lock.locked()]
+        idle = [(n, e) for n, e in self._loaded.items() if e.pins == 0 and now - e.used >= EVICT_IDLE_S]
         if not idle:
-            raise Busy("this seller is serving its most guests; try again in a few minutes")
+            raise Busy("busy, this seller is serving its most guests; try again in a few minutes")
         name, e = min(idle, key=lambda p: p[1].used)
         del self._loaded[name]
-        e.agent.close()
+        if e.agent is not None:
+            e.agent.close()
         state.wipe(e.book.home, e.book.rels)
 
     def serve(self, key: str, binding: bool, work: Callable[[Path], T], address: str = "") -> T:
-        """Run ``work(book home)`` and one round of the book's agent, snapshot if anything changed, then return."""
+        """Run ``work(book home)`` and one round of the book's agent, snapshot if anything changed, then return. The whole
+        request has one deadline; any failure after the book was touched reloads it from the bucket, so a request never
+        sees state that was not committed."""
         if self.wedged:
             raise Unavailable("this instance is stopping")
-        e = self._entry(key, binding, address)
-        if not e.lock.acquire(timeout=LOCK_WAIT_S):
-            raise Busy("busy")
+        deadline = self.clock() + REQUEST_S
+        name, e = self._pin(key)
+        drop = False
         try:
-            e.used = self.clock()
-            if e.book.stale():  # another instance wrote since: reload before answering anything from this one
-                e.book.restore()
-            before = fingerprint(e.book.home, e.book.rels)
-            out = work(e.book.home)
-            self._round(e)
-            clean_tmp(e.book.home, e.book.rels)
-            if fingerprint(e.book.home, e.book.rels) != before or not e.book.exists():
+            if not e.lock.acquire(timeout=min(LOCK_WAIT_S, REQUEST_S)):
+                raise Busy("busy")
+            try:
+                e.used = self.clock()
                 try:
-                    e.book.snapshot()
-                except state.Conflict:
-                    e.book.restore()
-                    raise Unavailable("another instance wrote this book first") from None
-            return out
+                    return self._locked(key, binding, work, address, e, deadline)
+                except NoBook:
+                    drop = e.agent is None
+                    raise
+                except BaseException:
+                    if e.agent is not None:  # state may be partly changed in memory or on disk: reload what is committed
+                        e.agent.close()
+                        e.agent = None
+                    state.wipe(e.book.home, e.book.rels)
+                    raise
+            finally:
+                e.lock.release()
         finally:
-            e.lock.release()
+            self._unpin(name, e, drop)
 
-    def _round(self, e: Loaded) -> None:
+    def _locked(self, key, binding, work, address, e: Loaded, deadline: float):
+        book = e.book
+        if e.agent is not None and book.stale():
+            expired = not book.exists() and book.gen != 0  # the object was deleted (a session that expired)
+            if expired and not binding:
+                e.agent.close()
+                e.agent = None
+                state.wipe(book.home, book.rels)
+                raise NoBook(key)
+            if e.agent is not None:  # another instance wrote since: reload before answering anything from this one
+                e.agent.close()
+                e.agent = None
+        if e.agent is None:
+            made = not book.exists()
+            if made and not binding:
+                raise NoBook(key)
+            if made and not self.new_book_allowed(address):
+                raise Busy("this seller is not taking new guests today; try again tomorrow")
+            book.restore()
+            e.agent = self.make_agent(book.home)
+        before = fingerprint(book.home, book.rels)
+        out = work(book.home)
+        self._round(e, deadline)
+        clean_tmp(book.home, book.rels)
+        if fingerprint(book.home, book.rels) != before or not book.exists():
+            with PACKING:
+                try:
+                    book.snapshot(MAX_BOOK_BYTES)
+                except state.Conflict:
+                    raise Unavailable("another instance wrote this book first") from None
+        return out
+
+    def _round(self, e: Loaded, deadline: float) -> None:
         t = threading.Thread(target=e.agent.round, daemon=True)
         t.start()
-        t.join(ROUND_JOIN_S)
+        t.join(max(1.0, min(ROUND_JOIN_S, deadline - self.clock())))
         if t.is_alive():
-            self.wedged = True
+            self.wedged = True  # every later request answers 503; the exit comes a second after this one is answered
             self.on_wedged()
-            raise Wedged("a round did not finish")
+            raise Unavailable("a round did not finish; this instance is stopping")

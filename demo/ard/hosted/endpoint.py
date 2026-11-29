@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Callable
 
 import books as bk
+import state
 import hostlimits as limits
 from party import Refused
 from seller_mcp import SellerEndpoint
@@ -30,7 +31,9 @@ def _caps(home: Path, seller: str, kind: str, deal_id: str) -> None:
     bound = {f.name.split(".")[0] for f in wire.glob("deal-*.bound")} if wire.is_dir() else set()
     if kind in ("from", "offer") and deal_id not in bound and len(bound) >= MAX_DEALS_PER_BOOK:
         raise Refused(f"a guest book holds at most {MAX_DEALS_PER_BOOK} deals")
-    if wire.is_dir() and sum(1 for _ in wire.glob("deal-*.json")) >= MAX_FILES_PER_BOOK:
+    # only files of the guest's own deals count: the copied sample history left its own files in the same folder
+    mine = sum(1 for f in wire.glob("deal-*.json") if f.name.split(".")[0] in bound) if wire.is_dir() else 0
+    if mine >= MAX_FILES_PER_BOOK:
         raise Refused(f"a guest book holds at most {MAX_FILES_PER_BOOK} files")
 
 
@@ -55,8 +58,10 @@ class HostedEndpoint(SellerEndpoint):
             return self.provider.serve(caller, binding, lambda home: fn(self._inner(home)), self.address())
         except bk.Busy as exc:
             raise Refused(str(exc) if str(exc) != "busy" else BUSY) from None
+        except state.TooLarge:
+            raise Refused("this guest's book is full; start again tomorrow") from None
         except bk.Unavailable:
-            raise  # the ASGI layer answers 503
+            raise  # an error answer, not a refusal: the buyer retries it, and nothing was acknowledged
 
     def put(self, deal_id, kind, content, caller=None):
         binding = kind in ("from", "offer")
