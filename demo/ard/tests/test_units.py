@@ -721,7 +721,7 @@ def test_a_seed_whose_seller_worker_dies_says_so_and_writes_no_held_file(tmp_pat
     said = []
     with pytest.raises(SystemExit, match="did not finish"):
         seed.seed(tmp_path, say=said.append)
-    assert failed and not (tmp_path / HELD_FROM).exists() and not any("made and stamped" in s for s in said)
+    assert failed and not (tmp_path / HELD_FROM).exists() and not any(s.startswith("Sample history made") for s in said)
 
 
 def test_a_sellers_card_says_its_first_deals_are_sample_history():
@@ -1334,3 +1334,16 @@ def test_a_failing_start_up_build_still_leaves_the_server_running(monkeypatch, t
             t.join(10)
     assert "seller start-up failed" in (tmp_path / "alder" / "agent.log").read_text()
     assert ds._seller_lock is None  # given back, so the first tool call can try again and say why
+
+
+def test_the_sample_made_line_names_no_windows_and_says_a_seller_waits(monkeypatch):
+    """#518: "the first stamp after the windows end" read as the Goose windows, and the time, ahead of the clock, came
+    with no hint that anything waits for it."""
+    import seed
+    import time
+    monkeypatch.setenv("TZ", "America/Chicago")
+    time.tzset()
+    line = seed.sample_made_line(28.4, 1795000000)
+    assert line == ("Sample history made in 28 s. Each seller's card counts it from 05:06:40 CST; a seller's window that "
+                    "opens sooner waits until then before it publishes its card.")
+    assert "windows end" not in line and "stamp" not in line

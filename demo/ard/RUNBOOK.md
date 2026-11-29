@@ -382,16 +382,16 @@ This list is the simulated rail: no money moves. For the real rail, use "Real ra
    (cd demo/ard && ../../.venv/bin/python demo.py reset)
    ```
 
-   **Expect:** the terminal says it removed the demo's folder and cleared Goose's trust in the demo's recipes (the first time it says it deleted none, which is fine). If it refuses, it names what to stop: close that and run it again (Troubleshooting 1).
+   **Expect:** the terminal says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes and removed the saved Maya recipe (the first time it says nothing about either, which is fine). If it refuses, it names what to stop: close that and run it again (Troubleshooting 1).
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** "removed …" and "cleared Goose's trust in N of the demo's recipes …", or, when none of them is trusted (the first reset, say), "deleted no Goose recipe trust …". If it refuses, it says what to stop.
+   **Exact wording:** "removed …", then, only when it did them, "Cleared Goose's trust in N of the demo's recipes, so each window asks Trust and Execute again; other recipes keep their trust." and "Removed the saved Maya recipe."; when none of them is trusted (the first reset, say), there is no line about either. If it refuses, it says what to stop.
 
    </details>
 
-2. Make the sample history. This is set-up: run it before anyone watches, at least two minutes before you open the windows. It takes about a minute: 15 sample deals for Alder and 10 for Kestrel, with contest windows of seconds, and one witness stamp per seller. Each card counts its deals held from the first stamp after their windows end, which each seller's window takes as it opens; a window opened sooner waits for that minute and says so.
+2. Make the sample history. This is set-up: run it before anyone watches, at least two minutes before you open the windows. It takes about a minute: 15 sample deals for Alder and 10 for Kestrel, with contest windows of seconds, and one witness stamp per seller. The terminal then says "Sample history made in N s. Each seller's card counts it from HH:MM:SS CST; a seller's window that opens sooner waits until then before it publishes its card." That time is the first stamp after the sample deals' contest windows end, a minute or two ahead of the clock; a seller's window opened sooner waits for it (its agent log says so).
 
    ```
    (cd demo/ard && ../../.venv/bin/python demo.py seed)
@@ -870,7 +870,7 @@ When the 7-day limit is the only reason, the question is Steven's limit question
    (cd demo/ard && ../../.venv/bin/python demo.py reset)
    ```
 
-   **Expect:** the terminal says it removed the demo's folder and cleared Goose's trust in the demo's recipes (or that it deleted none, if none was trusted, which is fine).
+   **Expect:** the terminal says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes (if none was trusted it says nothing about trust, which is fine).
 
    Do this step even when you stop for now: each open seller window sends Action State's witness a routine time-stamp about once a minute. A window left open stops those after 2 hours with no deal activity (its activity says "Routine time-stamps stopped"), and the stage the windows share stops once every window has quit.
 
