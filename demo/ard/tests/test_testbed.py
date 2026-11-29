@@ -886,6 +886,12 @@ def test_up_hands_the_main_flag_to_its_reset_alone_and_uses_up_the_marker(world,
     envs.clear()
     _up(agents="cli")  # no set-up before this one
     assert [flag for argv, flag in envs if is_reset(argv)] == [None]
+    # a testbed.sh from #543 exports the flag itself: with no valid marker the reset still follows main, and nothing inherits it
+    envs.clear()
+    monkeypatch.setenv("ARD_MAIN_RESOLVED", "1")
+    _marker(tmp_path, monkeypatch, commit="0" * 40)
+    _up(agents="cli")
+    assert [flag for argv, flag in envs if is_reset(argv)] == [None] and "ARD_MAIN_RESOLVED" not in os.environ
 
 
 @pytest.mark.parametrize("what, kw", [
@@ -899,6 +905,17 @@ def test_up_hands_the_main_flag_to_its_reset_alone_and_uses_up_the_marker(world,
 def test_a_marker_that_does_not_vouch_for_this_run_is_ignored_and_deleted(tmp_path, monkeypatch, what, kw):
     marker = _marker(tmp_path, monkeypatch, **kw)
     assert testbed.main_resolved_by_set_up() is False and not marker.exists(), what
+
+
+def test_the_real_head_query_agrees_with_what_the_set_up_writes(tmp_path):
+    """No stand-ins: the marker setup.sh writes is ``git rev-parse HEAD`` of the checkout, this process's id and the time,
+    and testbed.py's own check of them (real git, real process id) accepts it."""
+    head = subprocess.run(["git", "-C", str(HERE), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    code = ("import os, sys, time; sys.path.insert(0, %r); import testbed\n"
+            "open(os.environ['ARD_DEMO_DIR'] + '/.main-resolved', 'w').write('%s %%d %%d\\n' %% (time.time(), os.getpid()))\n"
+            "print(testbed.main_resolved_by_set_up())") % (str(HERE), head)
+    out = subprocess.run([sys.executable, "-c", code], env={**os.environ, "ARD_DEMO_DIR": str(tmp_path)}, capture_output=True, text=True)
+    assert out.stdout.strip() == "True", out.stdout + out.stderr
 
 
 def test_a_marker_that_vouches_for_this_run_counts_once(tmp_path, monkeypatch):

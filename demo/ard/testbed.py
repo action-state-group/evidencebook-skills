@@ -418,6 +418,9 @@ def main_resolved_by_set_up(now: float | None = None) -> bool:
 def up(c: dict, say=print, ask=input, probe: bool = True) -> int:
     cli = c.get("agents") == "cli"
     # testbed.sh's set-up has just resolved and built main (evidencebook-skills#542): only this run's reset is told so
+    # (a testbed.sh from #543 exports the flag itself: take it out of this environment, so only the marker, which that
+    # file's set-up also leaves, says so for this run's reset and nothing started later inherits it)
+    os.environ.pop("ARD_MAIN_RESOLVED", None)
     reset_env = {**os.environ, **({"ARD_MAIN_RESOLVED": "1"} if main_resolved_by_set_up() else {})}
     if not cli:  # a goose command line session needs no Goose Desktop; reset still refuses while one of its windows runs
         _goose_check(ask)
