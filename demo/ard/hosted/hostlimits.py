@@ -6,6 +6,7 @@ signature check and any capsulectl call; the per-key and per-book limits are app
 where the signing key is known (a limit keyed on an unverified claimed key would let anyone spend another guest's quota)."""
 from __future__ import annotations
 
+import contextvars
 import time
 from collections import defaultdict, deque
 from typing import Callable
@@ -13,6 +14,8 @@ from typing import Callable
 #: DESIGN.md 3, Limits table.
 IP_PER_MIN, KEY_PER_MIN = 600, 300
 NEW_BOOKS_PER_IP_DAY, NEW_BOOKS_PER_SELLER_DAY = 10, 300
+#: The client address of the request being served (set by :class:`IpLimits`), for the per-address new-book allowance.
+ADDRESS: contextvars.ContextVar[str] = contextvars.ContextVar("hosted_client_address", default="")
 MAX_BODY = 1 << 20
 DAY_S = 86400
 
@@ -74,9 +77,14 @@ class IpLimits:
         peer = (scope.get("client") or ("",))[0]
         if not headers.get("content-length", "0").isdigit() or int(headers.get("content-length", "0")) > MAX_BODY:
             return await _plain(send, 413, b"the request is too large")
-        if not self.limiter.allow(client_address(headers, peer)):
+        address = client_address(headers, peer)
+        if not self.limiter.allow(address):
             return await _plain(send, 429, b"too many requests; retry later", [(b"retry-after", b"30")])
-        await self.app(scope, receive, send)
+        token = ADDRESS.set(address)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            ADDRESS.reset(token)
 
 
 async def _plain(send, status: int, body: bytes, extra=()):

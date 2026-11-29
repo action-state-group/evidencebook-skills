@@ -17,7 +17,7 @@ def make_home(home: Path, seller="alder"):
     prof.mkdir(parents=True)
     (prof / f"ard-{seller}.yaml").write_text(f"signing_seed_file: {seed}\n")
     (home / "stage" / "wire" / seller).mkdir(parents=True)
-    (home / "stage" / "wire" / seller / "deal-00000001.offer.json").write_text("{}")
+    (home / "stage" / "wire" / seller / "seed-note.txt").write_text("{}")
     (home / "stage" / "commitments").mkdir(parents=True)
     (home / "stage" / "commitments" / f"{seller}.json").write_text("{}")
     # another party's key sits in the same seed home and must never be packed
