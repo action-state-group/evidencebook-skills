@@ -1344,6 +1344,7 @@ def test_the_sample_made_line_names_no_windows_and_says_a_seller_waits(monkeypat
     monkeypatch.setenv("TZ", "America/Chicago")
     time.tzset()
     line = seed.sample_made_line(28.4, 1795000000)
-    assert line == ("Sample history made in 28 s. Each seller's card counts it from 05:06:40 CST; a seller's window that "
-                    "opens sooner waits until then before it publishes its card.")
+    # Sherlock2's words (buzz thread 900f3ea2…, #518): "window" means only the Goose window, the minute is stated
+    assert line == ("Sample history made in 28 s. Each seller's card counts it from 05:06:40 CST; a seller window opened "
+                    "before then waits until 05:06:40 to publish its card.")
     assert "windows end" not in line and "stamp" not in line

@@ -375,7 +375,7 @@ The testbed (evidencebook-skills#382) brings up every role of the deal, each on 
 
 This list is the simulated rail: no money moves. For the real rail, use "Real rail" instead.
 
-1. Quit Goose, then reset: it stops the demo's processes, deletes the demo home and clears Goose's trust in the demo's own recipes, so each window asks Trust and Execute again. Goose keeps recipe trust in one place for the demo's Goose and your own; reset deletes only the trust files of the recipes open-windows.py opened (it computes their names the way Goose 1.59.2 does), so any other recipe you trusted keeps its trust. The demo home is `~/.config/ard-commerce-demo` (or `$ARD_HOME` when set).
+1. Quit Goose, then reset: it stops the demo's processes, deletes the demo home and clears Goose's trust in the demo's own recipes, so each window asks Trust and Execute again. Goose keeps recipe trust in one place for the demo's Goose and your own; reset deletes only the trust files of the recipes open-windows.py opened (it computes their names the way Goose 1.59.2 does), so any other recipe you trusted keeps its trust. When no trust file matches (nothing trusted since the last reset, or a Goose that names its trust files differently), reset clears none and says nothing about trust. The demo home is `~/.config/ard-commerce-demo` (or `$ARD_HOME` when set).
 
    ```
    osascript -e 'quit app "Goose"'
@@ -391,7 +391,7 @@ This list is the simulated rail: no money moves. For the real rail, use "Real ra
 
    </details>
 
-2. Make the sample history. This is set-up: run it before anyone watches, at least two minutes before you open the windows. It takes about a minute: 15 sample deals for Alder and 10 for Kestrel, with contest windows of seconds, and one witness stamp per seller. The terminal then says "Sample history made in N s. Each seller's card counts it from HH:MM:SS CST; a seller's window that opens sooner waits until then before it publishes its card." That time is the first stamp after the sample deals' contest windows end, a minute or two ahead of the clock; a seller's window opened sooner waits for it (its agent log says so).
+2. Make the sample history. This is set-up: run it before anyone watches, at least two minutes before you open the windows. It takes about a minute: 15 sample deals for Alder and 10 for Kestrel, with contest windows of seconds, and one witness stamp per seller. The terminal then says "Sample history made in N s. Each seller's card counts it from HH:MM:SS CST; a seller window opened before then waits until HH:MM:SS to publish its card." That time is the first stamp after the sample deals' contest windows end, a minute or two ahead of the clock; a seller's window opened sooner waits for it (its agent log says so).
 
    ```
    (cd demo/ard && ../../.venv/bin/python demo.py seed)
