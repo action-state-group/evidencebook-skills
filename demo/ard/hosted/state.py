@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A hosted seller's state: its capsulectl-deal profile directory (key and book) kept as tar objects in a private bucket.
+"""A hosted seller's state: its operational files (profile with key and book, bindings, the deal files it holds and hands
+out, its commitment and card) kept as tar objects in a private bucket.
 
 ``base/<seller>.tar`` is the seed (key and sample history), written once, create-only. ``live/<seller>.tar`` is the book as
 guests have changed it, replaced after each round that changed it, with a generation-match precondition on the generation
@@ -28,6 +29,7 @@ class Conflict(Exception):
 
 class ObjectStore(Protocol):
     def get(self, name: str) -> tuple[bytes, int] | None: ...
+    def generation(self, name: str) -> int: ...
     def put(self, name: str, data: bytes, if_generation_match: int) -> int: ...
 
 
@@ -41,6 +43,9 @@ class LocalStore:
     def _gen(self, name: str) -> int:
         g = self.root / (name.replace("/", "__") + ".gen")
         return int(g.read_text()) if g.is_file() else 0
+
+    def generation(self, name: str) -> int:
+        return self._gen(name)
 
     def get(self, name: str):
         f = self.root / name.replace("/", "__")
@@ -64,6 +69,10 @@ class GcsStore:
 
         self.bucket = storage.Client().bucket(bucket)
 
+    def generation(self, name: str) -> int:
+        blob = self.bucket.get_blob(name)
+        return blob.generation if blob is not None else 0
+
     def get(self, name: str):
         blob = self.bucket.get_blob(name)
         return (blob.download_as_bytes(), blob.generation) if blob is not None else None
@@ -79,38 +88,64 @@ class GcsStore:
         return blob.generation
 
 
-def pack(directory: Path) -> bytes:
-    """The directory as a tar (modes kept: a signing seed is 0600 and capsulectl refuses it otherwise)."""
-    directory = Path(directory).resolve()
+def seller_paths(seller: str) -> list[str]:
+    """What a seller's snapshot holds, relative to the demo home: its profile and book (``<seller>``, with the key and the
+    deal bindings), the deal files it received and the ones it holds for each buyer, its commitment and its card, and the
+    ledger. No other party's directory: the seed home also holds the adjudicator's and the sample buyers' keys."""
+    return [seller, f"stage/wire/{seller}", f"stage/outbox/{seller}", f"stage/commitments", f"stage/cards/{seller}.json",
+            META]
+
+
+META = "hosted-meta.json"
+
+
+def pack(home: Path, rels: list[str]) -> bytes:
+    """``rels`` under ``home`` as a tar (modes kept: a signing seed is 0600 and capsulectl refuses it otherwise)."""
+    home = Path(home).resolve()
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as t:
-        t.add(directory, arcname=".", filter=lambda i: None if i.name.endswith(ROOT_NOTE) else i)
-        note = str(directory).encode()
+        for rel in rels:
+            if (home / rel).exists():
+                t.add(home / rel, arcname=rel)
+        note = str(home).encode()
         info = tarfile.TarInfo(ROOT_NOTE)
         info.size, info.mode = len(note), 0o600
         t.addfile(info, io.BytesIO(note))
     return buf.getvalue()
 
 
-def unpack(data: bytes, directory: Path) -> None:
-    """Restore ``data`` into the empty ``directory``, rewriting the packed root in the profile files when it differs."""
-    directory = Path(directory).resolve()
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+def unpack(data: bytes, home: Path) -> None:
+    """Restore ``data`` into ``home``, rewriting the packed root in the profile files when it differs."""
+    home = Path(home).resolve()
+    home.mkdir(parents=True, exist_ok=True, mode=0o700)
     with tarfile.open(fileobj=io.BytesIO(data)) as t:
-        t.extractall(directory, filter="data")  # refuses links and paths out of the folder
-    note = directory / ROOT_NOTE
-    old = note.read_text() if note.is_file() else str(directory)
+        t.extractall(home, filter="data")  # refuses links and paths out of the folder
+    note = home / ROOT_NOTE
+    old = note.read_text() if note.is_file() else str(home)
     note.unlink(missing_ok=True)
-    if old != str(directory):
-        for f in (directory / ".config").rglob("*.yaml"):
-            f.write_text(f.read_text().replace(old, str(directory)))
+    if old != str(home):
+        for f in home.rglob("*.yaml"):
+            if ".config" in f.parts:
+                f.write_text(f.read_text().replace(old, str(home)))
+
+
+def wipe(home: Path, rels: list[str]) -> None:
+    import shutil
+
+    for rel in rels:
+        p = Path(home) / rel
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p)
+        elif p.exists() or p.is_symlink():
+            p.unlink()
 
 
 class Book:
-    """One seller's directory and the generation of ``live`` it was loaded from."""
+    """One seller's files under ``home`` and the generation of ``live`` they were loaded from."""
 
-    def __init__(self, store: ObjectStore, seller: str, directory: Path):
-        self.store, self.seller, self.dir, self.gen = store, seller, Path(directory), 0
+    def __init__(self, store: ObjectStore, seller: str, home: Path):
+        self.store, self.seller, self.home, self.gen = store, seller, Path(home), 0
+        self.rels = seller_paths(seller)
 
     @property
     def live(self) -> str:
@@ -122,33 +157,34 @@ class Book:
 
     def restore(self) -> str:
         """Load ``live`` if there is one, else ``base``; returns which. Refuses when there is neither (the seed job has not run)."""
-        got = self.store.get(self.live)
-        which = "live"
+        got, which = self.store.get(self.live), "live"
         if got is None:
             got, which = self.store.get(self.base), "base"
         if got is None:
             raise FileNotFoundError(f"no {self.base}: run the seed job first")
-        data, gen = got
-        unpack(data, self.dir)
-        self.gen = gen if which == "live" else 0
+        wipe(self.home, self.rels)
+        unpack(got[0], self.home)
+        self.gen = got[1] if which == "live" else 0
         return which
 
+    def stale(self) -> bool:
+        """Whether another instance wrote ``live`` since this one loaded it."""
+        return self.store.generation(self.live) != self.gen
+
     def snapshot(self) -> int:
-        """Write ``live`` from the directory; raises :class:`Conflict` if another instance wrote since this one loaded."""
-        self.gen = self.store.put(self.live, pack(self.dir), self.gen)
+        """Write ``live`` from the files; raises :class:`Conflict` if another instance wrote since this one loaded."""
+        self.gen = self.store.put(self.live, pack(self.home, self.rels), self.gen)
         return self.gen
 
     def publish_base(self) -> None:
         """The seed's write: create-only, so a repeated or concurrent seed can never replace a seller's identity."""
-        self.store.put(self.base, pack(self.dir), 0)
+        self.store.put(self.base, pack(self.home, self.rels), 0)
 
     def reset(self) -> None:
-        """Replace ``live`` with ``base`` (key unchanged) and reload the directory from it."""
+        """Replace ``live`` with ``base`` (key unchanged), conditional on the generation loaded, and reload from it."""
         got = self.store.get(self.base)
         if got is None:
             raise FileNotFoundError(f"no {self.base}")
-        cur = self.store.get(self.live)
-        self.gen = self.store.put(self.live, got[0], cur[1] if cur else 0)
-        for p in sorted(self.dir.rglob("*"), reverse=True):
-            p.unlink() if p.is_file() or p.is_symlink() else p.rmdir()
-        unpack(got[0], self.dir)
+        self.gen = self.store.put(self.live, got[0], self.gen)
+        wipe(self.home, self.rels)
+        unpack(got[0], self.home)
