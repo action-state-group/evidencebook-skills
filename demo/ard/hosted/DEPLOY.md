@@ -150,13 +150,14 @@ seed is not possible (the witness refuses checkpoints that do not continue its l
    order. Then the hand run (section 7).
 Open deals of guests in the old seller are lost; say so in the guest text.
 
-**What a guest sees while a redeploy runs (and one thing not yet explained).** For about three minutes per seller the service is scaled to 0 and
-answers HTTP 503; after `--scaling=auto` it then answered HTTP 500 for about another minute before the first 200, with no log line at all, so a
-call made during the whole window, roughly four minutes, fails. Seen twice: alder-00004-pjm in run 46318518909 (traffic shifted 22:40:03Z, 500s from
-22:40:06Z to 22:40:31Z, when the old 30 s check gave up and rolled back) and kestrel-00003-cfh in run 46322199588 (traffic shifted 23:24:34Z, 500s from
-23:24:38Z to 23:25:33Z, then 200 and the signed check passed). Cloud Run's system log shows the instance starting and its startup probe passing
-and nothing else, and the app cannot answer `/health` with a 500, so what answers is not known: https://github.com/action-state-group/evidencebook-skills/issues/550.
-The workflow now retries for two minutes and prints the last answer and the revision's log if it still fails. A guest's buyer treats such an
-answer as an endpoint that is down and retries it (`link.py`); how long it retries before the guest sees an error was not measured here, and a
-guest who does see one repeats the step afterwards (the seller's steps are idempotent and a deal already begun is kept: the book is saved before every answer). Say a redeploy is on
-(a notice on the page that tells guests about the demo) when you run one.
+**What a guest sees while a redeploy runs (and one thing not yet explained).** The workflow turns each seller off on purpose for about three minutes
+(scaled to 0, answering HTTP 503). Separately, twice after `--scaling=auto` the service answered HTTP 500 before its first 200, with no log line at all:
+alder-00004-pjm in run 46318518909 (traffic shifted 22:40:03Z, 500s from 22:40:06Z to 22:40:31Z, when the old 30 s check gave up and rolled back; it never
+reached a 200) and kestrel-00003-cfh in run 46322199588 (traffic shifted 23:24:34Z, 500s from 23:24:38Z to 23:25:33Z, then 200, and the signed check passed). Two
+observations are not a rule: a redeploy may or may not show this window and its length varies. Cloud Run's system log shows the instance starting and its
+startup probe passing and nothing else, and the app cannot answer `/health` with a 500, so what answers is not known:
+https://github.com/action-state-group/evidencebook-skills/issues/550. The workflow now retries for two minutes and prints the last answer and the
+revision's log if it still fails. What a guest's buyer does with a failing seller (`link.py`): the files it sends (offer, agreement, payment, statements)
+are queued and re-sent while the endpoint is down, slow or reset, so a deal that is mid-way continues once the seller is back (the seller's steps are
+idempotent and its book is saved before every answer); a page read (the seller's card or entry) is retried only when the seller answers "busy", so
+during the window it fails and the guest repeats that step. Say a redeploy is on when you run one.
