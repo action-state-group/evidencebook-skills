@@ -1315,3 +1315,22 @@ def test_the_held_wait_prints_nothing_to_the_servers_stdout(monkeypatch, tmp_pat
     agent.wait_sample_held()
     assert capsys.readouterr().out == ""  # a Goose window's server speaks MCP on stdout
     assert any("waiting" in line for line in agent.log)
+
+
+def test_a_failing_start_up_build_still_leaves_the_server_running(monkeypatch, tmp_path):
+    import threading
+
+    ds = _seller_server(monkeypatch, tmp_path)
+    running = threading.Event()
+
+    def refuses(home, role):
+        raise RuntimeError("no sample history yet")
+    monkeypatch.setattr(ds.flow, "SellerAgent", refuses)
+    monkeypatch.setattr(ds.server, "run", running.set)
+    ds.main()
+    assert running.is_set()
+    for t in threading.enumerate():
+        if t.name == "seller-start":
+            t.join(10)
+    assert "seller start-up failed" in (tmp_path / "alder" / "agent.log").read_text()
+    assert ds._seller_lock is None  # given back, so the first tool call can try again and say why
