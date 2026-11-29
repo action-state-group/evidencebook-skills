@@ -140,7 +140,7 @@ def decide(found: Finding, ports: dict[str, int]) -> Decision:
         elif a.get("ipv4_hint") != HOST:
             why.append(f"DNS names {name} at a host this demo does not connect to")
         elif a.get("port") != port:
-            why.append(f"DNS names port {a.get('port')} for {name}, this stage serves {port}")
+            why.append(f"DNS names port {a.get('port')} for {name}, this demo serves {port}")
         else:
             urls[name] = f"http://{HOST}:{port}/mcp"
     if why:

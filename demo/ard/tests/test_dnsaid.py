@@ -61,7 +61,7 @@ def test_an_index_token_the_client_does_not_model_is_skipped(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("svcb,why", [
-    ("1 alder.yzhang.io. port=47999 ipv4hint=127.0.0.1", "DNS names port 47999 for alder, this stage serves 47501"),
+    ("1 alder.yzhang.io. port=47999 ipv4hint=127.0.0.1", "DNS names port 47999 for alder, this demo serves 47501"),
     ("1 alder.yzhang.io. port=47501 ipv4hint=203.0.113.9", "DNS names alder at a host this demo does not connect to"),
     ("1 alder.yzhang.io. port=47501", "DNS names alder at a host this demo does not connect to"),
 ])
