@@ -45,7 +45,8 @@ CORE_V=$CAPSULECTL_VERSION
 PLATFORM=darwin-arm64
 REAL_RAIL=0
 CONTINUED=0
-MAIN_MODE=${ARD_SETUP_MAIN:-0}
+MAIN_MODE=0
+case ${ARD_SETUP_MAIN:-0} in 1|true|yes) MAIN_MODE=1 ;; esac
 PLUGIN_V=$CORE_V
 LOG=""
 DOING=""
@@ -228,7 +229,7 @@ build_capsulectl_main() {
 }
 build_plugins_main() {  # evidencebook's own release build, so the views come from the same commit as the launchers
   local d="$DEMO/dist/$PLUGIN_V"
-  rm -rf "$d" && (cd "$DEMO/evidencebook/capsulectl" && scripts/release-build.sh "$PLUGIN_V" "$EVIDENCEBOOK_PIN" "$d") \
+  rm -rf "$DEMO"/dist/main-* && (cd "$DEMO/evidencebook/capsulectl" && scripts/release-build.sh "$PLUGIN_V" "$EVIDENCEBOOK_PIN" "$d") \
     && tar -xzf "$d/standard-history-$PLUGIN_V.tar.gz" -C "$PLUGINS" \
     && tar -xzf "$d/deal-view-$PLUGIN_V.tar.gz" -C "$PLUGINS" \
     && cp "$d/capsulectl-book-$PLUGIN_V-$PLATFORM" "$d/capsulectl-book" \

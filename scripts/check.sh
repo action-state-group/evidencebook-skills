@@ -26,23 +26,21 @@
 # never read or written, so the check tests what CI's clean runner tests
 # (evidencebook-skills#357).
 #
-# The pins (commits, tags, release versions) are read from the workflow files, so they
-# stay the one source. ard-demo's end-to-end test stamps on a witness started on
+# evidencebook, capsule-cli, capsule-engine and agent-action-capsule are taken at their current main, resolved
+# once per run (main_sha, which prints each commit) and cached by that commit (evidencebook-skills#513); the pins
+# that stay (the local witness, the judge pin in requirements.txt) are read from the workflow files. ard-demo's end-to-end test stamps on a witness started on
 # this machine, as CI's local leg does (local_witness below, evidencebook-skills#371,
 # #378); CI's hosted leg, nightly only, is not run here. Pinned checkouts,
-# built binaries, released binaries and Python environments are kept in
+# built binaries and Python environments are kept in
 # ~/.cache/evidencebook-skills-check (CHECK_DEPS) and reused. A short path: pip and uv write a console script's
 # shebang only when its interpreter path is short, and the live-engine test
 # reads that shebang.
 #
-# Needs: git, gh (signed in: the pinned checkouts and releases are
-# action-state-group's), Go, uv (it provides Python 3.12), python3 and Google
+# Needs: git, gh (signed in: the checkouts are action-state-group's), Go, uv (it provides Python 3.12), python3 and Google
 # Chrome (the report pages' check), openssl, and network: ard-demo's end-to-end
 # test stamps on a capsule-anchor witness it starts on this machine (never the
 # hosted one, evidencebook-skills#371) and viewer-drift reads capsule-viewer's
 # release tags. No secret: nothing here calls a model.
-# Released binaries are taken for this machine's platform (darwin-arm64 or
-# linux-amd64), where CI takes linux-amd64.
 set -euo pipefail
 if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 404)); then
   echo "check.sh: needs bash 4.4 or later (macOS: brew install bash)" >&2
@@ -89,11 +87,6 @@ deps=${CHECK_DEPS:-${XDG_CACHE_HOME:-$HOME/.cache}/evidencebook-skills-check}
 mkdir -p "$deps"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-case "$(uname -s)-$(uname -m)" in
-  Darwin-arm64) plat=darwin-arm64 ;;
-  Linux-x86_64) plat=linux-amd64 ;;
-  *) echo "check.sh: no released binaries for $(uname -s)-$(uname -m)" >&2; exit 2 ;;
-esac
 for tool in git gh go uv python3; do
   command -v "$tool" >/dev/null || { echo "check.sh: $tool is not on PATH" >&2; exit 2; }
 done
@@ -198,22 +191,6 @@ gobuild() {
   printf '%s\n' "$out"
 }
 
-# release REPO TAG NAME: the released binary NAME (checked against the release's SHA256SUMS); prints its path.
-release() {
-  local d="$deps/release/$1/${2//\//_}"
-  if [[ ! -x "$d/$3" ]]; then
-    deps_lock
-    if [[ ! -x "$d/$3" ]]; then
-      mkdir -p "$d"
-      gh release download "$2" -R "action-state-group/$1" -D "$d" --clobber -p SHA256SUMS -p "$3" >&2
-      (cd "$d" && grep " $3\$" SHA256SUMS | shasum -a 256 -c - >&2)
-      chmod 755 "$d/$3"
-    fi
-    deps_unlock
-  fi
-  printf '%s\n' "$d/$3"
-}
-
 # plugins NAME=PATH...: a plugin root holding a copy of each PATH as NAME, as CI installs them; prints its path.
 plugins() {
   local d
@@ -290,7 +267,7 @@ main_sha() {
   local sha
   sha=$(git ls-remote "https://github.com/action-state-group/$1.git" refs/heads/main | cut -f1)
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "check.sh: could not resolve $1's main" >&2; return 1; }
-  echo "ard-demo: $1 main at $sha" >&2
+  echo "check.sh: $1 main at $sha" >&2
   printf '%s\n' "$sha"
 }
 
