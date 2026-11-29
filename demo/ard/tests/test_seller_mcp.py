@@ -2,10 +2,12 @@
 """A seller's MCP endpoint and the buyer's link to it, over real HTTP on 127.0.0.1 (no network, no capsulectl): what a
 buyer puts, lists, gets and withdraws, and what it never touches."""
 import json
+import os
 import threading
 import time
 
 import pytest
+from pathlib import Path
 
 import link
 import seller_mcp
@@ -496,3 +498,18 @@ def test_a_withdrawal_is_one_step_under_the_deals_lock(tmp_path, signed):
     with pytest.raises(Refused, match="no"):
         wire.withdraw(tmp_path, "alder", OTHER, check=lambda: (ran.append(1), (_ for _ in ()).throw(Refused("no")))[1])
     assert ran == [1] and not wire.withdrawn(tmp_path, "alder", OTHER)  # a refused check leaves no mark
+
+
+def test_the_endpoint_and_the_link_print_nothing_on_the_screen_of_whoever_runs_the_demo(tmp_path):
+    import subprocess
+    import sys
+    code = (
+        "import sys; sys.path.insert(0, %r); import _paths; _paths.setup(); import pathlib, link, seller_mcp;"
+        "home = pathlib.Path(%r); e = seller_mcp.SellerEndpoint(home, 'alder', require_signature=False).start();"
+        "lk = link.SellerLink(home, 'maya', lambda s: e.url);"
+        "lk.put('alder', 'deal-' + 'ab' * 8, 'from', b'{\"buyer\": \"maya\"}'); lk.sync('alder'); e.close()"
+        % (str(Path(__file__).resolve().parents[1]), str(tmp_path)))
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env={
+        **os.environ, "ARD_TRANSPORT": "mcp"})
+    assert run.returncode == 0, run.stderr
+    assert run.stdout == "" and run.stderr == "", (run.stdout, run.stderr)

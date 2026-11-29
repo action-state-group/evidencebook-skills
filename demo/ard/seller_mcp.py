@@ -201,7 +201,9 @@ class SellerEndpoint:
     def app(self):
         from mcp.server import MCPServer
 
-        server = MCPServer(f"ard_{self.seller}_endpoint",
+        # WARNING: the server's logging setup is the process's, and at INFO it prints a line for every HTTP request, on the
+        # screen of whoever runs the demo
+        server = MCPServer(f"ard_{self.seller}_endpoint", log_level="WARNING",
                            instructions=f"{self.seller}'s deal files: put, list, get, withdraw (demo stand-in, local).")
 
         def refusing(fn):
