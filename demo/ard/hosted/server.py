@@ -52,10 +52,24 @@ class HostedAgent:
 
     def __init__(self, home: Path, seller: str):
         import flow
+        import party as party_mod
 
-        self.agent = flow.SellerAgent(home, seller, start=False)
         self.seller, self.last_card, self.card_now, self.last_stamp = seller, 0.0, False, 0.0
         self.refused = False  # the witness refused a checkpoint as not continuing its chain (409) during this round
+        # building the agent stamps (the witness takes a checkpoint): a refusal there is watched too, and raised before the book is
+        # committed. The class methods are wrapped only while the agent is built (one agent is built at a time, under the seller's lock).
+        saved = {n: getattr(party_mod.Party, n) for n in ("tick", "stamp")}
+        try:
+            for n in saved:
+                setattr(party_mod.Party, n, self._watched(n, saved[n]))
+            self.agent = flow.SellerAgent(home, seller, start=False)
+        finally:
+            for n, f in saved.items():
+                setattr(party_mod.Party, n, f)
+        if self.refused:
+            self.refused = False
+            self.agent.stop() if hasattr(self.agent, "stop") else None
+            raise bk.StampRefused("the witness refused this book's checkpoint while the agent was built")
         failed = self.agent.failed  # the agent keeps a failed step in the book's own log; Cloud Logging sees only stdout
 
         def logged(what: str, exc: BaseException) -> None:
@@ -78,12 +92,10 @@ class HostedAgent:
         # a witness that refuses a checkpoint is not an exception: it comes back inside the tick result, as ``pending``. That
         # hid the 409 of forked books; each pending entry now goes to stdout (its reason and checkpoint, nothing else)
         for name in ("tick", "stamp"):
-            self._watch(name)
+            setattr(self.agent.party, name, self._watched(name, getattr(self.agent.party, name)))
         self.deadline = float("inf")  # set by the request path before each round (the provider's monotonic clock)
 
-    def _watch(self, name: str) -> None:
-        party, orig = self.agent.party, getattr(self.agent.party, name)
-
+    def _watched(self, name: str, orig):
         def watched(*args, **kw):
             out = orig(*args, **kw)
             for p in (out.get("pending") or []) if isinstance(out, dict) else []:
@@ -92,7 +104,7 @@ class HostedAgent:
                 if "HTTP 409" in text:
                     self.refused = True
             return out
-        setattr(party, name, watched)
+        return watched
 
     def round(self) -> None:
         a = self.agent

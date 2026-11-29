@@ -156,3 +156,22 @@ def test_a_witness_refusal_of_the_chain_answers_503_and_logs_the_witness_text(tm
         h.round()
     assert "witness pending: alder: tick: checkpoint 7: witness_error: not delivered" in capsys.readouterr().out
     assert not h.refused  # reset: the next round starts clean (after the instance reloads the winner's book)
+
+
+def test_a_witness_refusal_while_the_agent_is_built_is_raised_before_anything_is_committed(tmp_path, monkeypatch, capsys):
+    import books as bk
+    import flow
+    import party as party_mod
+    refusal = {"pending": [{"checkpoint": 9, "reason": "witness_error", "text": "the witness refused it (HTTP 409)"}]}
+    monkeypatch.setattr(party_mod.Party, "tick", lambda self: refusal)
+    monkeypatch.setattr(party_mod.Party, "stamp", lambda self: {})
+
+    class Agent:  # building the agent stamps, as the real SellerAgent does
+        def __init__(self, home, seller, start=False):
+            self.party = party_mod.Party.__new__(party_mod.Party)
+            self.party.tick()
+    monkeypatch.setattr(flow, "SellerAgent", Agent)
+    with pytest.raises(bk.StampRefused):
+        server.HostedAgent(tmp_path, "alder")
+    assert "witness pending: alder: tick: checkpoint 9: witness_error: the witness refused it (HTTP 409)" in capsys.readouterr().out
+    assert party_mod.Party.tick(None) == refusal  # the class is put back as it was

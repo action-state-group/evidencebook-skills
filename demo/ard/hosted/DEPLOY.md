@@ -142,7 +142,7 @@ seed is not possible (the witness refuses checkpoints that do not continue its l
 2. Scale the service to 0 (`gcloud run services update SELLER --region us-central1 --scaling=0`).
 3. Delete `base/SELLER.tar` and `live/SELLER.tar` in `gs://fluxxom-ard-demo-state` (and any `fork/SELLER/` objects, which only the first design wrote).
 4. Run the seed job again (section 3): a new key, a new chain, a new base.
-5. Run the redeploy workflow. It never lets two revisions run at once: it scales the service to 0, waits 150 s (a request in flight has 120 s), deploys
+5. Run the redeploy workflow. It never lets two revisions run at once: it scales the service to 0, waits 180 s (a request is bounded to 100 s by the code, 120 s by Cloud Run, then the instance exits), deploys
    the new revision with no traffic, gives it all traffic while nothing runs, and only then restores `--scaling=auto` (so the first instance that
    starts is the new revision's). The service is therefore OFF for about 3 minutes per seller during a run. If a run fails, the workflow leaves the
    service scaled to 0 on purpose (the old revision must not serve against the new base); rerun it, or switch it on by hand with

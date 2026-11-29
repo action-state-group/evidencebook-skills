@@ -141,11 +141,13 @@ jobs:
             [ -n "$hosts" ] || { echo "$s lists no run.app URL"; exit 1; }
             hosts="$s-svc.yzhang.io,$hosts"
             # NO OVERLAP: two instances stamping one book at once split it from the witness's chain for good. The service is turned off
-            # (manual scaling 0: its instances are told to stop), the requests in flight are given their full timeout (120 s) plus a
-            # margin to finish, the new revision is deployed and takes all traffic while nothing runs, and only then is automatic scaling
+            # (manual scaling 0: no new request reaches an instance). A seller stamps only inside a request, and the code bounds every
+            # request: its whole work has a 100 s deadline (books.REQUEST_S) after which the instance answers 503 and exits (the
+            # wedge exit, 1 s later); Cloud Run's own timeout is 120 s and its stop signal gives 10 s. 180 s is longer than all three.
+            # Then the new revision is deployed and takes all traffic while nothing runs, and only then is automatic scaling
             # restored: the first instance that can start is the new revision's.
             gcloud run services update "$s" --project "$PROJECT_ID" --region "$REGION" --scaling=0
-            sleep 150
+            sleep 180
             # registered BEFORE the deploy: a deploy that changed the service and then returned an error is rolled back too
             DEPLOYED="$DEPLOYED $s"
             gcloud run deploy "$s" --project "$PROJECT_ID" --region "$REGION" --image "$DIGEST" --args "serve,$s" \
