@@ -48,14 +48,15 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   run with the `claude-acp` provider (`goose configure`). The `goose` command must be on
   `PATH`, or Goose Desktop must be installed at `/Applications/Goose.app`.
 - capsulectl, its deal and book plugins, and capsule-engine (the admission decision a deal
-  opens under). The commands below download capsulectl and both plugins from their releases,
+  opens under). The commands below download the latest published capsulectl and both plugins from their releases,
   check each against its release's SHA256SUMS, and only then install them in this directory's
   `.tools`, so nothing outside it changes; the `export` line is needed in every shell you run
   the demo from. Use `P=linux-amd64` or `P=linux-arm64` on Linux.
 
   ```sh
   cd demo/tau2-live
-  V=v0.1.3; P=darwin-arm64
+  # the latest published capsulectl release when you run this (capsule-cli's, and evidencebook's capsulectl/ of the same version)
+  V=$(curl -fsSIL -o /dev/null -w '%{url_effective}' https://github.com/action-state-group/capsule-cli/releases/latest); V=${V##*/}; P=darwin-arm64
   CLI=https://github.com/action-state-group/capsule-cli/releases/download/$V
   EB=https://github.com/action-state-group/evidencebook/releases/download/capsulectl/$V
   mkdir -p .tools/bin .tools/plugins .tools/dl/cli .tools/dl/eb
@@ -69,7 +70,7 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   && install -m 755 .tools/dl/eb/capsulectl-deal-$V-$P .tools/plugins/capsulectl-deal \
   && install -m 755 .tools/dl/eb/capsulectl-book-$V-$P .tools/plugins/capsulectl-book
   chmod 755 .tools/plugins
-  GOBIN=$PWD/.tools/bin go install github.com/action-state-group/capsule-engine/go/cmd/capsule-engine@v0.6.0
+  GOBIN=$PWD/.tools/bin go install github.com/action-state-group/capsule-engine/go/cmd/capsule-engine@latest
   export PATH=$PWD/.tools/bin:$PATH CAPSULECTL_PLUGIN_ROOTS=$PWD/.tools/plugins
   capsulectl plugin ls | grep -o '"name":"[a-z]*"'    # "book" and "deal"
   ```

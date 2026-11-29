@@ -23,29 +23,16 @@ def _pin(name: str) -> str:
     return m.group(1)
 
 
-def _commit(repo: str) -> str:
-    """The 40-hex commit setup.sh pins for ``repo``: the one it checks out, or for capsule-cli the one the released
-    capsulectl names."""
-    full = _pin(repo.upper().replace("-", "_") + "_PIN")
-    assert re.fullmatch(r"[0-9a-f]{40}", full), f"setup.sh's {repo} pin is not a full commit"
-    return full
-
-
-def test_every_set_up_checkout_is_the_header_pin():
-    for repo in ("evidencebook", "capsule-engine"):
-        full = _commit(repo)
-        assert f"{repo} {full[:7]}" in HEADER, f"the header names another {repo} than setup.sh checks out ({full[:7]})"
-
-
-def test_capsulectl_is_the_header_release():
-    """#435: capsulectl and its plugins are installed from the release the header names; setup.sh checks each binary's
-    --version against the commits the header names (capsule-cli's for capsulectl, evidencebook's for the plugins)."""
-    version = _pin("CAPSULECTL_VERSION")
-    assert re.fullmatch(r"v\d+\.\d+\.\d+", version), "the set-up installs a release, never a commit build"
-    # capsule-cli is not checked out (#435): its pin is the commit the released capsulectl names in --version
-    assert f"capsulectl {version}, installed from its two releases, capsule-cli {version} at " \
-        f"{_commit('capsule-cli')[:7]} and evidencebook capsulectl/{version}" in HEADER
-    assert "CORE_V=$CAPSULECTL_VERSION" in SETUP
+def test_setup_resolves_what_is_ours_when_it_runs_and_the_header_pins_none_of_it():
+    """evidencebook-skills#513: capsulectl, evidencebook, capsule-cli and capsule-engine are resolved by setup.sh when it
+    runs (the latest published releases, or main with --main), so neither setup.sh nor the header holds a pin of them;
+    only third-party versions stay fixed, and the header is where they are."""
+    for name in ("CAPSULECTL_VERSION", "CAPSULE_ENGINE_TAG", "EVIDENCEBOOK_COMMIT", "CAPSULE_CLI_COMMIT", "CAPSULE_ENGINE_COMMIT"):
+        assert re.search(rf'^{name}=""$', SETUP, re.M), f"setup.sh fixes {name}"
+    assert not re.search(r"\b[0-9a-f]{40}\b", SETUP), "setup.sh holds a commit"
+    assert "resolve_latest_release" in SETUP and "semver_tags" in SETUP
+    assert "not pinned here" in HEADER and "latest published capsulectl release" in HEADER
+    assert not re.search(r"capsulectl v\d+\.\d+\.\d+, installed from", HEADER)
 
 
 def test_ci_runs_main_of_the_three_dependencies():
@@ -61,7 +48,7 @@ def test_ci_runs_main_of_the_three_dependencies():
 
 
 def test_setup_main_mode_is_the_internal_path_and_never_falls_back():
-    """setup.sh --main resolves the three repositories at origin/main and records them; the default stays the pins."""
+    """setup.sh --main resolves the three repositories at origin/main and records them; the default resolves the latest published releases."""
     assert re.search(r"--main\) MAIN_MODE=1", SETUP) and "ARD_SETUP_MAIN" in SETUP
     assert "if [ \"$MAIN_MODE\" = 1 ]; then capsulectl_main_step; else capsulectl_step; fi" in SETUP
     for repo in ("evidencebook", "capsule-cli", "capsule-engine"):
@@ -88,15 +75,16 @@ def test_the_testbed_starts_the_witness_the_local_check_starts():
     assert pins == {"LOCAL_WITNESS_REF": testbed.CAPSULE_ANCHOR_PIN, "LOCAL_WITNESS_START_REF": testbed.LOCAL_WITNESS_START_PIN}
 
 
-def test_tau2_live_installs_the_header_capsulectl():
-    """tau2-live's README installs the RUNBOOK's capsulectl release for a person outside Action State (#435); its CI job
-    and ard-demo's build main instead (#513, test above and below)."""
+def test_tau2_live_follows_the_latest_release_for_readers_and_main_for_ci():
+    """tau2-live's README resolves the latest published capsulectl release when run, for a person outside Action State;
+    its CI job and ard-demo's build main instead (#513, test above and below)."""
     job = CI.split("\n  tau2-live:", 1)[1]
     for repo in ("evidencebook", "capsule-cli", "capsule-engine"):
         assert re.search(rf"repository: action-state-group/{repo}\n\s+ref: main\n", job), repo
     assert not re.search(r"(CAPSULECTL_VERSION|CAPSULE_ENGINE_REF):", job)
     tau2 = (HERE.parent / "tau2-live" / "README.md").read_text()
-    assert f"V={_pin('CAPSULECTL_VERSION')};" in tau2, "tau2-live's README installs another capsulectl release"
+    assert "releases/latest" in tau2 and "@latest" in tau2 and not re.search(r"V=v\d", tau2), \
+        "tau2-live's README resolves the latest release when it runs"
 
 
 def test_the_countersigner_is_the_header_capsule_anchor():
