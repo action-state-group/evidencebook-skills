@@ -874,6 +874,20 @@ def test_up_hands_the_main_flag_to_its_reset_alone_and_takes_it_out_of_the_envir
     assert resets == ["1"] and set(others) <= {None}
 
 
+def test_a_goose_that_prints_nothing_or_does_not_answer_is_reported_in_plain_words(ow, tmp_path, monkeypatch):
+    goose = Path(ow.test_env["PATH"].split(":")[0]) / "goose"
+    goose.write_text("#!/bin/sh\nexit 4\n")
+    with pytest.raises(ow.ConfigError, match=r"session folder in .*\. Goose printed nothing and exited with status 4\. Run the same command again"):
+        ow.cli_commands("fake", ow.test_env, tmp_path / "agents", refresh=True)
+
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired(a[0], 60)
+    monkeypatch.setattr(ow.subprocess, "run", slow)
+    with pytest.raises(ow.ConfigError, match=r"Goose did not answer within 60 seconds\. Run the same command again") as e:
+        ow.cli_commands("fake", ow.test_env, tmp_path / "agents2", refresh=True)
+    assert "timed out" not in str(e.value)
+
+
 def test_testbed_sh_tells_the_reset_that_its_set_up_just_resolved_main():
     """evidencebook-skills#542: the flag is exported after the set-up and before testbed.py up (whose reset reads it)."""
     text = (HERE / "testbed.sh").read_text()

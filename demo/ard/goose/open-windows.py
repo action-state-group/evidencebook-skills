@@ -509,16 +509,19 @@ def create_session_db(binary: str, root: Path, given: dict[str, str]) -> None:
     "database is locked" (evidencebook-skills#541: 3 of 5 runs of four concurrent goose processes on an empty root, 0 of 8
     when one ran first). One quick ``goose session list`` makes it, and the sessions then find it. It runs on every start,
     not only when the file is missing: a file left by an earlier start that was cut short is not a finished database."""
+    again = "Run the same command again; if it fails again, send this output."
     try:
         run = subprocess.run([binary, "session", "list"], env=given, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                              timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise ConfigError(f"Goose could not set up its session folder in {root}. Goose said: {e}. Run the same command "
-                          "again; if it fails again, send this output.") from None
+    except subprocess.TimeoutExpired:
+        raise ConfigError(f"Goose could not set up its session folder in {root}. Goose did not answer within 60 seconds. "
+                          f"{again}") from None
+    except OSError as e:
+        raise ConfigError(f"Goose could not set up its session folder in {root}. Goose said: {e}. {again}") from None
     if run.returncode != 0:
-        raise ConfigError(f"Goose could not set up its session folder in {root}. Goose said: "
-                          f"{' '.join((run.stderr or run.stdout).split())}. Run the same command again; if it fails "
-                          "again, send this output.")
+        said = " ".join((run.stderr or run.stdout).split())
+        said = f"Goose said: {said}." if said else f"Goose printed nothing and exited with status {run.returncode}."
+        raise ConfigError(f"Goose could not set up its session folder in {root}. {said} {again}")
 
 
 def cli_commands(rail: str, environ: dict[str, str], folder: Path, refresh: bool = False) -> dict[str, str]:
