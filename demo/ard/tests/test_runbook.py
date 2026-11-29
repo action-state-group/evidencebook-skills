@@ -95,6 +95,7 @@ def test_the_testbed_section_runs_re_enters_and_shuts_down_without_goose_desktop
     # what the RUNBOOK names is what testbed.py has: the flag, the modes, the windows and the line `up` prints
     src = (Path(testbed.__file__)).read_text()
     assert '"--agents"' in src and testbed.AGENT_MODES == ("desktop", "cli")
-    for role in testbed.AGENTS:
-        assert testbed.agent_window(role) in section
+    for role in testbed.AGENTS:  # the windows are named "<Role> (agent)": the text names each role and the mark
+        assert role.capitalize() in section and testbed.agent_window(role) == f"{role.capitalize()} (agent)"
+    assert 'each marked "(agent)"' in section
     assert "(Ctrl-b n for the next one)" in src and "Ctrl-C twice ends a session" in src
