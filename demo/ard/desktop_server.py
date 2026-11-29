@@ -839,9 +839,10 @@ def ard_assess() -> None:
 
 @_tool("maya")
 def ard_set_limit(limit_msat: int) -> None:
-    """Set the person's spending limit. When the person names the most they will pay in their ask, propose it to them
-    as their spending limit in one short question ("<the amount> msat as your spending limit?") and end your turn;
-    never set it on your own reading of their words. Only after they say yes, call this with the amount in msat: it
+    """Set the person's spending limit. Never before the search: take the ask, call ard_find_sellers and show both
+    sellers first. Only then, when the person named the most they will pay in their ask, propose it to them as their
+    spending limit in one short question ("<the amount> msat as your spending limit?") and end your turn; never set
+    it on your own reading of their words. Only after they say yes, call this with the amount in msat: it
     asks them in a dialog in this window, and only their answer there sets it. You cannot answer the dialog. If the
     step hands you a question to show, show it word for word, end your turn, and call ard_confirm after the person
     replies. Once set, it is sealed in their records, and their card, the assessment and every payment check use it.
@@ -1187,6 +1188,15 @@ def ard_help() -> None:
     print(screens.SELLER_HELP)
 
 
+def _later(stamp: str, checkpoint: str) -> bool:
+    """Whether a witness stamp time is after a checkpoint time (both ISO); "" or unreadable is not later."""
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")) > datetime.fromisoformat(checkpoint.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return False
+
+
 @_tool("alder", "kestrel", plain=True)
 def ard_seller_activity() -> None:
     """What your owner's selling process did on its own, in their words: their commitment, the deal asked of them, the
@@ -1212,6 +1222,11 @@ def ard_seller_activity() -> None:
     at = (as_of or {}).get("anchor_time")
     when = f", as of your checkpoint at {screens.local_time(at, date=True)}" if at else ""
     print(f"your History card{when}: {screens.card_line(card, own=True)}")
+    if at and any(_later(stamp, at) for stamp in flow.rulings_entered(sel.party).values()):
+        # a ruling stamped after the card's checkpoint: the card cannot count it yet (#474); said here so the agent
+        # never explains the difference with a cause no tool gave
+        print("  A ruling above was entered after that checkpoint, so this card does not count it yet. Ask again in a "
+              "minute for a newer card.")
     print("  " + screens.own_sample_note(sel.name, flow.deals_made(sel.party), _real()))
 
 
