@@ -894,7 +894,7 @@ The macOS `dig` (9.10) does not know the name SVCB, so `dig SVCB ...` prints not
    (cd demo/ard && ../../.venv/bin/python demo.py reset --end-of-run)
    ```
 
-   **Expect:** the terminal says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes (if none was trusted it says nothing about trust, which is fine).
+   **Expect:** the terminal says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes (if none was trusted it says nothing about trust, which is fine). It prints nothing about looking up or building dependencies, and `~/ard-demo/resolved.txt` is unchanged.
 
    Do this step even when you stop for now: each open seller window sends Action State's witness a routine time-stamp about once a minute. A window left open stops those after 2 hours with no deal activity (its activity says "Routine time-stamps stopped"), and the stage the windows share stops once every window has quit.
 
