@@ -464,3 +464,30 @@ def test_a_dirty_book_whose_generation_another_instance_took_is_reloaded_not_ret
     b.serve(K1, True, write_deal(None, "deal-00000001"))  # another instance commits meanwhile
     a.serve(K1, False, lambda h: None)  # a's dirty commit loses: it reloads b's book and carries on
     assert not a._loaded["shared"].dirty and (a._loaded["shared"].book.home / "stage" / "wire" / "alder" / "deal-00000001.offer.json").is_file()
+
+
+def test_a_refused_stamp_is_not_committed_and_the_instance_reloads_the_bucket(tmp_path):
+    """The witness refuses this book's checkpoint (it forked from the witness's chain): 503, nothing committed, the book the bucket holds is
+    what the next request sees."""
+    store = state.LocalStore(tmp_path / "bucket")
+    make_home(tmp_path / "seed")
+    state.Book(store, "alder", tmp_path / "seed").publish_base()
+
+    class Refuses(FakeAgent):
+        def round(self):
+            if (self.home / "alder" / "marker").exists():
+                raise bk.StampRefused("refused")
+    a = bk.BookProvider(store, "alder", tmp_path / "A", Refuses, mode="shared")
+    a.serve(K1, True, write_deal(None, "deal-00000001"))  # committed
+    gen = a._loaded["shared"].book.gen
+
+    def work(h):
+        (h / "alder" / "marker").write_text("x")
+        write_deal(None, "deal-00000002")(h)
+    with pytest.raises(bk.StampRefused):
+        a.serve(K1, False, work)
+    b = bk.BookProvider(store, "alder", tmp_path / "B", FakeAgent, mode="shared")
+    b.serve(K1, False, lambda h: None)
+    assert gen  # (the first commit stored the book)
+    wire = b._loaded["shared"].book.home / "stage" / "wire" / "alder"
+    assert (wire / "deal-00000001.offer.json").is_file() and not (wire / "deal-00000002.offer.json").exists()  # the refused write was never stored

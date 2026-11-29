@@ -440,3 +440,10 @@ against the live services.
   before A stamps, and both then stamp children of one checkpoint. Excluding that needs a lease held across restore, stamp and snapshot. The service runs
   with max instances 1, so only a revision change or a Cloud Run overshoot overlaps; detection is the `witness pending` log, recovery is the identity
   replacement (DEPLOY.md 8). Same family as evidencebook#1172.
+- **Review round 5 (Codex), decision (b) of the coordinator:** the overlap at a revision change is prevented, not detected. The redeploy switches the service
+  off (scaling 0), waits 150 s for requests in flight (timeout 120 s), deploys with no traffic, gives the new revision its traffic while nothing runs, then
+  restores automatic scaling; a failed run leaves the service off. If the witness refuses a checkpoint as not continuing its chain (HTTP 409) anyway,
+  the request answers 503 (`books.StampRefused`) and the instance reloads the bucket's book, so a buyer is never told its deal will show on the card
+  by a seller that can no longer stamp; the `witness pending` log line carries the witness's own text, including `HTTP 409`. What remains: a Cloud Run
+  overshoot of max-instances outside a deploy (not seen; one instance, one stamping lock), and the crash-before-durable-checkpoint window
+  (evidencebook#1172); both end in 503 for guests, a log line, and the identity replacement of DEPLOY.md 8 (the seller's key and demo deals are lost).

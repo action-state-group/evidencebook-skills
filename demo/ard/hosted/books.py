@@ -47,6 +47,12 @@ class CommitFailed(Unavailable):
     request. Throwing it away would put the book behind the witness for good if it holds a stamp (409 for every guest)."""
 
 
+class StampRefused(Unavailable):
+    """The witness refused a checkpoint as not continuing the chain it holds (HTTP 409): this book has forked from the witness's chain
+    (two instances stamped, or a book restored behind it). Nothing is committed and nothing is acknowledged: the request answers 503
+    and the instance reloads the book the bucket holds, rather than succeed without a receipt and promise a card line that cannot come."""
+
+
 class Wedge(Unavailable):
     """An operation outlived the request's deadline: the instance stops (the next one restores from the bucket)."""
 
