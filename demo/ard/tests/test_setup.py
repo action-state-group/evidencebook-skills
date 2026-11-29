@@ -323,7 +323,9 @@ CHANGES = re.compile(r"^(brew install|git clone|git -C \S+ checkout|go build|cur
 def test_shellcheck():
     if not shutil.which("shellcheck"):
         pytest.skip("shellcheck is not installed")
-    run = subprocess.run(["shellcheck", str(SCRIPT)], capture_output=True, text=True)
+    # setup.sh sources scripts/latest_release.sh from its checkout (#515), so the helper is checked here as well
+    run = subprocess.run(["shellcheck", str(SCRIPT), str(HERE.parents[1] / "scripts" / "latest_release.sh")],
+                         capture_output=True, text=True)
     assert run.returncode == 0, run.stdout
 
 

@@ -144,7 +144,7 @@ prerequisites() {
 # never reads it before the hand-over.
 latest_fail() { stop "$@"; }
 resolve_latest_release() {
-  # shellcheck source=../../scripts/latest_release.sh
+  # shellcheck disable=SC1091  # the helper is checked on its own (demo/ard/tests/test_setup.py, test_shellcheck)
   . "$SKILLS/scripts/latest_release.sh"
   resolve_latest_capsulectl
   resolve_latest_engine
