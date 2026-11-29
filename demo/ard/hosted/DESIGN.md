@@ -161,15 +161,10 @@ then copies `demo/ard`. `hosted/server.py` is the entrypoint: `serve <seller>` (
 `/.well-known/ard.json` and `/commitments/...` from the base. The MCP transport's host check accepts the configured public hosts (`ARD_HOSTED_ORIGIN`'s host and `ARD_HOSTED_HOSTS`: the `*.run.app`
 name and `SELLER-svc.yzhang.io`), and a request to one of them is signed and checked as `https://<Host>` (section 8 item 3, done).
 
-## 3b. The shared book (was the fallback; now the design, 3d)
+## 3b. The shared book
 
-If a book per guest costs too much (measured: snapshot size and per-round object writes, section 7b), the provider seam
-`BookProvider.book_for(key_id)` returns the seller's one book instead (`ARD_HOSTED_BOOK=shared`; default `fork`). The same request
-path, limits and snapshot code apply to that one book, stored as `live/<seller>.tar`. Every deal is counted in its card, and the
-page states when it resets: weekly, or when 50 guest deals are in it, only after 30 minutes with no state change (an untouched
-deal is abandoned and never blocks it), done inside the request that finds it due, under the lock, by replacing `live/` with
-`base/` conditional on the generation loaded. A reset restores the seed (key unchanged); to replace an identity, scale to 0 and
-delete `live/` and `base/` before reseeding. Per key: 3 new deals per 24 hours. Not built until needed.
+This was the fallback and is now the design: see 3d (why, the limits, what a guest can read). The reset it first described (weekly, or at 50 deals,
+by replacing `live/` with `base/`) is NOT built and must not be: a book behind what the witness already accepted is refused (409) for ever.
 
 ## 3c. Version: the sellers run the release guests install
 
@@ -227,7 +222,7 @@ restored elsewhere fails once the original is gone ("cannot read the secret file
 fixed state root. Measured with the real binaries and the entrypoint (`tests/hand_guests.py` (then `hand_two_guests.py`), witness off so no network, Kestrel's 10 sample
 deals): the seeded base is 1.9 MB; a guest's book object after a full deal (offer, agreement, payment, delivery, both
 statements) is 2.0 to 2.1 MB; a whole guest deal took 3 s of requests; two guests at once ran through the real server with each
-seeing only its own deal. So a snapshot per changed round is about 2 MB and the 16 MiB per-book budget is 8 times the real size.
+seeing only its own deal. So a snapshot per changed round is about 2 MB and the per-book byte budget (now 48 MiB, for 100 deals' growth) is many times the real size.
 The image was built (Docker on Colima, `linux/arm64`: the installer takes the platform from the machine; a `linux/amd64` build under emulation
 crashes Go itself, an environment artifact) and run against the seeded base: `/health` ok, `/build.json` names the demo commit,
 capsulectl v0.1.3 and capsule-engine go/v0.8.0, the public `ard.json` is served, an unsigned MCP request gets 401, the process is
@@ -401,3 +396,14 @@ find, the after-deal line, and the RUNBOOK section "Hosted sellers: a guest's ru
 `tests/test_dnsaid.py`. Not done: 7 (`SellerAgent.round()` public: the hosted layer still calls the private steps), 8 (`ard.publisher` is still
 `alder.test`, so a hosted listing's identity is `alder.test`, not the DNS name it was found under), the README, Goose Desktop by hand, and the DNS path
 against the live services.
+
+**3d, additions after the review (Codex and Kimi, round 1):**
+- **Rolling this out needs a new identity for each seller first.** The two live bases were forked once already: the witness's last accepted checkpoint
+  for each seller key is past the base's, so a shared book restored from today's `base/` would be refused (409) from its first tick, for every guest. Before
+  the redeploy that serves shared mode: Ethan's approval, then DEPLOY.md 8 for each seller (scale to 0, delete `base/` and `live/`, seed again, redeploy).
+- **A deal counts against the limit once its offer is in.** A binding is made by a deal's first file (`from`), and a key is free, so a bare binding must not
+  spend the 100-deal budget or grow the book: bindings with no offer after 15 minutes are dropped with their files, and deal starts are bounded per client
+  address (30 a day) and per seller (400 a day), in memory per instance.
+- **A card read stamps at most once in 30 seconds** (`STAMP_EVERY_S`): the stamp holds the seller's one lock for a witness round trip (up to 12 s), so a reader
+  polling the card cannot starve the guests who are dealing; a read inside the interval gets the current card. The guest wording says "within about a minute".
+- A book over its byte budget answers with a seller-full line, the same wording as the deal limit's ("This demo seller has reached its size limit ...").

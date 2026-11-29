@@ -139,7 +139,7 @@ def gather(home: Path, maya: pt.Party, entry: dict) -> Evidence:
     # the commitment's checks stay in Maya's records (the search's checks), never in her chat (#332, Sherlock2)
     try:  # a hosted seller's card is read through its endpoint (its book is not a folder on this computer)
         remote = (lambda: link.ard_get(maya.name, entry["id"], f"/cards/{entry['id']}.json")) if entry.get("hosted") else None
-        r = flow.fetch_card(home, maya, entry["id"], key, remote)
+        r = flow.fetch_card(home, maya, entry["id"], key, **({"remote": remote} if remote else {}))
     except pt.Refused as exc:
         ev.fail("History card", str(exc))
         return ev

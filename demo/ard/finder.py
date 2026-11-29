@@ -43,7 +43,8 @@ def find(home: Path, maya, text: str = stage.QUERY) -> Found:
         origins = {**stage.ORIGINS, **{ard.publisher(n): d.endpoints[n].removesuffix("/mcp") for n in d.hosted}}
         entries = ard.lookup_dns(d.endpoints, origins, lambda seller, path: link.ard_get(me, seller, path), stage.CATALOG_ORIGIN)
         for e in entries:
-            e["hosted"] = e.get("id") in d.hosted
+            if isinstance(e, dict):
+                e["hosted"] = e.get("id") in d.hosted
         return Found(entries, "dns-aid", screens.discovery_lines("dns-aid", dom, d.finding.asked(list(d.endpoints)), [],
                                                                    stage.REGISTRY_URL, text, sorted(d.hosted)),
                      f"dns-aid:{dom}", tuple(sorted(d.hosted)))

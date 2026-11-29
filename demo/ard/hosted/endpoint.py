@@ -27,6 +27,7 @@ MAX_FILES_PER_KEY = 60
 MAX_GUEST_DEALS = 100
 MAX_DEALS_PER_KEY_DAY = 3
 DAY_S = 86400
+DEAL_STARTS_PER_ADDRESS_DAY, DEAL_STARTS_PER_SELLER_DAY = 30, 400  # a workshop shares one address; a griefer's keys are free
 LIMIT_LINE = ("This demo seller has reached its limit of {n} guest deals. A new demo seller, with a new key and fresh records, "
               "replaces it; try again once it is listed.")
 KEY_LINE = "This demo seller takes {n} deals in 24 hours from one buyer key; try again later."
@@ -46,13 +47,31 @@ def _bindings(home: Path, seller: str) -> dict[str, tuple[str, float]]:
     return out
 
 
+#: A binding (made by the first file of a deal, its ``from``) that no offer follows within this long is not a deal: it is dropped.
+BARE_BINDING_S = 900
+
+
+def _prune_bare_bindings(home: Path, seller: str, now: float) -> None:
+    """Drop the bindings no offer followed: a key is free, so a bare ``from`` must not spend the seller's deal budget (or grow
+    its book) for ever. The deal's own files go with it."""
+    wire = home / "stage" / "wire" / seller
+    for deal_id, (_key, bound_at) in _bindings(home, seller).items():
+        if now - bound_at > BARE_BINDING_S and not (wire / f"{deal_id}.offer.json").is_file():
+            for f in wire.glob(f"{deal_id}.*"):
+                f.unlink(missing_ok=True)
+
+
 def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: float | None = None) -> None:
     """What one guest key may do to the shared book: start at most :data:`MAX_DEALS_PER_KEY_DAY` deals a day and keep at most
-    :data:`MAX_FILES_PER_KEY` files; and the book takes :data:`MAX_GUEST_DEALS` guest deals in all."""
+    :data:`MAX_FILES_PER_KEY` files; and the book takes :data:`MAX_GUEST_DEALS` guest deals in all (a deal counts once its offer is
+    in: a bare binding does not)."""
     now = time.time() if now is None else now
+    _prune_bare_bindings(home, seller, now)
     bound = _bindings(home, seller)
+    wire_dir = home / "stage" / "wire" / seller
+    offered = sum(1 for d in bound if (wire_dir / f"{d}.offer.json").is_file())
     if kind in ("from", "offer") and deal_id not in bound:
-        if len(bound) >= MAX_GUEST_DEALS:
+        if offered >= MAX_GUEST_DEALS:
             raise Refused(LIMIT_LINE.format(n=MAX_GUEST_DEALS))
         if sum(1 for k, t in bound.values() if k == caller and now - t < DAY_S) >= MAX_DEALS_PER_KEY_DAY:
             raise Refused(KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY))
@@ -65,12 +84,15 @@ def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: fl
 class HostedEndpoint(SellerEndpoint):
     def __init__(self, provider: bk.BookProvider, seller: str, base_get: Callable[[str], bytes | None],
                  key_limiter: limits.RateLimiter | None = None, address: Callable[[], str] = lambda: "",
-                 public_hosts: tuple[str, ...] = ()):
+                 public_hosts: tuple[str, ...] = (), starts: limits.NewBooks | None = None):
         """``base_get(path)`` is the seller's public page from its base (ard.json, commitment); ``address()`` the client
         address of the request being served (the ASGI layer sets it)."""
         super().__init__(provider.root, seller, require_signature=True, origin_get=base_get, public_hosts=public_hosts)
         self.provider, self.base_get = provider, base_get
         self.key_limiter = key_limiter or limits.RateLimiter(limits.KEY_PER_MIN)
+        # a new deal costs the seller a binding and a round: a free key must not be a free deal, so starts are bounded per client
+        # address and per seller (in memory, per instance: the bound on the book itself is the cap and the pruning above)
+        self.starts = starts or limits.NewBooks(per_ip=DEAL_STARTS_PER_ADDRESS_DAY, per_seller=DEAL_STARTS_PER_SELLER_DAY)
         self.address = address
 
     def _inner(self, home: Path) -> SellerEndpoint:
@@ -86,7 +108,8 @@ class HostedEndpoint(SellerEndpoint):
         except bk.Busy as exc:
             raise Refused(str(exc) if str(exc) != "busy" else BUSY) from None
         except state.TooLarge:
-            raise Refused("this guest's book is full; start again tomorrow") from None
+            raise Refused("This demo seller has reached its size limit. A new demo seller, with a new key and fresh records, "
+                          "replaces it; try again once it is listed.") from None
         except bk.Unavailable:
             raise  # an error answer, not a refusal: the buyer retries it, and nothing was acknowledged
 
@@ -94,7 +117,10 @@ class HostedEndpoint(SellerEndpoint):
         binding = kind in ("from", "offer")
 
         def work(inner: SellerEndpoint) -> str:
+            new = kind == "from" and not (inner.home / "stage" / "wire" / self.seller / f"{deal_id}.key.bound").is_file()
             _caps(inner.home, self.seller, kind, deal_id, self._caller(caller))
+            if new and not self.starts.allow(self.address()):
+                raise Refused("This demo seller is starting too many deals from this address today; try again later.")
             return inner.put(deal_id, kind, content, caller)
         try:
             return self._run(caller, binding, work)

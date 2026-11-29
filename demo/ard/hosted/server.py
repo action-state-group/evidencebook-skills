@@ -30,6 +30,7 @@ import state  # noqa: E402
 BUILD_FILE = Path(os.environ.get("ARD_HOSTED_BUILD_FILE", "/etc/ard-hosted-build"))
 HEALTH, BUILD = "/health", "/build.json"
 STEP_MARGIN_S = 15  # DESIGN.md 3 step 3
+STAMP_EVERY_S = 30  # a card read stamps at most this often (DESIGN.md 3d)
 
 
 def store_from_env() -> state.ObjectStore:
@@ -52,7 +53,7 @@ class HostedAgent:
         import flow
 
         self.agent = flow.SellerAgent(home, seller, start=False)
-        self.seller, self.last_card, self.card_now = seller, 0.0, False
+        self.seller, self.last_card, self.card_now, self.last_stamp = seller, 0.0, False, 0.0
         failed = self.agent.failed  # the agent keeps a failed step in the book's own log; Cloud Logging sees only stdout
 
         def logged(what: str, exc: BaseException) -> None:
@@ -91,9 +92,11 @@ class HostedAgent:
             except Exception as exc:  # one plain line in the book's own log, retried on the next request
                 a.failed(what, exc)
         fresh, self.card_now = self.card_now, False  # a card read asks for a stamp that covers the deals so far
-        if fresh and time.monotonic() + STEP_MARGIN_S <= self.deadline:
+        # at most one such stamp in STAMP_EVERY_S: it holds the seller's one lock and costs a witness round trip, so a reader
+        # polling the card cannot starve the guests who are dealing (it reads the current card instead)
+        if fresh and time.monotonic() - self.last_stamp >= STAMP_EVERY_S and time.monotonic() + STEP_MARGIN_S <= self.deadline:
             a.republish(now=True)
-            self.last_card = time.monotonic()
+            self.last_card = self.last_stamp = time.monotonic()
         elif time.monotonic() - self.last_card > 20 and time.monotonic() + STEP_MARGIN_S <= self.deadline:
             a.republish()
             self.last_card = time.monotonic()

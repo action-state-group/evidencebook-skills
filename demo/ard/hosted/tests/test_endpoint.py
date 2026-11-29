@@ -11,6 +11,7 @@ if not os.environ.get("ARD_EVIDENCEBOOK"):
 
 import books as bk  # noqa: E402
 import endpoint as ep  # noqa: E402
+import hostlimits as limits  # noqa: E402
 import state  # noqa: E402
 from party import Refused  # noqa: E402
 from test_books import FakeAgent, K1, K2  # noqa: E402
@@ -118,15 +119,58 @@ def test_the_per_key_day_window_slides(tmp_path):
     ep._caps(home_of(p), "alder", "from", "deal-000000aa", K1, now=time.time() + ep.DAY_S + 5)  # a day later: allowed
 
 
+def _offer(p, deal):  # a deal counts against the limit once its offer is in
+    (home_of(p) / "stage" / "wire" / "alder" / f"{deal}.offer.json").write_text("{}")
+
+
 def test_the_shared_book_stops_at_its_guest_deal_limit_with_a_plain_line(tmp_path, monkeypatch):
     monkeypatch.setattr(ep, "MAX_GUEST_DEALS", 2)
-    e, _ = make(tmp_path)
+    e, p = make(tmp_path)
     e.put("deal-00000001", "from", FROM, K1)
     e.put("deal-00000002", "from", FROM, K2)
+    _offer(p, "deal-00000001")
+    _offer(p, "deal-00000002")
     with pytest.raises(Refused, match="has reached its limit of 2 guest deals. A new demo seller, with a new key and fresh records"):
         e.put("deal-00000003", "from", FROM, "c" * 64)
     e.put("deal-00000001", "offer", json.dumps({"record": {"key_id": K1}}), K1)  # a deal already in the book goes on to its end
 
+
+def test_bare_bindings_do_not_spend_the_deal_limit_and_are_dropped(tmp_path, monkeypatch):
+    """A key is free: a `from` that no offer follows must not use up the seller's budget for ever."""
+    monkeypatch.setattr(ep, "MAX_GUEST_DEALS", 2)
+    e, p = make(tmp_path, starts=limits.NewBooks(per_ip=1000, per_seller=1000))
+    for i in range(5):  # five bare bindings from five keys: more than the limit
+        e.put(f"deal-0000000{i}", "from", FROM, f"{i:x}" * 64)
+    e.put("deal-0000000f", "from", FROM, "d" * 64)  # still not at the limit: none of them is a deal
+    wire = home_of(p) / "stage" / "wire" / "alder"
+    assert len(list(wire.glob("deal-*.key.bound"))) == 6
+    ep._caps(home_of(p), "alder", "from", "deal-000000ff", "e" * 64, now=time.time() + ep.BARE_BINDING_S + 5)
+    assert not list(wire.glob("deal-0000000*.key.bound")) and not list(wire.glob("deal-0000000*.from.json"))  # dropped with their files
+
+
+def test_a_deal_with_an_offer_is_not_dropped(tmp_path):
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    _offer(p, "deal-00000001")
+    ep._caps(home_of(p), "alder", "from", "deal-00000002", K2, now=time.time() + 10 * ep.BARE_BINDING_S)
+    assert (home_of(p) / "stage" / "wire" / "alder" / "deal-00000001.key.bound").is_file()
+
+
+def test_deal_starts_are_bounded_per_client_address(tmp_path):
+    addr = ["1.1.1.1"]
+    e, _ = make(tmp_path, starts=limits.NewBooks(per_ip=2, per_seller=100), address=lambda: addr[0])
+    e.put("deal-00000001", "from", FROM, K1)
+    e.put("deal-00000002", "from", FROM, K2)
+    with pytest.raises(Refused, match="starting too many deals from this address"):
+        e.put("deal-00000003", "from", FROM, "c" * 64)
+    addr[0] = "2.2.2.2"  # another address (another guest) is not held back
+    e.put("deal-00000003", "from", FROM, "c" * 64)
+
+
+def test_a_full_book_is_the_sellers_not_the_guests(tmp_path):
+    e, _ = make(tmp_path)
+    with pytest.raises(Refused, match="size limit. A new demo seller, with a new key and fresh records"):
+        e._run(K1, True, lambda inner: (_ for _ in ()).throw(ep.state.TooLarge("x")))
 
 def test_a_key_holds_at_most_so_many_files(tmp_path, monkeypatch):
     monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", 3)

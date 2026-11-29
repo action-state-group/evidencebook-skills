@@ -20,7 +20,7 @@ GitHub environment `hosted-sellers` (reviewers StevenMih and ethanyzhang, deploy
 pool (condition: this repository and the `hosted-sellers` environment), the service account `hosted-sellers-deploy` (workload
 identity user for the repository, `run.developer` on the project, `artifactregistry.writer` on `ard-demo`, `serviceAccountUser`
 on `ard-seller-runtime`), the runtime account `ard-seller-runtime` (object admin on the state bucket only), the Artifact Registry
-repository `ard-demo`, the private bucket `gs://fluxxom-ard-demo-state` (public access prevented, `fork/` deleted after 1 day) and
+repository `ard-demo`, the private bucket `gs://fluxxom-ard-demo-state` (public access prevented) and
 the budget `ard-demo-sellers` (20 USD, filtered on the label `app=ard-demo`). Section 1 below is what to repeat to rebuild them.
 
 ## 1. One-time project set-up (Editor)
@@ -32,10 +32,8 @@ gcloud artifacts repositories create ard-demo --repository-format=docker --locat
 gcloud storage buckets create gs://fluxxom-ard-demo-state --location=us-central1 --uniform-bucket-level-access --public-access-prevention
 ```
 
-The bucket is private. Guests' books expire by a lifecycle rule (DESIGN.md 3): `lifecycle.json` =
-`{"rule":[{"action":{"type":"Delete"},"condition":{"age":1,"matchesPrefix":["fork/"]}}]}`, then
-`gcloud storage buckets update gs://fluxxom-ard-demo-state --lifecycle-file=lifecycle.json`. Lifecycle deletion is asynchronous
-(Google's docs): a book may outlive its 24 hours a little, and never expires early.
+The bucket is private. The first design kept each guest's book as a `fork/` object with a one-day lifecycle rule; the shared-book design writes only
+`base/SELLER.tar` and `live/SELLER.tar`, so no lifecycle rule is needed (an existing one on `fork/` is harmless).
 
 ## 2. Build the image (the release guests install)
 
@@ -129,11 +127,14 @@ A CAA record, if the zone has one, must allow `pki.goog` and `letsencrypt.org`. 
 
 As a guest does it, on a Mac with only the buyer side installed by the README: install, start the demo, confirm the first screen
 says it found the sellers through DNS-AID and that they are demo sellers run by Action State; run one deal to the end on the
-simulated rail; open Maya's view of the seller's card and check that after the witness stamps the deal (about a minute) the card shows N+1 deals, 1 not final yet (a guest's deal is counted at once as undecided and turns held only after its 7-day contest window; the guest screen says so, and says the demo book is gone 24 h after the last write); try a dispute and read the plain refusal; then repeat from a second Mac or
+simulated rail; open Maya's view of the seller's card and check that after the witness stamps the deal (about a minute) the card shows N+1 deals, 1 not final yet (a guest's deal is counted on the card as still open to dispute for 7 days; the guest screen says so, and that the seller's history is shared by every guest); try a dispute and read the plain refusal; then repeat from a second Mac or
 a second home folder at the same time; stop in the middle of a deal, wait for the instance to scale to zero, and continue.
 Record each screen's text and every defect. Not run until the services are live and Steven has given his go.
 
-## 8. Replacing a seller (the guest-deal limit, or any reason to start over) — manual, needs Ethan's approval each time
+## 8. Replacing a seller (the guest-deal limit, rolling out the shared book, or any reason to start over) — manual, needs Ethan's approval each time
+
+**Rolling out the shared book (DESIGN.md 3d) needs this for both sellers first:** the live bases were forked once already, so the witness has
+accepted checkpoints past them and a shared book restored from them would be refused (409) from its first tick.
 
 A hosted seller's one shared book takes 100 guest deals; then it refuses new ones ("this demo seller has reached its limit ..."). A reset to the
 seed is not possible (the witness refuses checkpoints that do not continue its last one, HTTP 409), so a seller is replaced by a new identity:
