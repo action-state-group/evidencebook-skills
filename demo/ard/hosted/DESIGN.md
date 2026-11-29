@@ -287,10 +287,19 @@ appears in a `run:` line; no secret and no key (`credentials_json`) anywhere: au
 |---|---|
 | GitHub `action-state-group/evidencebook-skills` | An environment named `hosted-sellers` with required reviewers (Steven and Ethan) and a deployment-branch policy of `main` only (so the workflow definition that runs is main's, whatever `ref` is built) |
 | GitHub, repository (or environment) variables, not secrets | `HOSTED_WIF_PROVIDER` = `projects/<fluxxom project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`; `HOSTED_DEPLOY_SA` = the service account's email |
-| GCP `fluxxom`: Workload Identity pool and an OIDC provider | Issuer `https://token.actions.githubusercontent.com`; attribute mapping `google.subject=assertion.sub`, `attribute.repository=assertion.repository`, `attribute.environment=assertion.environment`; attribute condition `assertion.repository == "action-state-group/evidencebook-skills" && assertion.environment == "hosted-sellers"` |
+| GCP `fluxxom`: an OIDC provider (`evidencebook-skills-hosted`) in the existing Workload Identity pool `github` (done, verified) | Issuer `https://token.actions.githubusercontent.com`; attribute mapping `google.subject=assertion.sub`, `attribute.repository=assertion.repository`, `attribute.environment=assertion.environment`; attribute condition `assertion.repository == "action-state-group/evidencebook-skills" && assertion.environment == "hosted-sellers"` |
 | GCP `fluxxom`: a deploy service account (for example `hosted-sellers-deploy`) | `roles/iam.workloadIdentityUser` on it for the principal set of that pool's `attribute.repository/action-state-group/evidencebook-skills` |
-| The deploy service account's roles | `roles/run.developer` on the project (it includes `run.services.create`, `get`, `update` and no IAM policy permission: read from `gcloud iam roles describe`); `roles/artifactregistry.writer` on the `ard-demo` repository (`uploadArtifacts`, `repositories.get`: read the same way); `roles/iam.serviceAccountUser` on the Cloud Run runtime service account (Cloud Run needs `iam.serviceAccounts.actAs` to deploy a service that runs as it; not exercised until the first run) |
+| The deploy service account's roles | `roles/run.developer` on the project (it includes `run.services.create`, `get`, `update` and no IAM policy permission: read from `gcloud iam roles describe`); `roles/artifactregistry.writer` on the `ard-demo` repository (`uploadArtifacts`, `repositories.get`: read the same way); `roles/iam.serviceAccountUser` on the runtime service account `ard-seller-runtime@fluxxom.iam.gserviceaccount.com` (Cloud Run needs `iam.serviceAccounts.actAs` to deploy a service that runs as it; present, read from the account's policy; not exercised until the first run) |
 | GCP APIs | `iamcredentials.googleapis.com` and `sts.googleapis.com` enabled (an Editor can) |
 
 The pool, provider, service account and every binding are IAM changes: Steven's (Owner). Until they exist the workflow fails at the
 auth step and changes nothing.
+
+**State of the settings (Steven's go and Owner steps done 2026-11-29; read back by this lane with `gcloud` and `gh api`, none created by it):**
+the `hosted-sellers` environment (reviewers StevenMih and ethanyzhang, branch policy `main`), the two repository variables, the provider
+`evidencebook-skills-hosted` in the existing pool `github` (state ACTIVE, the repository and environment condition and the mapping as
+in the table), the deploy account with its three roles, the runtime account `ard-seller-runtime` (object admin on the state bucket
+only), the repository `ard-demo`, the bucket (private, public access prevented, `fork/` one-day lifecycle) and the budget.
+Coordinator decision (company-internal-all#162): every service and job carries `--labels app=ard-demo` (the budget counts only labeled
+resources) and runs as `ard-seller-runtime`, so it does not run as the compute default account, which has Editor and secret access
+across fluxxom. The compute-account `serviceAccountUser` binding on the deploy account can be dropped once a deploy has used the runtime account.

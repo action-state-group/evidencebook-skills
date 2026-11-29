@@ -74,3 +74,11 @@ def test_the_ci_image_job_builds_and_smokes_but_never_pushes_or_authenticates():
     for bad in ("docker push", "gcloud", "google-github-actions", "secrets.", "id-token"):
         assert bad not in text and bad not in str(job.get("permissions", ""))
     assert "permissions" not in job or job["permissions"] in (None, {"contents": "read"})  # the workflow's read-only default
+
+
+def test_every_deployed_service_is_labeled_and_runs_as_the_bucket_only_account():
+    text = WF.read_text()
+    assert "--labels app=ard-demo" in text
+    assert 'RUNTIME_SA: ard-seller-runtime@fluxxom.iam.gserviceaccount.com' in text and '--service-account "$RUNTIME_SA"' in text
+    deploy = (WF.parents[2] / "demo" / "ard" / "hosted" / "DEPLOY.md").read_text()
+    assert deploy.count("--labels app=ard-demo") >= 3 and deploy.count("--service-account ard-seller-runtime@") >= 2

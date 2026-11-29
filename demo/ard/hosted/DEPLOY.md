@@ -13,6 +13,16 @@ public surface and the spend. Project `fluxxom`, region `us-central1`; `SELLER` 
 | Public access to each service, if `--no-invoker-iam-check` is refused to an Editor: `allUsers` with `roles/run.invoker` | Steven (Owner) |
 | A budget alert at 20 USD on the billing account | Steven or a billing admin |
 
+## 0. Already done (Steven's go, 2026-11-29; Sherlock2 ran the Owner steps as Steven; verified read-only by this lane)
+
+GitHub environment `hosted-sellers` (reviewers StevenMih and ethanyzhang, deployment branch `main` only) and the variables
+`HOSTED_WIF_PROVIDER` and `HOSTED_DEPLOY_SA`; in fluxxom the OIDC provider `evidencebook-skills-hosted` in the existing `github`
+pool (condition: this repository and the `hosted-sellers` environment), the service account `hosted-sellers-deploy` (workload
+identity user for the repository, `run.developer` on the project, `artifactregistry.writer` on `ard-demo`, `serviceAccountUser`
+on `ard-seller-runtime`), the runtime account `ard-seller-runtime` (object admin on the state bucket only), the Artifact Registry
+repository `ard-demo`, the private bucket `gs://fluxxom-ard-demo-state` (public access prevented, `fork/` deleted after 1 day) and
+the budget `ard-demo-sellers` (20 USD, filtered on the label `app=ard-demo`). Section 1 below is what to repeat to rebuild them.
+
 ## 1. One-time project set-up (Editor)
 
 ```
@@ -43,6 +53,7 @@ versions and commits, and the demo commit, into the image (`/build.json` reports
 
 ```
 gcloud run jobs create seed-SELLER --image $IMAGE --region us-central1 --memory 2Gi --task-timeout 900 \
+  --service-account ard-seller-runtime@fluxxom.iam.gserviceaccount.com --labels app=ard-demo \
   --set-env-vars ARD_HOSTED_BUCKET=fluxxom-ard-demo-state --args seed,SELLER
 gcloud run jobs execute seed-SELLER --region us-central1 --wait
 ```
@@ -56,11 +67,12 @@ rerun the job, scale up.
 ```
 gcloud run deploy SELLER --image $IMAGE --region us-central1 --args serve,SELLER \
   --min-instances 0 --max-instances 1 --concurrency 20 --timeout 120 --cpu 1 --memory 2Gi \
+  --service-account ard-seller-runtime@fluxxom.iam.gserviceaccount.com --labels app=ard-demo \
   --set-env-vars ARD_HOSTED_BUCKET=fluxxom-ard-demo-state,ARD_HOSTED_ORIGIN=https://SELLER-svc.yzhang.io,ARD_HOSTED_BOOK=fork \
   --no-invoker-iam-check
 ```
 
-Request-based billing (the default): no CPU outside a request, which is why all work happens inside the request. If
+Every service and job carries `--labels app=ard-demo`: the 20 USD budget `ard-demo-sellers` filters on that label, so without it the alert never fires. They run as `ard-seller-runtime@fluxxom.iam.gserviceaccount.com`, an account with object admin on the state bucket only, not the project's default compute account (which has Editor). Request-based billing (the default): no CPU outside a request, which is why all work happens inside the request. If
 `--no-invoker-iam-check` is refused, deploy without it and ask Steven for `allUsers` `roles/run.invoker` on the service.
 Check: `curl https://<the *.run.app URL>/healthz` answers `ok`, and `/build.json` names the release.
 
