@@ -165,7 +165,7 @@ jq -c '{proven, rows: (.records | length)}' $QS/inputs.json
 jq -c '.records[] | .fields' $QS/inputs.json
 ```
 
-**Expect:** `"proven":true`, four rows (two import passes and two index records the log keeps), and for each import pass the `statement` with `anomalies`, `gaps` and `refused`. The second pass shows its gap. `proven` means each row's digest was checked in the holder's log at a signed checkpoint. The values on a row are the holder's word.
+**Expect:** `"proven":true`, five rows (the window-open record, two import passes and two index records the log keeps), and for each import pass the `statement` with `anomalies`, `gaps` and `refused`. The second pass shows its gap. `proven` means each row's digest was checked in the holder's log at a signed checkpoint. The values on a row are the holder's word.
 
 ## 4. Run the terms and build the report
 

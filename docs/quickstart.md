@@ -118,6 +118,9 @@ capsulectl store init --profile airline
 {"log_id":"airline-support","spec_version":"capsule-cli-result/v1","status":"initialized","voice":"silent"}
 ```
 
+Before that line, on stderr, capsulectl says the book's window
+(`window: month (calendar months, UTC), closes 7 days after it ends, fixed for this store`).
+
 ## 2. Logs into a book
 
 Your logs hold two kinds of thing, and the book takes each in its own form:
