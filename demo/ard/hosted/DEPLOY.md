@@ -105,6 +105,6 @@ A CAA record, if the zone has one, must allow `pki.goog` and `letsencrypt.org`. 
 
 As a guest does it, on a Mac with only the buyer side installed by the README: install, start the demo, confirm the first screen
 says it found the sellers through DNS-AID and that they are demo sellers run by Action State; run one deal to the end on the
-simulated rail; open Maya's view of the seller's card; try a dispute and read the plain refusal; then repeat from a second Mac or
+simulated rail; open Maya's view of the seller's card and check that after the witness stamps the deal (about a minute) the card shows N+1 deals, 1 not final yet (a guest's deal is counted at once as undecided and turns held only after its 7-day contest window; the guest screen says so, and says the demo book is gone 24 h after the last write); try a dispute and read the plain refusal; then repeat from a second Mac or
 a second home folder at the same time; stop in the middle of a deal, wait for the instance to scale to zero, and continue.
 Record each screen's text and every defect. Not run until the services are live and Steven has given his go.
