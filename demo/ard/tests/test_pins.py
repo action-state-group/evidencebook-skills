@@ -83,8 +83,8 @@ def test_tau2_live_follows_the_latest_release_for_readers_and_main_for_ci():
         assert re.search(rf"repository: action-state-group/{repo}\n\s+ref: main\n", job), repo
     assert not re.search(r"(CAPSULECTL_VERSION|CAPSULE_ENGINE_REF):", job)
     tau2 = (HERE.parent / "tau2-live" / "README.md").read_text()
-    assert "sort -V -r" in tau2 and "@latest" in tau2 and not re.search(r"V=v\d", tau2), \
-        "tau2-live's README resolves the latest release when it runs"
+    assert "sort -V -r" in tau2 and "capsule-engine@$E" in tau2 and "@latest" not in tau2 and not re.search(r"V=v\d", tau2), \
+        "tau2-live's README resolves the latest release and engine tag when it runs, never a fixed one"
 
 
 def test_the_countersigner_is_the_header_capsule_anchor():
