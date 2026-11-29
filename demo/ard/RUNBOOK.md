@@ -1,14 +1,14 @@
 # Reproducing the ARD Deal
 
-This guide runs a two-seller shopping deal on your own Mac, in four Goose windows (Goose is a desktop app for chatting with an AI agent): one buyer agent, two seller agents and the adjudicator's assistant. The buyer finds the sellers through ARD (here a local stand-in registry where sellers list themselves) and reads their signed History cards. In the first deal the cheaper seller ships short, the buyer disputes, and the adjudicator rules against the seller. In the second deal the seller's card and the buyer's own records show that ruling, and the buyer buys from the other seller. The simulated rail is the default; the real rail steps are marked Real.
+This guide runs a two-seller shopping deal on your own Mac, in four Goose windows (Goose is a desktop app for chatting with an AI agent): one buyer agent, two seller agents and the adjudicator's assistant. The buyer finds the sellers through ARD (here a local stand-in registry where sellers list themselves) and reads their signed History cards (each seller's record of its past deals). In the first deal the cheaper seller ships short, the buyer disputes, and the adjudicator rules against the seller. In the second deal the seller's card and the buyer's own records show that ruling, and the buyer buys from the other seller. The simulated rail is the default; the real rail steps are marked Real.
 
 **You need:** a Mac on Apple silicon with an internet connection and its password, and a model for the agents: a Claude Code subscription if you have one (nothing to paste), otherwise a ChatGPT account or an API key (details under "What you need"). One set-up script installs everything else.
 
 **Five words you will meet:**
 
 - *capsulectl*: the command-line tool that seals each deal's records and checks them.
-- *witness*: an outside service that records the time the records existed, so a later change would show.
-- *countersigner*: a service that adds a second signature to the buyer's own copy of a deal's records.
+- *witness*: an outside service that stamps the time your records existed, so any later change to them would show.
+- *countersigner*: a service that adds its own signature to the buyer's copy of a deal's records.
 - *ACP* (Agent Client Protocol): the connection that lets Goose use your Claude Code subscription.
 - *pins*: the exact versions of each piece of software this guide was checked with; the set-up script installs those.
 
@@ -126,13 +126,13 @@ What it does, in order (you do not type these):
 
    - You have a Claude Code subscription: type **1** and press Return. Nothing to paste, nothing to pick in Settings.
    - No Claude Code, but a ChatGPT account: type **2** and press Return; you will pick ChatGPT Codex (a sign-in and one model to choose).
-   - Neither, but an API key (Google, OpenAI or Anthropic): type **2** and press Return; you will pick your provider (you paste the key).
+   - Neither, but an API key (Google, OpenAI, Anthropic and others): type **2** and press Return; you will pick your provider (you paste the key).
 
    The demo's own Goose then opens (maximize its window if it opens small). On its welcome screen click Connect to a Provider, then do the part for your choice:
 
    - **Claude Code (you typed 1):** type `claude` in the search box, pick Claude Code ACP, wait for "ACP adapter found", click Continue.
    - **ChatGPT Codex (you typed 2):** pick ChatGPT Codex and sign in.
-   - **Google, OpenAI or Anthropic (you typed 2):** pick it and paste the API key; only this Goose keeps it.
+   - **Google, OpenAI, Anthropic or another provider with an API key (you typed 2):** pick it and paste the API key; only this Goose keeps it.
    - **Then, for every choice:** a privacy screen follows (untick "Share anonymous usage data" if you like), then click Get Started.
    - **ChatGPT Codex only:** now choose the model gpt-5.6-sol in Settings, Models: Goose presets gpt-5.5, which ChatGPT refuses for a ChatGPT account, so every window's first answer would fail.
    - **Check it:** type `hello` in the chat and wait for an answer, then press Return in the terminal.
