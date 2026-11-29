@@ -118,3 +118,45 @@ def test_a_busy_answer_is_retried_not_a_refusal(monkeypatch, answer, raises):
     else:
         with pytest.raises(RuntimeError):  # retried like an endpoint that is down; a Refused is never retried
             run()
+
+
+def test_a_busy_page_read_is_retried_a_few_times_then_given_up(monkeypatch):
+    calls = []
+
+    def run(*a, **k):
+        calls.append(1)
+        if len(calls) < 3:
+            raise RuntimeError("REFUSED: busy, retry later")
+        return "{}"
+    monkeypatch.setattr(link, "_run", run)
+    monkeypatch.setattr(link.time, "sleep", lambda s: None)
+    lk = link.SellerLink("/tmp", "maya", lambda s: "https://alder-svc.yzhang.io/mcp")
+    assert lk.ard_get("alder", "/cards/alder.json") == b"{}" and len(calls) == 3
+    calls.clear()
+    monkeypatch.setattr(link, "_run", lambda *a, **k: calls.append(1) or (_ for _ in ()).throw(RuntimeError("REFUSED: busy, x")))
+    with pytest.raises(RuntimeError):
+        lk.ard_get("alder", "/cards/alder.json")
+    assert len(calls) == link.ARD_GET_TRIES
+    monkeypatch.setattr(link, "_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("endpoint broke")))
+    with pytest.raises(RuntimeError, match="endpoint broke"):
+        lk.ard_get("alder", "/cards/alder.json")  # only a busy answer is waited out
+
+
+def test_a_reopened_window_keeps_the_hosted_endpoints_discovery_verified(tmp_path, monkeypatch):
+    import finder
+    notes = []
+
+    class Mayas:
+        name = "maya"
+
+        def note(self, kind, statement, **kw):
+            notes.append({"kind": kind, "statement": statement})
+
+        def notes(self, kind):
+            return [n for n in notes if n["kind"] == kind]
+    monkeypatch.setenv("ARD_TRANSPORT", "mcp")
+    monkeypatch.setattr(link, "deal_key", lambda party: None)
+    finder._remember(Mayas(), _decision())
+    finder.attach(tmp_path, Mayas())  # a window opened again, with no new search
+    assert link.links["maya"].endpoint("alder") == "https://alder-svc.yzhang.io/mcp" and link.links["maya"].hosted("alder")
+    assert link.links["maya"].endpoint("kestrel").startswith("http://127.0.0.1:")  # a seller never discovered keeps the stage's

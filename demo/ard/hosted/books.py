@@ -230,9 +230,14 @@ class BookProvider:
 
             def load():
                 book.restore()
-                return self.make_agent(book.home)
+                before_agent = fingerprint(book.home, book.rels)
+                return self.make_agent(book.home), before_agent
             try:
-                e.agent = self._bounded(load, deadline)
+                e.agent, before_agent = self._bounded(load, deadline)
+                # Building the agent stamps (the witness takes a checkpoint, and the chain moves on): that must be committed before the
+                # request can fail, or a refused request would put the book back behind the witness for good (409 for every guest)
+                if fingerprint(book.home, book.rels) != before_agent or book.gen == 0:
+                    self._bounded(lambda: self._commit(book), deadline)
             except BaseException:
                 if charged:
                     self.new_book_refund(address)

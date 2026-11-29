@@ -407,3 +407,14 @@ against the live services.
 - **A card read stamps at most once in 30 seconds** (`STAMP_EVERY_S`): the stamp holds the seller's one lock for a witness round trip (up to 12 s), so a reader
   polling the card cannot starve the guests who are dealing; a read inside the interval gets the current card. The guest wording says "within about a minute".
 - A book over its byte budget answers with a seller-full line, the same wording as the deal limit's ("This demo seller has reached its size limit ...").
+- **Also enforced at the endpoint, not only in the buyer** (review round 1, Codex): a signed `dispute` put is refused at the hosted endpoint (a caller
+  can bypass the buyer's code); a withdrawal of a deal that is not the key's own answers `unknown` and writes nothing (it would otherwise leave a lock
+  file and a marker no quota counts, and would tell another key's deal from none); a retry of a file already held is not refused at the file cap; a deal
+  counts against the limit only once the seller *took* its offer (its own `handled` mark, written for a verified offer), so an offer file a key writes
+  for free never counts and is dropped with its binding after 15 minutes.
+- **What construction stamps is committed first** (review round 1, Codex P1): building the agent stamps (the chain moves on), so `serve` commits the book
+  right after the load, before the request's own work can fail and put the book back behind the witness.
+- **Buyer side:** the endpoints a discovery verified are kept in Maya's own records (`ard_seller_endpoints`), so a window opened again keeps a hosted seller
+  hosted (its deals' files and the dispute refusal); a busy page read (`ard_get`) is retried a few times with a pause.
+- **Rollout and replacement:** the redeploy hands scaling back to Cloud Run (`--scaling=auto`) because a service scaled to 0 by the kill switch or a
+  replacement keeps manual scaling over a revision's own limits.

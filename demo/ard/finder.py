@@ -45,6 +45,7 @@ def find(home: Path, maya, text: str = stage.QUERY) -> Found:
         for e in entries:
             if isinstance(e, dict):
                 e["hosted"] = e.get("id") in d.hosted
+        _remember(maya, d)
         return Found(entries, "dns-aid", screens.discovery_lines("dns-aid", dom, d.finding.asked(list(d.endpoints)), [],
                                                                    stage.REGISTRY_URL, text, sorted(d.hosted)),
                      f"dns-aid:{dom}", tuple(sorted(d.hosted)))
@@ -53,7 +54,26 @@ def find(home: Path, maya, text: str = stage.QUERY) -> Found:
                                                                stage.REGISTRY_URL, text), stage.REGISTRY_URL)
 
 
+#: Maya's own note of the endpoints her last discovery verified (a window opened again uses them, not the stage's table).
+ENDPOINTS_NOTE = "ard_seller_endpoints"
+
+
+def _remember(maya, d: dnsaid.Decision) -> None:
+    """Keep the endpoints DNS returned, so a hosted seller is still a hosted seller after the window is closed and opened again
+    (its deals are restored from Maya's records; their files must go to the hosted endpoint, and a dispute must still be refused)."""
+    note = getattr(maya, "note", None)
+    if note is not None:
+        note(ENDPOINTS_NOTE, {"endpoints": dict(d.endpoints), "hosted": sorted(d.hosted)})
+
+
+def _remembered(maya) -> dict[str, str]:
+    notes = getattr(maya, "notes", None)
+    found = notes(ENDPOINTS_NOTE) if notes is not None else []
+    return dict(found[-1]["statement"]["endpoints"]) if found else {}
+
+
 def attach(home: Path, maya) -> None:
-    """Set up Maya's link to the sellers on the stage's own endpoints, as soon as she has a window: a window opened
-    again picks up what a seller sent while it was closed without a new search."""
-    link.use(home, maya.name, stage.MCP_URLS.get, link.deal_key(maya) if wire.transport() == "mcp" else None)
+    """Set up Maya's link to the sellers, as soon as she has a window: on the endpoints her last discovery verified, else on the
+    stage's own. A window opened again picks up what a seller sent while it was closed without a new search."""
+    endpoints = {**stage.MCP_URLS, **_remembered(maya)}
+    link.use(home, maya.name, endpoints.get, link.deal_key(maya) if wire.transport() == "mcp" else None)

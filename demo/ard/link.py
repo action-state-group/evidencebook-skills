@@ -81,6 +81,7 @@ async def _call(url: str, tool: str, args: dict, private=None) -> str:
 
 #: What a hosted seller answers when it cannot take a call now (hosted/endpoint.py): retried, never a refusal of the file.
 BUSY = "REFUSED: busy"
+ARD_GET_TRIES, ARD_GET_PAUSE_S = 4, 3.0  # a page read waits out a busy answer for up to about 18 s in all
 
 
 class SellerLink:
@@ -203,7 +204,14 @@ class SellerLink:
 
     def ard_get(self, seller: str, path: str) -> bytes:
         """A page of the seller's own ARD origin, fetched from its MCP endpoint (its entry and its signed terms)."""
-        return _run(_call, self._url(seller), "ard_get", {"path": path}, self.private).encode()
+        for attempt in range(ARD_GET_TRIES):  # a hosted seller that is busy with another request answers busy: try again, a few times
+            try:
+                return _run(_call, self._url(seller), "ard_get", {"path": path}, self.private).encode()
+            except RuntimeError as exc:
+                if not str(exc).startswith(BUSY) or attempt == ARD_GET_TRIES - 1:
+                    raise
+                time.sleep(ARD_GET_PAUSE_S * (attempt + 1))
+        raise AssertionError("unreachable")
 
     def withdraw(self, seller: str, deal_id: str) -> str:
         """Take back an offer (and its ``from``): ``withdrawn``, ``already_accepted`` or ``unknown``; ``uncertain``

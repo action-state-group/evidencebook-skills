@@ -31,7 +31,14 @@ DEAL_STARTS_PER_ADDRESS_DAY, DEAL_STARTS_PER_SELLER_DAY = 30, 400  # a workshop 
 LIMIT_LINE = ("This demo seller has reached its limit of {n} guest deals. A new demo seller, with a new key and fresh records, "
               "replaces it; try again once it is listed.")
 KEY_LINE = "This demo seller takes {n} deals in 24 hours from one buyer key; try again later."
+screens_HOSTED_NO_DISPUTE = "The guest run does not include disputes: this is a demo seller."  # screens.HOSTED_NO_DISPUTE (the buyer's)
 CARD = re.compile(r"/cards/([a-z0-9-]+)\.json")
+
+
+def _handled(home: Path, seller: str, deal_id: str) -> bool:
+    """Whether the seller took this deal's offer: its own mark (``flow.SellerAgent`` writes it only for an offer it verified). A junk
+    offer a key can write for free is never handled, so it never counts against the limit and is dropped."""
+    return (home / seller / "handled" / f"{deal_id}.offer").is_file()
 
 
 def _bindings(home: Path, seller: str) -> dict[str, tuple[str, float]]:
@@ -56,7 +63,7 @@ def _prune_bare_bindings(home: Path, seller: str, now: float) -> None:
     its book) for ever. The deal's own files go with it."""
     wire = home / "stage" / "wire" / seller
     for deal_id, (_key, bound_at) in _bindings(home, seller).items():
-        if now - bound_at > BARE_BINDING_S and not (wire / f"{deal_id}.offer.json").is_file():
+        if now - bound_at > BARE_BINDING_S and not _handled(home, seller, deal_id):
             for f in wire.glob(f"{deal_id}.*"):
                 f.unlink(missing_ok=True)
 
@@ -68,8 +75,7 @@ def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: fl
     now = time.time() if now is None else now
     _prune_bare_bindings(home, seller, now)
     bound = _bindings(home, seller)
-    wire_dir = home / "stage" / "wire" / seller
-    offered = sum(1 for d in bound if (wire_dir / f"{d}.offer.json").is_file())
+    offered = sum(1 for d in bound if _handled(home, seller, d))
     if kind in ("from", "offer") and deal_id not in bound:
         if offered >= MAX_GUEST_DEALS:
             raise Refused(LIMIT_LINE.format(n=MAX_GUEST_DEALS))
@@ -77,7 +83,7 @@ def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: fl
             raise Refused(KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY))
     wire = home / "stage" / "wire" / seller
     mine = sum(1 for f in wire.glob("deal-*.json") if bound.get(f.name.split(".")[0], ("",))[0] == caller) if wire.is_dir() else 0
-    if mine >= MAX_FILES_PER_KEY:
+    if mine >= MAX_FILES_PER_KEY and not (wire / f"{deal_id}.{kind}.json").is_file():  # a retry of a file already held is not a new one
         raise Refused(f"a guest key may hold at most {MAX_FILES_PER_KEY} files")
 
 
@@ -114,6 +120,8 @@ class HostedEndpoint(SellerEndpoint):
             raise  # an error answer, not a refusal: the buyer retries it, and nothing was acknowledged
 
     def put(self, deal_id, kind, content, caller=None):
+        if kind == "dispute":  # the hosted adjudicator is not built: the guest run ends at the deal, whatever the buyer's code does
+            raise Refused(screens_HOSTED_NO_DISPUTE)
         binding = kind in ("from", "offer")
 
         def work(inner: SellerEndpoint) -> str:
@@ -140,8 +148,15 @@ class HostedEndpoint(SellerEndpoint):
             raise Refused("no such file") from None
 
     def withdraw(self, deal_id, caller=None):
+        def work(inner: SellerEndpoint) -> str:
+            # a deal that is not this key's is "unknown", and nothing is written for it: a withdrawal leaves a lock file and a marker
+            # that no quota counts, so an unbound id must not reach it (and the answer must not tell another key's deal from none)
+            bound = _bindings(inner.home, self.seller).get(deal_id)
+            if bound is None or bound[0] != self._caller(caller):
+                return "unknown"
+            return inner.withdraw(deal_id, caller)
         try:
-            return self._run(caller, False, lambda inner: inner.withdraw(deal_id, caller))
+            return self._run(caller, False, work)
         except bk.NoBook:
             return "unknown"
 

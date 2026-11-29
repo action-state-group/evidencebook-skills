@@ -98,8 +98,7 @@ def test_guests_share_one_book_and_see_only_their_own_deals(tmp_path):
     assert json.loads(e.get("deal-00000001", "agree", "maya", K1)) == {"deal": "deal-00000001"}
     with pytest.raises(Refused):  # K2 cannot read K1's file
         e.get("deal-00000001", "agree", "maya", K2)
-    with pytest.raises(Refused):  # nor take K1's offer back
-        e.withdraw("deal-00000001", K2)
+    assert e.withdraw("deal-00000001", K2) == "unknown"  # nor take K1's offer back (and it is not told from no deal)
 
 
 def test_a_key_may_start_three_deals_a_day(tmp_path):
@@ -119,8 +118,9 @@ def test_the_per_key_day_window_slides(tmp_path):
     ep._caps(home_of(p), "alder", "from", "deal-000000aa", K1, now=time.time() + ep.DAY_S + 5)  # a day later: allowed
 
 
-def _offer(p, deal):  # a deal counts against the limit once its offer is in
-    (home_of(p) / "stage" / "wire" / "alder" / f"{deal}.offer.json").write_text("{}")
+def _offer(p, deal):  # a deal counts against the limit once the seller took its offer (its own mark, written for a verified offer only)
+    (home_of(p) / "alder" / "handled").mkdir(parents=True, exist_ok=True)
+    (home_of(p) / "alder" / "handled" / f"{deal}.offer").write_text("")
 
 
 def test_the_shared_book_stops_at_its_guest_deal_limit_with_a_plain_line(tmp_path, monkeypatch):
@@ -146,6 +146,14 @@ def test_bare_bindings_do_not_spend_the_deal_limit_and_are_dropped(tmp_path, mon
     assert len(list(wire.glob("deal-*.key.bound"))) == 6
     ep._caps(home_of(p), "alder", "from", "deal-000000ff", "e" * 64, now=time.time() + ep.BARE_BINDING_S + 5)
     assert not list(wire.glob("deal-0000000*.key.bound")) and not list(wire.glob("deal-0000000*.from.json"))  # dropped with their files
+
+
+def test_a_junk_offer_a_key_writes_for_free_is_not_a_deal(tmp_path):
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    e.put("deal-00000001", "offer", json.dumps({"record": {"key_id": K1}}), K1)  # stored, never taken by the seller
+    ep._caps(home_of(p), "alder", "from", "deal-00000002", K2, now=time.time() + ep.BARE_BINDING_S + 5)
+    assert not (home_of(p) / "stage" / "wire" / "alder" / "deal-00000001.key.bound").exists()  # dropped with its files
 
 
 def test_a_deal_with_an_offer_is_not_dropped(tmp_path):
@@ -195,3 +203,33 @@ def test_a_card_read_is_made_after_a_fresh_stamp_from_the_shared_book(tmp_path):
     p.make_agent = Stamping
     assert "after the stamp" in e.ard("/cards/alder.json", K1)  # a key with no deal reads the shared book's card too
     assert "after the stamp" in e.ard("/cards/alder.json", K2)
+
+
+def test_a_dispute_is_refused_at_the_endpoint_whatever_the_buyer_does(tmp_path):
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    with pytest.raises(Refused, match="The guest run does not include disputes: this is a demo seller."):
+        e.put("deal-00000001", "dispute", "{}", K1)
+    assert not (home_of(p) / "stage" / "wire" / "alder" / "deal-00000001.dispute.json").exists()
+
+
+def test_withdrawing_an_unknown_deal_writes_nothing_and_does_not_tell_it_from_another_keys(tmp_path):
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    e.put("deal-00000001", "offer", json.dumps({"record": {"key_id": K1}}), K1)
+    wire = home_of(p) / "stage" / "wire" / "alder"
+    before = sorted(f.name for f in wire.iterdir())
+    for i in range(20):
+        assert e.withdraw(f"deal-ffffff{i:02x}", K2) == "unknown"
+    assert e.withdraw("deal-00000001", K2) == "unknown"  # another key's deal answers the same
+    assert sorted(f.name for f in wire.iterdir()) == before  # no lock file, no marker
+    assert e.withdraw("deal-00000001", K1) in ("withdrawn", "already_accepted")  # its own works
+
+
+def test_a_retry_of_a_file_already_held_is_not_refused_at_the_file_cap(tmp_path, monkeypatch):
+    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", 2)
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    wire = home_of(p) / "stage" / "wire" / "alder"
+    (wire / "deal-00000001.paid.json").write_text("{}")  # the second file: the key is at its cap
+    e.put("deal-00000001", "from", FROM, K1)  # the first file again (an acknowledgement was lost): accepted, not a new file

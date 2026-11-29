@@ -350,3 +350,24 @@ def test_a_failed_request_cannot_remove_an_entry_another_request_loaded(tmp_path
     p._unpin(name2, e2)
     p._unpin(name, e)          # the first (failed) request's pin is the last: the loaded entry stays
     assert p._loaded.get(K1) is e
+
+
+def test_what_building_the_agent_stamped_is_committed_even_if_the_request_then_fails(tmp_path):
+    """A cold instance's agent stamps at construction (the witness's chain moves on). If a refused request then threw that away, the
+    book would be behind the witness for good: the stamp is committed before the work runs."""
+    class Stamps(FakeAgent):
+        def __init__(self, home):
+            super().__init__(home)
+            (home / "alder" / "stamped-at-construction").write_text("checkpoint 137")
+    store = state.LocalStore(tmp_path / "bucket")
+    make_home(tmp_path / "seed")
+    state.Book(store, "alder", tmp_path / "seed").publish_base()
+    p = bk.BookProvider(store, "alder", tmp_path / "i1", Stamps, mode="shared")
+
+    def refused(h):
+        raise ValueError("refused")
+    with pytest.raises(ValueError):
+        p.serve(K1, True, refused)
+    p2 = bk.BookProvider(store, "alder", tmp_path / "i2", FakeAgent, mode="shared")  # the next instance
+    p2.serve(K1, False, lambda h: None)
+    assert (p2._loaded["shared"].book.home / "alder" / "stamped-at-construction").read_text() == "checkpoint 137"
