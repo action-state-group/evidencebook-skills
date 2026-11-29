@@ -48,12 +48,12 @@ Three runs to show, each typed by hand in the windows, step numbers as in "The r
 1. **Happy path: a stranger's agent buys on evidence alone.** Start from a finished scenario 2 or 3 (the ruling against Kestrel is in Maya's records). Steps 13 to 16: Maya orders again and Alder is the one that passes; she buys from Alder and says she received it; her History card and receipt (step 15); the countersign upgrade (step 16).
    **Notice:** she buys on the sellers' signed cards and her own records alone, and the demo's countersigner countersigns her record of the deal (the operator runs it, so it is not independent of the parties).
 
-   **Expect:** Maya refuses Kestrel (she holds a ruling against it) and accepts Alder, and after the countersign upgrade her receipt says the deal was countersigned by the demo's countersigner.
+   **Expect:** Maya refuses Kestrel (she holds a ruling against it) and accepts Alder, and after the countersign upgrade her receipt says the deal was countersigned by the demo's countersigner, which is not independent of the parties.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** step 13's assessment reads Kestrel "NO: you hold a ruling against this seller …" and Alder "GO"; step 16 reads "Countersigned by the demo's countersigner at …" and the page's COUNTERSIGNED stamp says so.
+   **Exact wording:** step 13's assessment reads Kestrel "NO: you hold a ruling against this seller …" and Alder "GO"; step 16 reads "Countersigned by the demo's countersigner at …" and the page's COUNTERSIGNED stamp says so, with "Its directory entry does not list it as independent of the parties."
 
    </details>
 
