@@ -7,6 +7,7 @@ file with its own witness as the trust root, and the e2e's next assessment read 
 whose receipt had verified: GO became LIMIT."""
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import shutil
@@ -91,3 +92,14 @@ def test_a_refused_pack_leaves_no_folder_behind(work):
     with pytest.raises(packs.PackError):
         packs.compile_source("not: a pack\n", "9.9.9", work)
     assert not [p for p in work.glob("v9.9.9-*")]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_forked_child_that_ends_leaves_its_parents_folders(work):
+    mine = compiled(LOCAL, work)
+    pid = os.fork()
+    if pid == 0:  # the child ends: the exit hooks it inherited run, then it leaves without pytest's cleanup
+        atexit._run_exitfuncs()
+        os._exit(0)
+    _, status = os.waitpid(pid, 0)
+    assert status == 0 and trust_roots(mine) == [LOCAL]

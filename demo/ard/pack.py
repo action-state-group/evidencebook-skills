@@ -68,7 +68,8 @@ def threshold(source: str) -> int:
 
 
 #: The folders this process compiled into, removed when it ends (:func:`compile_source`), with the process that made
-#: them: a forked child ends with its parent's list and must not remove the parent's folders.
+#: them: a forked child ends with its parent's list and must not remove the parent's folders. The other direction holds
+#: too: a Pack is read by the process that compiled it, so a child that outlives its parent must compile its own.
 _OWN: list[tuple[int, Path]] = []
 
 
@@ -90,7 +91,8 @@ def compile_source(text: str, version: str, work: Path | None = None) -> Pack:
     time, so a folder shared by version let another process of the checkout (a hand run on the hosted witness, say)
     rewrite it with its own witness as the trust root under a run that trusts another, and the run's next assessment
     read ``card-witnessed`` as failed on a card whose receipt verified (evidencebook-skills#531). The folder goes when
-    this process ends; one a killed process left stays under the gitignored ``demo-ard/``."""
+    this process ends; one a killed process left stays under the gitignored ``demo-ard/``, as does the shared
+    ``v<version>`` folder older checkouts made, which nothing reads any more."""
     root = skills_checkout()
     # ARD_PACK_WORK names a subfolder of demo-ard/ to keep one process's folders apart from another's (the test workers).
     parent = work or root / "demo-ard" / os.environ.get("ARD_PACK_WORK", "")
