@@ -41,8 +41,8 @@ ASSESSMENT_NOTE = ("the agent's assessment of each seller; the presenter's pick 
                    "and nothing is paid above a seller's limit")
 #: Said wherever a seller's card is shown as signed or time-stamped: its first deals are the seed's sample history, so a
 #: witnessed count never reads as real trade (the twin's plan review, checked by the coordinator, 2026-11-25).
-#: The one line a seller's window shows for a question no other tool answers: the agent's own text never reaches the
-#: person there (goose/locked/lock.py), so without it such a question would end in a blank reply (Sherlock2 on #521).
+#: The one line a seller's window gives for a question no other tool answers, so the agent has a fixed line to say
+#: instead of making one up (Sherlock2 on #521).
 SELLER_HELP = "I can show what happened since your last look, your History card, or your receipt. Ask for one of those."
 
 
