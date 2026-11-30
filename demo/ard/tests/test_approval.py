@@ -384,8 +384,16 @@ def test_the_search_s_limit_dialogs_by_typed_reply_ask_one_amount_at_a_time_and_
         monkeypatch, record):
     # Kimi's round 1 on #572 (the search's yes path on the Claude Code route: results, then the question, then the
     # outcome by ard_confirm with the typed reply sealed beside the dialog's words), with two amounts (#562): the second
-    # question waits for its own reply, and the first reply never answers it
-    no_form(monkeypatch)
+    # question waits for its own reply, and the first reply never answers it. A window that showed no form for the first
+    # dialog is not asked a form again for the second: the hand run found the call's request already answered then, and
+    # the client was handed a form it cannot draw
+    asked = []
+
+    def one_form_try(*a):
+        asked.append(a[0])
+        assert len(asked) == 1, f"a form was asked again for {a[0]!r} after the window showed none"
+        return ds.NOT_SHOWN
+    monkeypatch.setattr(ds, "_form_answer", one_form_try)
     ctx = types.SimpleNamespace(request_context=types.SimpleNamespace(meta={"agent-session-id": "chat-1"}, session=None),
                                 request_id="1")
     real = ds._run_job

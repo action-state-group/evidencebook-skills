@@ -195,8 +195,15 @@ def dialog_answer(title: str, text: str, yes: str, no: str = "Cancel") -> str:
     the window's agent neither sees the answer before the tool returns nor has any tool that gives one. It is asked
     once: Goose ends a form after 5 minutes (:data:`FORM_LIMIT_S`) and fails the call, so it cannot be shown again.
     Where the window cannot show a form, Maya's dialog is asked by typed reply instead (:func:`_typed_answer`)."""
+    job = getattr(_call, "job", None)
+    if job is not None and job.typed_window and ROLE == BUYER:
+        # An earlier dialog of this same call showed no form: the next one is asked by typed reply at once. Asking the
+        # form again would go to a request the call has already answered (no back-channel), and the client would be
+        # handed a form it cannot draw (#562: the 7-day dialog after the per-order one).
+        return _typed_answer(title, text, yes, no)
     how = _form_answer(title, text, yes, no)
-    if how == NOT_SHOWN and ROLE == BUYER and getattr(_call, "job", None) is not None:  # ard_confirm is Maya's
+    if how == NOT_SHOWN and ROLE == BUYER and job is not None:  # ard_confirm is Maya's
+        job.typed_window = True
         return _typed_answer(title, text, yes, no)
     return how
 
@@ -567,6 +574,7 @@ class _Job:
         self.done = threading.Event()
         self.question: tuple[str, str, str, str] | None = None
         self.read: str | None = None  # the typed reply that was not the answer, when the question is put again
+        self.typed_window = False  # a dialog of this call showed no form, so the window can only be asked by typed reply
         self.kind = "typed"  # what the pause asks: "typed" (the question in the chat) or "form" (a form round)
         self.form: tuple[str, dict] | None = None
         self.replied = threading.Event()
