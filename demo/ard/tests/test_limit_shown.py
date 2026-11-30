@@ -328,7 +328,7 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     assert out.endswith("Your spending limits: 4,500 msat for any one order; 4,800 msat in total over 7 days. Each payment "
                         "is checked against them.")
     # one yes sets one limit and nothing more (#413): said in the tool's description, never in its result (#642)
-    assert "wait for their next request" in ds.ard_set_limit.__doc__ and "wait for her next request" not in out
+    assert "wait for their next request" in " ".join(ds.ard_set_limit.__doc__.split()) and "wait for her next request" not in out
     assert ds.NO_LIMIT_TO_SET not in ds.ard_find_sellers(s.ask)  # set: no question again
     before = len(dialogs)
     ds.ard_find_sellers(s.ask, 9000, 9500)  # both are set: the search never asks again, and never changes them
@@ -470,7 +470,7 @@ def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch)
     # #642: what the agent does is ard_pay's description; the result carries no instruction it would repeat to Maya
     for instruction in ("Never offer to change her spending limit", "call ard_pay again", "Do not retry", "Tell Maya"):
         assert instruction not in out
-        assert instruction in ds.ard_pay.__doc__ or instruction.lower() in ds.ard_pay.__doc__.lower()
+        assert instruction.lower() in ds._PAY.lower()
 
     # her ask for the order again, then the payment again: the dialog opens at once, with no question in chat first (#584:
     # the dialog is the one confirmation; before it the next call refused and had the agent ask her)
@@ -486,7 +486,7 @@ def test_a_declined_payment_no_rule_held_is_told_as_a_statement_and_the_next_cal
 
     out, _ = _held_pay(monkeypatch, ds.NO, hold=False)
     assert "agent.log" not in out and 'Say if you want to order from Alder Print Co. again, or choose the other seller."' in out
-    assert 'Tell Maya, in one statement and no question: "Nothing was paid. Say if' in out  # no hold, no reasons to list
+    assert 'The statement: "Nothing was paid. Say if' in out and "Tell Maya" not in out  # no hold, no reasons to list
     assert "?" not in out and "confirm with her first" not in out
     again = ds.ard_pay("alder")
     assert ds.session().asked == ["Approve this payment", "Approve this payment"]
@@ -502,7 +502,7 @@ def test_an_unanswered_dialog_retries_through_the_dialog_not_a_chat_question(mon
     assert ("Nothing was paid. Say if" in out) == (not hold)
     assert "call ard_pay again" not in out
     assert "confirm with her first" not in out and "Ask Maya" not in out
-    assert "Never say she declined it." not in out and "never say she declined it" in ds.ard_pay.__doc__
+    assert "Never say she declined it." not in out and "never say she declined it" in ds._PAY.lower()
 
 
 def test_a_held_order_nobody_answered_is_never_called_a_decline(monkeypatch):

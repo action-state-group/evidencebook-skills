@@ -991,7 +991,7 @@ def ard_set_limit(per_order_msat: int | None = None, weekly_msat: int | None = N
     records, and their card, the assessment and every payment check use it. Never propose a new or higher limit
     yourself, after a held order included: change it only when the person asks for that in their own words. After it
     sets a limit, tell the person what the limit is now and end your turn: one yes sets one limit and nothing more, so
-    wait for their next request (#413)."""
+    wait for their next request."""
     amounts = _proposed(per_order_msat, weekly_msat)
     if not amounts:
         raise RuntimeError("pass the amount the person named, as per_order_msat or weekly_msat")
