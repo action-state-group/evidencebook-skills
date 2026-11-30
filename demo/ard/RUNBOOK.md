@@ -100,7 +100,7 @@ This is sample history, and the payment is simulated: no money moves.
 I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,000 msat for any one order and 3,000 msat over 7 days (a msat is a thousandth of a satoshi: a token amount). Find sellers for me.
 ```
 
-**Expect:** both sellers found (Alder 2,000 msat, Kestrel 1,000 msat), then two dialogs: choose Set limit and Submit on each, and Maya states your two limits. Only one seller found: [Troubleshooting 6](#troubleshooting).
+**Expect:** both sellers found (Alder 2,000 msat, Kestrel 1,000 msat), then two dialogs: choose Set limit and Submit on each, and Maya states your two limits (an amount with no period, such as "under 3,000 msat", is not a limit yet: she asks which one you mean). Only one seller found: [Troubleshooting 6](#troubleshooting).
 
 ### Run 3. Maya's window: the History cards
 
@@ -108,7 +108,7 @@ I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,00
 Show me each seller's History card.
 ```
 
-**Expect:** Alder 15 deals and Kestrel 10, every one as agreed, no disputes.
+**Expect:** Alder 15 deals and Kestrel 10, every one as agreed, no disputes. If the cards say they are not time-stamped, the witness was not reached ([Troubleshooting 2](#troubleshooting)).
 
 ### Run 4. Maya's window: assess the sellers
 
@@ -124,11 +124,11 @@ Assess both sellers.
 Pick Kestrel Print, the cheaper one.
 ```
 
-**Expect:** "Going with Kestrel Print at 1,000 msat. The payment question comes next."
+**Expect:** "Going with Kestrel Print at 1,000 msat. The payment question comes next." She asks you nothing in chat: the payment question itself appears in her window (Run 6).
 
 ### Run 6. Maya's window: answer the payment question
 
-Type nothing: the question is already in her window.
+Type nothing: the question is already in her window (a form waits 5 minutes, a typed reply 10; only your answer releases the payment).
 
 **Expect:** a question about buying from Kestrel Print for 1,000 msat (a first payment, not refundable); choose Buy anyway and Submit, and Maya says the simulated payment succeeded and Kestrel's own record says 150 of 200 badges shipped.
 
@@ -150,7 +150,7 @@ Show my History card.
 What happened with the buyer since then?
 ```
 
-**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling), then the list: deal agreed, payment, 150 of 200 delivered, dispute received.
+**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; the card waits up to about 30 seconds for the witness's stamp, so nothing to retype), then the list: deal agreed, payment, 150 of 200 delivered, dispute received.
 
 ### Run 9. Adjudicator's window: the case
 
@@ -173,6 +173,8 @@ Show the ruling.
 ```
 Check whether each party entered the ruling in its own records.
 ```
+
+Ask in the adjudicator's window, not Maya's: there she can only say she cannot confirm Kestrel Print's side.
 
 **Expect:** the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it ("not time-stamped yet": wait a minute and ask again). Then in Kestrel's window ask `What happened with the buyer since then?` again: its list now ends with the ruling, no refund.
 
@@ -206,7 +208,7 @@ Pick Alder Print Co.
 I received all 200.
 ```
 
-**Expect:** after the first, a held-order dialog: choose Buy anyway and Submit, and Maya says the simulated payment of 2,000 msat succeeded and Alder shipped 200 of 200; after the second, a dialog: choose Received and Submit, and Maya says her statement was sent.
+**Expect:** after the first, a held-order dialog: choose Buy anyway and Submit (with Kestrel's 1,000 msat the 7-day total is 3,000 msat, within her limit), and Maya says the simulated payment of 2,000 msat succeeded and Alder shipped 200 of 200; after the second, a dialog: choose Received and Submit, and Maya says her statement was sent.
 
 ### Run 15. Maya's window: her card and the Alder receipt
 
@@ -218,7 +220,7 @@ Show your History card, then your receipt.
 Open your receipt as a page.
 ```
 
-**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute; the receipt says Alder's deal is met so far, not countersigned yet; the page reads "Going as agreed so far".
+**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute, never "not final yet"; the receipt says Alder's deal is met so far, not countersigned yet; the page reads "Going as agreed so far".
 
 ### Run 16. Maya's window: the countersign upgrade
 
