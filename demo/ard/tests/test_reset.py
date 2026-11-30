@@ -48,7 +48,7 @@ def _use_free_demo_ports(monkeypatch) -> None:
     raise RuntimeError(f"no free demo ports in {band}-{band + 399}")
 
 
-def _holder(tmp: Path, script: str, *args: str, hold: Path | None = None, cwd: Path | None = None,
+def _holder(tmp: Path, script: str, *args: str, hold: Path | None = None, hold_dir: Path | None = None, cwd: Path | None = None,
             ignore_term: bool = False, listen: int | None = None, folder_name: str | None = None,
             options: tuple[str, ...] = ()) -> subprocess.Popen:
     """Python running a script named ``script`` with ``args``: holding ``hold`` open, working in ``cwd``, ignoring
@@ -58,6 +58,8 @@ def _holder(tmp: Path, script: str, *args: str, hold: Path | None = None, cwd: P
         code += "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
     if hold:
         code += f"f = open({str(hold)!r}, 'a')\n"
+    if hold_dir:  # a folder handle, as an app that has the folder open holds
+        code += f"import os\nfd = os.open({str(hold_dir)!r}, os.O_RDONLY)\n"
     if listen:
         code += f"s = socket.socket(); s.bind(('127.0.0.1', {listen})); s.listen()\n"
     code += "print('up', flush=True)\ntime.sleep(60)\n"
@@ -634,7 +636,7 @@ def test_reset_stops_a_countersigner_whose_home_was_renamed_aside(mac, tmp_path)
     finally:
         _done(cs)
     assert not fresh.exists() and held.exists()  # the renamed folder is the operator's, never deleted
-    assert any("renamed or removed" in s and f"pid {cs.pid}" in s for s in said)
+    assert any("renamed aside" in s and f"pid {cs.pid}" in s and str(held / "countersigner") in s for s in said)
 
 
 @needs_lsof
@@ -681,21 +683,60 @@ def test_a_lookalike_the_demo_did_not_start_is_never_an_orphan(mac, tmp_path):
         _done(cs, inline)
 
 
-def test_a_relative_or_unreadable_certificate_argument_is_no_match(monkeypatch):
+def test_a_relative_or_other_certificate_argument_is_no_match(monkeypatch):
     app = reset.countersigner.APP
-    for command in ("", f"p -m uvicorn --factory {app} --ssl-certfile tls.crt", f"p -m uvicorn --factory other:app --ssl-certfile /a/tls.crt"):
-        monkeypatch.setattr(reset.countersigner, "_argv", lambda pid, c=command: c)
+    for argv in ([], ["p", "-m", "uvicorn", "--factory", app, "--ssl-certfile", "tls.crt"],
+                 ["p", "-m", "uvicorn", "--factory", "other:app", "--ssl-certfile", "/a/tls.crt"],
+                 ["p", "-c", f"{app} --ssl-certfile /a/tls.crt"], ["p", "--factory", app, "--ssl-certfile"]):
+        monkeypatch.setattr(reset.countersigner, "_argv_list", lambda pid, a=argv: a)
         monkeypatch.setattr(reset.countersigner, "_cwd", lambda pid: pytest.fail("no match, so no lookup"))
-        assert not reset.countersigner.is_orphan(1)
+        assert not reset.countersigner.is_orphan(1), argv
+
+
+def test_the_certificate_argument_is_read_by_word_not_by_pattern(monkeypatch, tmp_path):
+    # a path holding " --live/countersigner/tls.crt" must not cut the certificate short, so a live home is not an orphan
+    folder = tmp_path / "x --ssl-certfile --live" / "countersigner"
+    folder.mkdir(parents=True)
+    (folder / "tls.crt").write_text("x")
+    (folder / "state.json").write_text(json.dumps({"pid": 7}))
+    argv = ["p", "-m", "uvicorn", "--factory", reset.countersigner.APP, "--ssl-certfile", str(folder / "tls.crt"), "--port", "1"]
+    monkeypatch.setattr(reset.countersigner, "_argv_list", lambda pid: argv)
+    monkeypatch.setattr(reset.countersigner, "_cwd", lambda pid: folder)
+    assert not reset.countersigner.is_orphan(7)
+    monkeypatch.setattr(reset.countersigner, "_cwd", lambda pid: tmp_path)  # but a different folder with its state is
+    (tmp_path / "state.json").write_text(json.dumps([7]))  # not a JSON object: no proof, and no crash
+    assert not reset.countersigner.is_orphan(7)
 
 
 def test_a_failed_working_folder_lookup_is_not_taken_for_no_orphan(monkeypatch):
     app = reset.countersigner.APP
-    monkeypatch.setattr(reset.countersigner, "_argv", lambda pid: f"p -m uvicorn --factory {app} --ssl-certfile /a/tls.crt")
+    monkeypatch.setattr(reset.countersigner, "_argv_list", lambda pid: ["p", "--factory", app, "--ssl-certfile", "/a/tls.crt"])
     monkeypatch.setattr(reset.countersigner.subprocess, "run",
                         lambda *a, **k: types.SimpleNamespace(returncode=1, stdout="", stderr="lsof: WARNING: can't stat() ..."))
     with pytest.raises(reset.countersigner.CountersignerError):
         reset.countersigner.is_orphan(1)
+    monkeypatch.setattr(reset.countersigner.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("lsof")))
+    with pytest.raises(reset.countersigner.CountersignerError):  # lsof missing: the same refusal, never a traceback
+        reset.countersigner.is_orphan(1)
+
+
+@needs_lsof
+def test_a_failed_lookup_while_stopping_refuses_with_what_to_look_for_and_stops_nothing(mac, tmp_path, monkeypatch):
+    home, _, _ = mac
+    cs = _countersigner(tmp_path, home)
+    fresh, held = _rename_aside(home, tmp_path)
+
+    def broken(pid):
+        raise reset.countersigner.CountersignerError("lsof could not read the working folder")
+
+    monkeypatch.setattr(reset.countersigner, "orphan_folder", broken)
+    try:
+        with pytest.raises(reset.ResetRefused) as e:
+            reset.reset(fresh, say=lambda *_: None)
+        assert "stop it by its pid" in str(e.value) and reset.countersigner.APP in str(e.value)
+        assert cs.poll() is None and fresh.exists()
+    finally:
+        _done(cs)
 
 
 @needs_lsof
@@ -704,9 +745,8 @@ def test_a_real_app_holding_the_pages_folder_is_named_and_left_alone(mac, tmp_pa
     home, _, _ = mac
     pages = home / "pages"
     pages.mkdir()
-    held = pages / "receipt.html"
-    held.write_text("x")
-    app = _holder(tmp_path, "claude-app.py", hold=held)
+    held = pages
+    app = _holder(tmp_path, "claude-app.py", hold_dir=pages)
     try:
         with pytest.raises(reset.ResetRefused) as e:
             reset.reset(home, say=lambda *_: None)
