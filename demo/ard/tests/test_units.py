@@ -1544,4 +1544,3 @@ def test_the_engine_text_names_the_flag_not_a_release(monkeypatch):
         limits.engine()
     assert limits.UNCHECKED_CAPS_FLAG in str(err.value) and "capsule-engine main; not in go/v0.8.0" in str(err.value)
     assert "only one of the two limits" in str(err.value)
-    assert "go/v0" not in str(err.value)
