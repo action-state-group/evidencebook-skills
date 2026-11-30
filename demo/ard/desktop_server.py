@@ -1051,8 +1051,8 @@ def ard_confirm_received(seller: str, deal: str = "") -> None:
 def _deal_state(p: pt.Party, deal_id: str) -> None:
     """The deal's rows as her receipt says them now, so the deal's state is the receipt's, never the agent's own word
     ("complete" for a deal still open to dispute, evidencebook-skills#457). A report rests on a checkpoint and her
-    statement was sealed after the last one, so a checkpoint is taken first (as ard_show_card does); a report still not
-    ready says so."""
+    statement was sealed after the last one, so a checkpoint is taken first (as ard_show_card does); a report still
+    unread says why."""
     import receipt
 
     try:

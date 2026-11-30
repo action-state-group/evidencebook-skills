@@ -34,7 +34,8 @@ class Maya:
         self.covered = True
         return {"state": "ticked"}
 
-    wait_checkpoint = stamp
+    def wait_checkpoint(self, seconds=30, say=None):
+        return self.stamp()
 
     def report(self, deal_id):
         if not self.covered:
@@ -102,10 +103,11 @@ def test_another_refusal_is_said_in_capsulectls_own_first_line(tmp_path):
     class P(Maya):
         def report(self, deal_id):
             raise pt.Refused("deal book not found for " + deal_id + "\nmore")
-    out = _text(P(tmp_path))
+    p = P(tmp_path)
+    out = _text(p)
     assert out.startswith("Maya: its receipt for deal 954bfe25 could not be read: the full reason is in Maya's agent log.")
     assert "deal book not found" not in out and "capsulectl" not in out  # the raw refusal stays in the log
-    assert P(tmp_path).stamps == 0  # only the checkpoint refusal cuts a checkpoint
+    assert p.stamps == 0  # only the checkpoint refusal cuts a checkpoint
 
 
 def test_a_countersign_read_that_refuses_says_why(tmp_path):
