@@ -177,6 +177,14 @@ def test_a_seller_whose_boundary_disagrees_with_the_seeds_count_gets_no_false_ro
         card_rows(t, tmp_path, [deal(n) for n in range(1, 6)], seller=True)
 
 
+@pytest.mark.parametrize("text", ["", "soon", "inf", "nan"])
+def test_a_seller_whose_boundary_file_is_unreadable_is_told_to_reset_and_seed(seeded, text):
+    t, tmp_path = seeded
+    (tmp_path / "sample-held-from").write_text(text)
+    with pytest.raises(pages.pt.Refused, match="unreadable: run `python demo.py reset`"):
+        card_rows(t, tmp_path, [deal(1)], seller=True)
+
+
 def test_a_seller_with_no_seed_boundary_is_told_to_seed(seeded):
     t, tmp_path = seeded
     with pytest.raises(pages.pt.Refused, match="demo.py seed"):

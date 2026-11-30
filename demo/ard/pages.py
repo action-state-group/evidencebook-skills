@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import math
 import os
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -251,10 +252,19 @@ def _sample_boundary(name: str) -> float:
     """When the seller's sample history counts from: the seed's ``sample-held-from`` (cast.HELD_FROM), the first minute
     after the sample deals' contest windows end. A seller's card is published only from then (flow wait_sample_held), so no
     deal of the run is agreed before it."""
+    file = home() / HELD_FROM
     try:
-        return float((home() / HELD_FROM).read_text().strip())
-    except (OSError, ValueError):
+        text = file.read_text()
+    except OSError:
         raise pt.Refused("There is no sample history yet: run `python demo.py seed` first.") from None
+    try:
+        at = float(text.strip())
+    except ValueError:
+        at = float("nan")
+    if not math.isfinite(at):  # seed.py returns "already seeded" on a file that exists, so only a reset clears this
+        raise pt.Refused("The demo's sample history record is unreadable: run `python demo.py reset`, then `python demo.py "
+                         "seed` again.")
+    return at
 
 
 def card_page(p: pt.Party, label: str, *, rail: str, seller: bool) -> Path:
