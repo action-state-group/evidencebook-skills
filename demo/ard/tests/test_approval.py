@@ -355,11 +355,16 @@ def ard_test_typed() -> None:
     print(f"answer: {how}{ds.typed_note()!r}")
 
 
-def call_typed(monkeypatch, meta):
-    ctx = types.SimpleNamespace(request_context=types.SimpleNamespace(meta=meta, session=None), request_id="1")
+def call_typed_tool(monkeypatch, tool, meta=None):
+    ctx = types.SimpleNamespace(request_context=types.SimpleNamespace(meta={"agent-session-id": "chat-1"} if meta is None else meta, session=None),
+                                request_id="1")
     real = ds._run_job
     monkeypatch.setattr(ds, "_run_job", lambda job, fn, a, k, c, tok: real(job, fn, a, k, ctx, tok))
-    return ard_test_typed()
+    return tool()
+
+
+def call_typed(monkeypatch, meta):
+    return call_typed_tool(monkeypatch, ard_test_typed, meta)
 
 
 @ds._tool(ds.ROLE)
@@ -412,6 +417,34 @@ def test_the_search_s_limit_dialogs_by_typed_reply_ask_one_amount_at_a_time_and_
     assert "Your spending limits: 2,000 msat for any one order; 3,000 msat in total over 7 days" in out
     assert "'per_order': (2000, " in out and "'weekly': (3000, " in out
     assert "Answered by a typed reply in the chat: Set limit." in out and "Answer: Set limit" in out
+
+
+@ds._tool(ds.ROLE)
+def ard_test_two_dialogs() -> None:
+    """A tool that asks two dialogs in one call, for these tests only."""
+    first = ds.dialog_answer("Set your per-order limit", "Set it?", "Set limit")
+    second = ds.dialog_answer("Set your 7-day limit", "Set it?", "Set limit")
+    print(f"answers: {first} {second}")
+
+
+def test_a_window_that_showed_the_first_form_is_asked_the_second_as_a_form_too(monkeypatch, record):
+    # Codex on #562: typed_window is set only by a fallback, so Goose Desktop (forms drawn) never gets typed replies
+    forms, typed = [], []
+    monkeypatch.setattr(ds, "_form_answer", lambda title, *a: forms.append(title) or "yes")
+    monkeypatch.setattr(ds, "_typed_answer", lambda title, *a: typed.append(title) or "yes")
+    assert "answers: yes yes" in call_typed_tool(monkeypatch, ard_test_two_dialogs)
+    assert forms == ["Set your per-order limit", "Set your 7-day limit"] and typed == []
+
+
+def test_the_typed_fallback_ends_with_its_call_and_the_next_call_tries_a_form_first(monkeypatch, record):
+    forms, typed = [], []
+    monkeypatch.setattr(ds, "_form_answer", lambda title, *a: forms.append(title) or ds.NOT_SHOWN)
+    monkeypatch.setattr(ds, "_typed_answer", lambda title, *a: typed.append(title) or "yes")
+    for _ in range(2):
+        assert "answers: yes yes" in call_typed_tool(monkeypatch, ard_test_two_dialogs)
+    # per call: one form try (the first dialog), then both dialogs by typed reply; the second call starts over
+    assert forms == ["Set your per-order limit"] * 2
+    assert typed == ["Set your per-order limit", "Set your 7-day limit"] * 2
 
 
 def test_without_a_form_the_tool_returns_the_question_and_the_exact_reply(monkeypatch, record):
