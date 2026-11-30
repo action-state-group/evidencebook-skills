@@ -151,3 +151,22 @@ def test_the_card_page_marks_a_sellers_sample_deals_only(monkeypatch, tmp_path, 
     page = pages.card_page(p, "Alder Print Co.", rail="simulated", seller=seller).read_text()
     model = json.loads(page.split('id="history-input">')[1].split("</script>")[0])
     assert sum(1 for r in model["rows"] if r.get("sample")) == sample
+
+
+def test_a_time_with_no_offset_or_a_fraction_is_compared_as_the_instant_it_names():
+    # a listing time without Z joins as UTC, and the oldest deal is the earliest instant, not the earliest string
+    got = view([deal(1, at="2026-11-29T10:00:05Z")], listing=[listed(1, "2026-11-29T10:00:04", "2026-11-29T10:01:00")])
+    assert got["rows"][0]["opened_at"] == "2026-11-29T10:00:04"
+    early, late = deal(1, at="2026-11-29T10:00:00Z"), deal(2, at="2026-11-29T10:00:00.100Z")
+    rows = view([late, early], sample=1)["rows"]
+    assert [(r["record"][:2], r.get("sample")) for r in rows] == [("02", None), ("01", True)]
+    assert view([deal(1, at="2026-11-29T05:00:00-05:00"), deal(2, at="2026-11-29T10:00:01Z")], sample=1)["rows"][1]["sample"]
+
+
+def test_a_buyers_deal_joins_the_buyer_side_listing_and_a_listing_with_no_role_joins_nothing():
+    entry = deal(1, role="bought", at="2026-11-29T10:00:05Z")
+    got = view([entry], listing=[listed(1, "2026-11-29T10:00:04Z", "2026-11-29T10:09:00Z", role="buyer")])["rows"][0]
+    assert (got["opened_at"], got["last_at"]) == ("2026-11-29T10:00:04Z", "2026-11-29T10:09:00Z")
+    bare = {"deal_id": "deal-1", "kind": "deal", "opened_at": "2026-11-29T10:00:04Z", "last_record_at": "2026-11-29T10:09:00Z"}
+    got = view([entry], listing=[bare])["rows"][0]
+    assert got["opened_at"] == got["last_at"] == "2026-11-29T10:00:05Z"

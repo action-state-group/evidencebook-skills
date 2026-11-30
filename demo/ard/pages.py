@@ -18,7 +18,7 @@ and which were made in this run is said to the view with each row's ``sample`` m
 times come from the party's ``deal list --json``.
 
 The view's row input is used, not its card-page input (drawn from a signed card bundle), by agreement with the
-capsule-viewer lane on #681: the rows members ``sample``, ``result`` and ``countersigned`` need the viewer commit that
+capsule-viewer lane on #681: the rows members ``sample``, ``result`` and ``both_sides_signed`` need the viewer commit that
 adds them (capsule-viewer main, picked up through ``setup.sh --main``)."""
 from __future__ import annotations
 
@@ -144,7 +144,9 @@ def _money(amount: dict) -> str:
 
 
 def _when(stamp: str) -> datetime:
-    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    """An RFC 3339 time as an aware datetime; a time with no offset is read as UTC (capsulectl writes UTC)."""
+    at = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 #: How far a deal's ``agreed_at`` (the holder's clock at sealing) may sit outside its log's first and last record times.
@@ -180,9 +182,10 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
     a countersigner's signature and nothing else: no countersigner runs in this History, so it is always ``none``
     (capsule-viewer#681, Sherlock2: Countersigned only from a record naming who countersigned)."""
     times = _deal_times(deals, listing or [])
-    oldest = {d["deal"] for d in sorted(deals, key=lambda d: d["agreed_at"])[:max(sample, 0)]}
+    oldest_first = sorted(deals, key=lambda d: _when(d["agreed_at"]))
+    oldest = {d["deal"] for d in oldest_first[:max(sample, 0)]}
     rows = []
-    for d in sorted(deals, key=lambda d: d["agreed_at"], reverse=True):
+    for d in reversed(oldest_first):
         verb = {"provided": "Sold", "bought": "Bought"}.get(d.get("role", ""), "Deal")
         both = ({"state": "passed", "by": "the other party", "at": d["agreed_at"]}
                 if d.get("happened") == "stamped_by_both" else {"state": "none"})
