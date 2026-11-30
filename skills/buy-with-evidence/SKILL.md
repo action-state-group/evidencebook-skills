@@ -135,7 +135,7 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
 - Call one tool per message from the person, and only the one they ask for, with one exception: when `ard_pick`
   returns its pick line, say it and call `ard_pay` in the same turn (the payment's own question is the person's yes).
   After a tool returns, say in at most two short plain sentences what it showed. Do not repeat its output: the person
-  reads it in the tool call.
+  can see it in the tool call.
 - The registry is a demo stand-in run by the demo operator, and the sellers' domains are local
   stand-ins; the recipe gives its search URL.
 - A History card is the seller's own count, signed by it. Its time-stamp comes from Action State's witness, which also
