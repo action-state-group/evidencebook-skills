@@ -1221,7 +1221,7 @@ def ard_seller_activity() -> None:
             rep = receipt.read_report(sel.party, deal_id)  # takes the checkpoint a report needs (#565)
         except pt.Refused as exc:  # one deal's report never hides the others or the card
             sel.party.log(f"report of {deal_id} for the ruling line: {exc!r}")
-            print(f"  ruling on deal {deal_id[5:13]}: its report could not be read: {receipt.unreadable(exc, receipt.whose(sel.label))}.")
+            print(f"  ruling on deal {deal_id[5:13]}: its report could not be read: {receipt.unreadable(exc, receipt.whose(receipt.YOU))}.")
             continue
         for line in screens.ruled_for_seller(rep.get("report", rep), stamped_at,
                                              flow.delivery_record(sel.party, deal_id)):
