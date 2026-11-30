@@ -148,4 +148,4 @@ def test_the_runbook_steps_8_to_11_never_tell_the_presenter_to_ask_again():
                   text.index("12. In Kestrel's window, type `Show my History card.`")]]
     for part in parts:
         assert not re.search(r"wait a minute|ask the same question again|ask again|ask `Show my History card\.` again|"
-                             r"ask again a minute later", part), re.findall(r".{40}(?:wait a minute|ask again).{20}", part)
+                             r"ask again a minute later|and ask again", part), re.findall(r".{40}(?:wait a minute|ask again).{20}", part)
