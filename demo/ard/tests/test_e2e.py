@@ -686,7 +686,7 @@ def test_a_spending_limit_holds_an_order_before_the_seller_hears_of_it(world, mo
     raised = a.price_msat
     limits.seal(w["maya"], raised, f"Set your spending limit to {raised:,} msat?\nAnswer: Set limit")
     again = pt.Party(w["home"], "maya")
-    assert limits.sealed(again) == raised
+    assert limits.sealed(again) == limits.Limits(raised, raised)
     assert buyer.open_and_pay(w["home"], again, "alder", w["keys"]["alder"], a, w["adj"].named(), pay.FakeRail(),
                               "Pay (test)", answer("no"), lambda *_: None, simulated=True) is None
     held = asked[-1].held

@@ -450,9 +450,9 @@ def test_the_terminal_shows_the_question_and_returns_its_answer(monkeypatch, cap
     assert "This order goes over your 7-day limit\nline\n\nSaved with your answer:\nCARD" in out
 
 
-def _rules(*findings, verdict="escalate", limit=2000):
+def _rules(*findings, verdict="escalate", limit=2000, weekly=None):
     caps = [{"id": "r05-spending-limits#per_purchase", "check": "caps/5.1.0", "verdict": "pass", "limit": limit, "value": 1000},
-            {"id": "r05-spending-limits#7d", "check": "caps/5.1.0", "verdict": "pass", "limit": limit, "value": 1000}]
+            {"id": "r05-spending-limits#7d", "check": "caps/5.1.0", "verdict": "pass", "limit": weekly or limit, "value": 1000}]
     over = {f["id"]: f for f in findings}
     return {"status": "evaluated", "verdict": verdict, "findings": [over.pop(c["id"], c) for c in caps] + list(over.values())}
 
@@ -483,7 +483,7 @@ def test_the_held_order_question_has_a_layout_for_each_hold():
                                       "No earlier payment to this merchant from this profile"]),
     }
     for name, (findings, title, lines) in cases.items():
-        held = limits.read({"verdict": "pause", "rules": _rules(*findings)}, 2000)
+        held = limits.read({"verdict": "pause", "rules": _rules(*findings)}, limits.Limits(2000, 2000))
         got_title, text = screens.hold_question("badges", 1000, held.limits, held.reasons, held.over_limit, "Alder")
         assert got_title == title, name
         body = text.split("\n")
@@ -494,15 +494,15 @@ def test_the_held_order_question_has_a_layout_for_each_hold():
 
 def test_the_limit_is_read_from_the_sealed_check():
     import limits
-    assert limits.read({"verdict": "pass", "rules": _rules(verdict="allow")}, 2000) is None  # within the limit
+    assert limits.read({"verdict": "pass", "rules": _rules(verdict="allow")}, limits.Limits(2000, 2000)) is None  # within the limit
     # a deny the counterparty's History alone caused: capsulectl asks (pause), so it is a hold
-    assert limits.read({"verdict": "pause", "rules": _rules(NEW_MERCHANT, verdict="deny")}, 2000).reasons == [
+    assert limits.read({"verdict": "pause", "rules": _rules(NEW_MERCHANT, verdict="deny")}, limits.Limits(2000, 2000)).reasons == [
         "no earlier payment to this merchant from this profile"]
-    assert limits.read({"rules": {"status": "not_configured"}}, None) is None  # no limit set
+    assert limits.read({"rules": {"status": "not_configured"}}, limits.Limits()) is None  # no limit set
     with pytest.raises(limits.LimitError, match="was not checked"):
-        limits.read({"rules": {"status": "not_evaluated", "reason": "the rules checker refused the record"}}, 2000)
+        limits.read({"rules": {"status": "not_evaluated", "reason": "the rules checker refused the record"}}, limits.Limits(2000, 2000))
     with pytest.raises(limits.LimitError, match="did not apply your spending limit"):
-        limits.read({"verdict": "pass", "rules": _rules(verdict="allow", limit=50000)}, 2000)  # the pack's own figure: the file was not read
+        limits.read({"verdict": "pass", "rules": _rules(verdict="allow", limit=50000)}, limits.Limits(2000, 2000))  # the pack's own figure: the file was not read
 
 
 def test_a_reason_reads_amounts_with_commas_and_units():
@@ -515,10 +515,62 @@ def test_a_reason_reads_amounts_with_commas_and_units():
     assert limits.words({"id": "r27-x", "verdict": "fail", "reason": "r27 in 7 days"}) == "r27 in 7 days"
 
 
-def test_the_limits_profile_carries_the_limit():
+def test_the_limits_profile_carries_each_limit_in_its_own_parameter():
     import limits
-    assert limits.limits_profile(2000) == {"format": "policy-profile/v0", "packs": [{"pack": "asg/everyday", "parameters": {
-        "caps": {"caps_minor": {"money.purchase": 2000}, "per_action_minor": {"money.purchase": 2000}}}}]}
+    profile = lambda caps: {"format": "policy-profile/v0", "packs": [{"pack": "asg/everyday", "parameters": {"caps": caps}}]}
+    # the most for one order is per_action_minor, the most over 7 days is caps_minor (#562): two different figures
+    assert limits.limits_profile(limits.Limits(2000, 3000)) == profile(
+        {"caps_minor": {"money.purchase": 3000}, "per_action_minor": {"money.purchase": 2000}})
+    # a limit not set is left out, so the pack's own figure applies to it, and the other is not copied into it
+    assert limits.limits_profile(limits.Limits(per_order=2000)) == profile({"per_action_minor": {"money.purchase": 2000}})
+    assert limits.limits_profile(limits.Limits(weekly=3000)) == profile({"caps_minor": {"money.purchase": 3000}})
+    with pytest.raises(limits.LimitError):
+        limits.limits_profile(limits.Limits())
+
+
+def test_a_held_order_names_the_limit_it_is_over_with_that_limits_own_figure():
+    """#562: an order over the per-order limit only, over the weekly limit only and over both, with two different
+    figures (2,000 per order and 5,000 over 7 days), and a limit not set (the pack's default is never "your" limit)."""
+    import limits
+    both = limits.Limits(2000, 5000)
+    order = {**ORDER_OVER, "limit": 2000, "value": 3000}
+    week = {**WEEKLY_OVER, "limit": 5000, "value": 6000}
+
+    def hold(*findings, set_=both):
+        held = limits.read({"verdict": "pause", "rules": _rules(*findings, limit=2000, weekly=5000)}, set_)
+        return held, screens.hold_question("badges", 3000, held.limits, held.reasons, held.over_limit, "Alder")
+    held, (title, text) = hold(order)
+    assert held.limits == {"per_order": (2000, 3000)} and title == "This order goes over your per-order limit"
+    assert "Your per-order limit: 2,000 msat" in text and "5,000" not in text
+    held, (title, text) = hold(week)
+    assert held.limits == {"weekly": (5000, 6000)} and title == "This order goes over your 7-day limit"
+    assert "Your 7-day limit: 5,000 msat" in text and "2,000" not in text
+    held, (title, text) = hold(order, week)
+    assert title == screens.HELD_TITLE and held.limits == {"per_order": (2000, 3000), "weekly": (5000, 6000)}
+    assert "limit 2,000 msat" in text and "limit 5,000 msat" in text
+    # the weekly limit is not set: its finding carries the pack's default, which is not checked and not called hers
+    held, (title, text) = hold(week, set_=limits.Limits(per_order=2000))
+    assert held.limits == {} and held.reasons == ["over the default 7-day limit: 6,000 msat with this order, limit 5,000 msat"]
+    assert "your 7-day" not in text
+    # a set limit whose caps finding carries another figure is refused, whichever period it is
+    for bad in (_rules(limit=9000, weekly=5000), _rules(limit=2000, weekly=9000)):
+        with pytest.raises(limits.LimitError, match="did not apply your spending limit"):
+            limits.read({"verdict": "pass", "rules": bad}, both)
+    # a book from before #562: one figure, both limits
+    old = Book_()
+    old.note(limits.LIMIT_SET, {"limit_msat": 2000, "said": "x\nAnswer: Set limit"})
+    assert limits.sealed(old) == limits.Limits(2000, 2000)
+
+
+class Book_:
+    def __init__(self):
+        self.records = []
+
+    def note(self, record_type, statement, **kw):
+        self.records.append({"type": record_type, "statement": statement})
+
+    def notes(self, record_type=""):
+        return [n for n in self.records if not record_type or n["type"] == record_type]
 
 
 def test_an_offer_the_seller_did_not_answer_is_withdrawn(monkeypatch, tmp_path):

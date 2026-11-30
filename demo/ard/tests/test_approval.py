@@ -235,7 +235,8 @@ def test_the_request_context_is_no_input_of_any_tool():
 #: answer (ard_confirm takes no input and only collects what the record says), so the agent has no button to press.
 #: A new tool fails this test until it is added here, after checking that it answers no dialog.
 TOOLS = {
-    "maya": {"ard_find_sellers": ["ask", "limit_msat"], "ard_set_limit": ["limit_msat"], "ard_show_listing": ["seller"],
+    "maya": {"ard_find_sellers": ["ask", "per_order_msat", "weekly_msat"],
+             "ard_set_limit": ["per_order_msat", "weekly_msat"], "ard_show_listing": ["seller"],
              "ard_show_history": [], "ard_assess": [], "ard_pick": ["said", "seller"], "ard_pay": ["seller"],
              "ard_confirm_received": ["seller", "deal"], "ard_countersign": ["seller", "deal"],
              "ard_dispute": ["seller", "deal"], "ard_show_card": [], "ard_open_card_page": [],
@@ -363,40 +364,46 @@ def call_typed(monkeypatch, meta):
 
 @ds._tool(ds.ROLE)
 def ard_test_search_limit() -> None:
-    """A tool shaped like ard_find_sellers' end: sellers listed, then the Set limit dialog for the amount the ask named,
-    for these tests only."""
+    """A tool shaped like ard_find_sellers' end: sellers listed, then the Set limit dialogs for the amounts the ask named
+    (2,000 msat per order, 3,000 msat over 7 days), for these tests only."""
     import limits
     s = types.SimpleNamespace(pay_lock=threading.Lock(), maya=object(), pack=None)
     print("found: Seller Two   2,000 msat   listing checks out")
-    sealed = []
+    sealed = {}
     orig_seal, orig_sealed = limits.seal, limits.sealed
-    limits.seal = lambda maya, limit, said: sealed.append((limit, said))
-    limits.sealed = lambda maya: sealed[-1][0] if sealed else None
+    limits.seal = lambda maya, limit, said, period=None: sealed.__setitem__(period, (limit, said))
+    limits.sealed = lambda maya: limits.Limits(**{p: v[0] for p, v in sealed.items()})
     try:
-        ds._ask_limit(s, 3000, after_search=True)
+        ds._ask_limit(s, {"per_order": 2000, "weekly": 3000}, after_search=True)
     finally:
         limits.seal, limits.sealed = orig_seal, orig_sealed
     print(f"sealed: {sealed!r}")
 
 
-def test_the_search_s_limit_dialog_by_typed_reply_returns_the_sellers_then_the_question_and_seals_on_the_exact_reply(
+def test_the_search_s_limit_dialogs_by_typed_reply_ask_one_amount_at_a_time_and_seal_each_on_its_own_exact_reply(
         monkeypatch, record):
-    # Kimi's round 1 on #572: the search's yes path on the Claude Code route (results, then the question, then the
-    # outcome by ard_confirm with the typed reply sealed beside the dialog's words)
+    # Kimi's round 1 on #572 (the search's yes path on the Claude Code route: results, then the question, then the
+    # outcome by ard_confirm with the typed reply sealed beside the dialog's words), with two amounts (#562): the second
+    # question waits for its own reply, and the first reply never answers it
     no_form(monkeypatch)
     ctx = types.SimpleNamespace(request_context=types.SimpleNamespace(meta={"agent-session-id": "chat-1"}, session=None),
                                 request_id="1")
     real = ds._run_job
     monkeypatch.setattr(ds, "_run_job", lambda job, fn, a, k, c, tok: real(job, fn, a, k, ctx, tok))
     first = ard_test_search_limit()
-    assert first.startswith("found: Seller Two") and "Set your spending limit to 3,000 msat" in first
-    assert "type exactly: Set limit" in first and "sealed:" not in first
-    record.typed("chat-1", "set limit to 3000")
-    assert 'Your reply was: "set limit to 3000"' in ds.ard_confirm()
+    assert first.startswith("found: Seller Two") and "Set your per-order limit to 2,000 msat" in first
+    assert "type exactly: Set limit" in first and "sealed:" not in first and "7-day" not in first
+    record.typed("chat-1", "set limit to 2000")
+    assert 'Your reply was: "set limit to 2000"' in ds.ard_confirm()
     record.typed("chat-1", "Set limit.")
+    second = ds.ard_confirm()  # the first yes seals the per-order limit only; the 7-day limit is asked next
+    assert "Set your 7-day limit to 3,000 msat" in second and "type exactly: Set limit" in second
+    assert "sealed:" not in second and "No reply from the person yet" in ds.ard_confirm()  # the first reply is not this one's
+    record.typed("chat-1", "Set limit")
     out = ds.ard_confirm()
-    assert "Your spending limit: 3,000 msat for any one order" in out
-    assert "(3000, " in out and "Answered by a typed reply in the chat: Set limit." in out and "Answer: Set limit" in out
+    assert "Your spending limits: 2,000 msat for any one order; 3,000 msat in total over 7 days" in out
+    assert "'per_order': (2000, " in out and "'weekly': (3000, " in out
+    assert "Answered by a typed reply in the chat: Set limit." in out and "Answer: Set limit" in out
 
 
 def test_without_a_form_the_tool_returns_the_question_and_the_exact_reply(monkeypatch, record):

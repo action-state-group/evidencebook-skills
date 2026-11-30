@@ -16,12 +16,20 @@ import screens
 
 
 def test_a_set_limit_is_shown_as_the_person_set_it():
-    assert screens.limit_line(4500, [10, 1000]) == ("Your spending limit: 4,500 msat for any one order, and 4,500 msat "
-                                                    "in total over 7 days. Each payment is checked against it.")
+    assert screens.limit_line(limits.Limits(2000, 3000), [10, 1000]) == (
+        "Your spending limits: 2,000 msat for any one order; 3,000 msat in total over 7 days. Each payment is checked "
+        "against them.")
+    # the two limits are separate amounts, and one not set says so (#562)
+    assert screens.limit_line(limits.Limits(per_order=2000), [10, 1000]) == (
+        "Your spending limit: 2,000 msat for any one order. No 7-day limit of yours is set yet, so the default 7-day limit "
+        "applies. Each payment is checked against them.")
+    assert screens.limit_line(limits.Limits(weekly=3000), [10, 1000]) == (
+        "Your spending limit: 3,000 msat in total over 7 days. No per-order limit of yours is set yet, so the default "
+        "per-order limit applies. Each payment is checked against them.")
 
 
 def test_no_limit_names_every_limit_of_the_pack_from_the_pack():
-    assert screens.limit_line(None, [10000, 10, 1000]) == ("No spending limit is set yet, so only this pack's limits apply: "
+    assert screens.limit_line(limits.Limits(), [10000, 10, 1000]) == ("No spending limit is set yet, so only this pack's limits apply: "
                                                           "deals under 10 msat, 1,000 msat or 10,000 msat, depending on the "
                                                           "seller's history.")
 
@@ -38,10 +46,10 @@ def test_each_price_is_read_against_the_limit_for_one_order(price, want):
 
 def test_a_buyer_and_sellers_outside_the_demo_cast():
     """Any personal agent: the lines name no party and carry only the amounts they are given."""
-    for line in (screens.limit_line(750, [5, 50, 500]), screens.limit_line(None, [5, 50, 500]),
+    for line in (screens.limit_line(limits.Limits(750, 900), [5, 50, 500]), screens.limit_line(limits.Limits(), [5, 50, 500]),
                  screens.within_limit(600, 750), screens.within_limit(800, 750)):
         assert not any(n in line for n in ("Maya", "Alder", "Kestrel", "3,000", "badges"))
-    assert "under 5 msat, 50 msat or 500 msat" in screens.limit_line(None, [500, 5, 50])
+    assert "under 5 msat, 50 msat or 500 msat" in screens.limit_line(limits.Limits(), [500, 5, 50])
 
 
 def test_the_pack_limits_come_from_the_pack():
@@ -70,19 +78,39 @@ class Book:
 
 def test_no_limit_until_the_person_confirms_one():
     book = Book()
-    assert limits.sealed(book) is None  # a proposal the person has not answered sets nothing
+    assert limits.sealed(book) == limits.Limits() and not limits.sealed(book)  # a proposal she has not answered sets nothing
     for bad in (0, -5, True, "4500", 45.0):
         with pytest.raises(limits.LimitError):
-            limits.seal(book, bad, "Set your spending limit?\nAnswer: Set limit")
+            limits.seal(book, bad, "Set your spending limit?\nAnswer: Set limit", limits.PER_ORDER)
     with pytest.raises(limits.LimitError):
-        limits.seal(book, 4500, "  ")
+        limits.seal(book, 4500, "  ", limits.WEEKLY)
+    with pytest.raises(limits.LimitError):
+        limits.seal(book, 4500, "Set it?\nAnswer: Set limit", "daily")
     assert book.records == []
-    limits.seal(book, 4500, "Set your spending limit to 4,500 msat?\nAnswer: Set limit")
-    assert limits.sealed(book) == 4500
-    assert book.records[-1]["statement"] == {"limit_msat": 4500,
-                                             "said": "Set your spending limit to 4,500 msat?\nAnswer: Set limit"}
-    limits.seal(book, 750, "Set your spending limit to 750 msat?\nAnswer: Set limit")
-    assert limits.sealed(book) == 750  # a later confirmed limit replaces it
+    said = "Set your per-order limit to 4,500 msat?\nAnswer: Set limit"
+    limits.seal(book, 4500, said, limits.PER_ORDER)
+    assert limits.sealed(book) == limits.Limits(per_order=4500)  # the other limit is not set by it
+    assert book.records[-1]["statement"] == {"period": "per_order", "limit_msat": 4500, "said": said}
+    limits.seal(book, 6000, "Set your 7-day limit to 6,000 msat?\nAnswer: Set limit", limits.WEEKLY)
+    assert limits.sealed(book) == limits.Limits(4500, 6000)
+    limits.seal(book, 750, "Set your per-order limit to 750 msat?\nAnswer: Set limit", limits.PER_ORDER)
+    assert limits.sealed(book) == limits.Limits(750, 6000)  # a later confirmed limit replaces its own period only
+
+
+def test_a_book_from_before_the_two_limits_holds_one_figure_for_both():
+    """#562: a record with no period is both limits at its figure; a period-specific record after it changes only its
+    own; folded in the book's order."""
+    book = Book()
+    book.note(limits.LIMIT_SET, {"limit_msat": 3000, "said": "Set your spending limit to 3,000 msat?\nAnswer: Set limit"})
+    assert limits.sealed(book) == limits.Limits(3000, 3000)
+    limits.seal(book, 2000, "Set your per-order limit to 2,000 msat?\nAnswer: Set limit", limits.PER_ORDER)
+    assert limits.sealed(book) == limits.Limits(2000, 3000)
+    limits.seal(book, 5000, "Set your 7-day limit to 5,000 msat?\nAnswer: Set limit", limits.WEEKLY)
+    assert limits.sealed(book) == limits.Limits(2000, 5000)
+    # one figure given to seal with no period: both limits, two records with the same words
+    other = Book()
+    limits.seal(other, 1200, "Set it?\nAnswer: Set limit")
+    assert limits.sealed(other) == limits.Limits(1200, 1200) and len(other.records) == 2
 
 
 def _open_windows():
@@ -150,8 +178,9 @@ def test_a_go_seller_with_an_open_dispute_gets_the_line_under_it(monkeypatch):
     assert "Alder Print Co. has" not in out and "Third Seller has" not in out
 
 
-@pytest.mark.parametrize("limit,want", [(4500, "Your spending limit: 4,500 msat for any one order, and 4,500 msat in total over 7 days"),
-                                        (None, "No spending limit is set yet, so only this pack's limits apply")])
+@pytest.mark.parametrize("limit,want", [(limits.Limits(2000, 4500), "Your spending limits: 2,000 msat for any one order; 4,500 msat in total over 7 days"),
+                                        (limits.Limits(per_order=2000), "Your spending limit: 2,000 msat for any one order. No 7-day limit of yours is set yet"),
+                                        (limits.Limits(), "No spending limit is set yet, so only this pack's limits apply")])
 def test_the_buyers_card_shows_her_limit_even_when_the_witness_takes_no_stamp(monkeypatch, limit, want):
     """Codex's round 1: through the tool itself, with a buyer named outside the demo cast and a stamp that fails."""
     import desktop_server as ds
@@ -171,8 +200,9 @@ def test_the_buyers_card_shows_her_limit_even_when_the_witness_takes_no_stamp(mo
             logged.append(line)
     s = type("S", (), {"deals": [], "pack": packs.starting()})()
     rin = Buyer()
-    if limit is not None:
-        limits.seal(rin, limit, f"Set your spending limit to {limit:,} msat?\nAnswer: Set limit")
+    for period in limits.PERIODS:
+        if limit.get(period) is not None:
+            limits.seal(rin, limit.get(period), f"Set your {period} limit to {limit.get(period):,} msat?\nAnswer: Set limit", period)
     monkeypatch.setattr(ds, "_own", lambda: (rin, "Rin"))
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(flow, "read_card", lambda f: ({"outcomes": {"of": 0, "held": 0, "did_not_hold": 0}},
@@ -226,12 +256,12 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
         return lambda title, text, yes, no="Cancel": dialogs.append((title, text, yes)) or how
     for how, said in ((ds.NO, "Maya chose Cancel"), (ds.NO_ANSWER, "Maya did not answer in time")):
         monkeypatch.setattr(ds, "dialog_answer", answer(how))
-        out = ds.ard_set_limit(4500)
-        assert out.startswith(f"REFUSED: {said}, so no spending limit was set") and limits.sealed(rin) is None
-    assert dialogs[-1] == ("Set your spending limit", "Set your spending limit to 4,500 msat for any one order, and "
-                           "4,500 msat in total over 7 days? Each payment is then checked against it, and an order "
-                           "over it waits for your OK.", "Set limit")
+        out = ds.ard_set_limit(4500)  # an amount with no period is the per-order limit (#562)
+        assert out.startswith(f"REFUSED: {said}, so no per-order limit was set") and not limits.sealed(rin)
+    assert dialogs[-1] == ("Set your per-order limit", "Set your per-order limit to 4,500 msat? No single order may cost "
+                           "more; an order over it waits for your OK.", "Set limit")
     assert ds.ard_set_limit(0).startswith("REFUSED: a spending limit is a whole number")
+    assert ds.ard_set_limit().startswith("REFUSED: pass the amount the person named")
 
     # #572: with an amount passed and no limit set, the search opens the Set limit dialog itself; a no keeps the search
     # and is a line, not a refusal; the person's yes seals it
@@ -239,9 +269,9 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     for how, said in ((ds.NO, "Maya chose Cancel"), (ds.NO_ANSWER, "Maya did not answer in time")):
         monkeypatch.setattr(ds, "dialog_answer", answer(how))
         out = ds.ard_find_sellers("Rin here: 30 lanyards by Monday, under 4,500 msat.", 4500)
-        assert "found: Seller Two" in out and f"{said}, so no spending limit was set. {ds.no_limit_yet(s)}" in out
-        assert "REFUSED" not in out and limits.sealed(rin) is None
-    assert [d[0] for d in dialogs] == ["Set your spending limit"] * 2
+        assert "found: Seller Two" in out and f"{said}, so no per-order limit was set. {ds.no_limit_yet(s)}" in out
+        assert "REFUSED" not in out and not limits.sealed(rin)
+    assert [d[0] for d in dialogs] == ["Set your per-order limit"] * 2
     assert ds.ard_find_sellers("x", 0).startswith("REFUSED: a spending limit is a whole number")
     # another step holds the lock (a payment, or an unanswered dialog): no question queues behind it (Codex, #572)
     monkeypatch.setattr(ds, "dialog_answer", lambda *a, **k: pytest.fail("asked while another step waits"))
@@ -257,28 +287,47 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     s.pay_lock.acquire()
     _th.Timer(0.3, s.pay_lock.release).start()
     monkeypatch.setattr(ds, "dialog_answer", answer(ds.NO))
-    assert "Maya chose Cancel, so no spending limit was set" in ds.ard_find_sellers("Rin here: 30 lanyards by Monday, under 4,500 msat.", 4500)
+    assert "Maya chose Cancel, so no per-order limit was set" in ds.ard_find_sellers("Rin here: 30 lanyards by Monday, under 4,500 msat.", 4500)
 
-    # her click: sealed with the words she saw, and every tool reads it; never while a payment holds the lock
-    monkeypatch.setattr(ds, "dialog_answer", answer("yes"))
+    # her clicks: each limit sealed with the words she saw for it, and every tool reads them; never while a payment holds
+    # the lock. Two amounts, two dialogs: her yes to the first and her no to the second set only the first (#562)
     sealing = limits.seal
     monkeypatch.setattr(limits, "seal", lambda *args: (s.pay_lock.locked() or pytest.fail("sealed outside the lock"))
                         and sealing(*args))
-    out = ds.ard_set_limit(4500)
-    assert out == ("Your spending limit: 4,500 msat for any one order, and 4,500 msat in total over 7 days. "
-                   "Each payment is checked against it.\n" + ds.LIMIT_SET_THEN)  # one yes sets it, nothing more (#413)
+    dialogs.clear()
+    replies = iter(["yes", ds.NO])
+    monkeypatch.setattr(ds, "dialog_answer", lambda title, text, yes, no="Cancel":
+                        dialogs.append((title, text, yes)) or next(replies))
+    out = ds.ard_set_limit(4500, 4800)
+    assert [d[0] for d in dialogs] == ["Set your per-order limit", "Set your 7-day limit"]
+    assert dialogs[1][1] == ("Set your 7-day limit to 4,800 msat? Your payments in total over 7 days may not pass it; an "
+                             "order that would pass it waits for your OK.")
+    assert out == ("Maya chose Cancel, so no 7-day limit was set.\n"
+                   "Your spending limit: 4,500 msat for any one order. No 7-day limit of yours is set yet, so the default "
+                   "7-day limit applies. Each payment is checked against them.\n" + ds.LIMIT_SET_THEN)
+    assert limits.sealed(rin) == limits.Limits(per_order=4500)
+    # the search proposes only a limit that is not set: the per-order one is never asked again, and never changed
+    dialogs.clear()
+    monkeypatch.setattr(ds, "dialog_answer", answer("yes"))
+    out = ds.ard_find_sellers(s.ask, 9000, 4800)
+    assert [d[0] for d in dialogs] == ["Set your 7-day limit"] and limits.sealed(rin) == limits.Limits(4500, 4800)
+    assert out.endswith("Your spending limits: 4,500 msat for any one order; 4,800 msat in total over 7 days. Each payment "
+                        "is checked against them.\n" + ds.LIMIT_SET_THEN)  # one yes sets one limit and nothing more (#413)
     assert ds.NO_LIMIT_TO_SET not in ds.ard_find_sellers(s.ask)  # set: no question again
     before = len(dialogs)
-    ds.ard_find_sellers(s.ask, 9000)  # a limit is set: the search never asks again, and never changes it
-    assert len(dialogs) == before and limits.sealed(rin) == 4500
-    assert rin.notes(limits.LIMIT_SET)[-1]["statement"]["said"].endswith("waits for your OK.\nAnswer: Set limit")
+    ds.ard_find_sellers(s.ask, 9000, 9500)  # both are set: the search never asks again, and never changes them
+    assert len(dialogs) == before and limits.sealed(rin) == limits.Limits(4500, 4800)
+    statements = [n["statement"] for n in rin.notes(limits.LIMIT_SET)]
+    assert [(st["period"], st["limit_msat"]) for st in statements] == [("per_order", 4500), ("weekly", 4800)]
+    assert statements[0]["said"].endswith("waits for your OK.\nAnswer: Set limit")
+    assert "Set your 7-day limit to 4,800 msat?" in statements[1]["said"]
     assessed = ds.ard_assess()
-    assert "Your spending limit: 4,500 msat" in assessed
+    assert "Your spending limits: 4,500 msat for any one order; 4,800 msat" in assessed
     assert ds.NO_SUMS in assessed  # the 7-day total is the payment check's to say (#415's hand run)
     assert assessed.splitlines()[-1].endswith("Over your limit of 4,500 msat for one order: the order would wait for "
                                               "your OK at payment.")
 
-    # the payment: the Everyday Rules pinned with 4,500, her intent sealed with 4,500 and her own ask
+    # the payment: the Everyday Rules pinned with both, her intent sealed with the per-order one and her own ask
     pinned, intents = [], []
     monkeypatch.setattr(buyer.limits, "pin", lambda maya, limit: pinned.append(limit))
     monkeypatch.setattr(buyer.limits, "unpin", lambda maya: pytest.fail("a confirmed limit is never unpinned"))
@@ -290,18 +339,18 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     monkeypatch.setattr(buyer, "cancel_draft", lambda *args, **k: None)
     order = {"id": "r05-spending-limits#per_purchase", "check": "caps/5.1.0", "verdict": "fail", "limit": 4500,
              "value": 5000}
-    week = {"id": "r05-spending-limits#7d", "check": "caps/5.1.0", "verdict": "fail", "limit": 4500, "value": 5000}
+    week = {"id": "r05-spending-limits#7d", "check": "caps/5.1.0", "verdict": "fail", "limit": 4800, "value": 5000}
     monkeypatch.setattr(buyer, "check_payment", lambda *args: {
         "check_id": "c", "verdict": "pause", "proceed": False,
         "rules": {"status": "evaluated", "verdict": "escalate", "findings": [order, week]}})
     s.assessed, s.picked = {"alder": a}, {"alder": ""}
     monkeypatch.setattr(ds, "dialog_answer", answer("no"))
     out = ds.ard_pay("alder")
-    assert pinned == [4500] and intents == [(4500, "Rin here: 30 lanyards by Monday, under 4,500 msat.")]
+    assert pinned == [limits.Limits(4500, 4800)] and intents == [(4500, "Rin here: 30 lanyards by Monday, under 4,500 msat.")]
     title, text, _ = dialogs[-1]
     assert title == "The Everyday Rules held this order for your OK"
     assert "Over your per-order limit: this order 5,000 msat, limit 4,500 msat" in text
-    assert "Over your 7-day limit: 5,000 msat with this order, limit 4,500 msat" in text
+    assert "Over your 7-day limit: 5,000 msat with this order, limit 4,800 msat" in text  # each with its own figure
     assert "nothing was paid" in out and rin.notes("approval")[-1]["statement"]["choice"] == "hold"
 
 
@@ -314,7 +363,7 @@ def test_a_scripted_payment_reads_the_confirmed_limit_too(monkeypatch):
     monkeypatch.setattr(buyer.limits, "pin", lambda maya, limit: pinned.append(limit) or pytest.fail("stop here"))
     with pytest.raises(BaseException):
         buyer.open_and_pay(None, book, "alder", "k", None, {}, None, "Pay?", lambda q: "no", print, simulated=True)
-    assert pinned == [750]
+    assert pinned == [limits.Limits(750, 750)]
 
 
 def _held_pay(monkeypatch, how, hold=True):
