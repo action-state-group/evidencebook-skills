@@ -424,8 +424,9 @@ def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch)
     assert out.startswith("REFUSED: " + screens.rules_held(held.reasons) + " Maya chose Don't buy, so nothing was "
                           "sent to Alder Print Co. Do not retry")  # one period after "Co." (the hand run of #415)
     assert "over your 7-day limit: 3,000 msat with this order, limit 2,000 msat" in out
-    assert ('Tell Maya, in one statement and no question: "Nothing was paid. Say if you want to order from Alder Print Co. '
+    assert ('Tell Maya, in one statement and no question: "Say if you want to order from Alder Print Co. '
             'again, or choose the other seller."') in out
+    assert "Nothing was paid." not in out  # the hold's own sentence says it: not twice (Sherlock2 on #590)
     assert "Want me to order again" not in out and "Ask Maya" not in out
     assert "Never offer to change her spending limit" in out
     assert "If she asks for it, call ard_pay again: its dialog asks her." in out
@@ -455,7 +456,8 @@ def test_an_unanswered_dialog_retries_through_the_dialog_not_a_chat_question(mon
     import desktop_server as ds
 
     out, _ = _held_pay(monkeypatch, ds.NO_ANSWER, hold=hold)
-    assert "Nothing was paid. Say if you want to order from Alder Print Co. again, or choose the other seller." in out
+    assert "Say if you want to order from Alder Print Co. again, or choose the other seller." in out
+    assert ("Nothing was paid. Say if" in out) == (not hold)
     assert "If she asks for it, call ard_pay again: its dialog asks her." in out
     assert "confirm with her first" not in out and "Ask Maya" not in out
     assert "Never say she declined it." in out

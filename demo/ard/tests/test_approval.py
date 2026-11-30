@@ -279,7 +279,7 @@ def test_after_a_payment_dialog_times_out_maya_is_told_so_and_asked_nothing():
                          stdin=subprocess.DEVNULL, timeout=60)
     assert run.returncode == 0, run.stderr
     doc = " ".join(run.stdout.split())
-    assert ('say "The approval timed out, so nothing was paid. Say if you want to order from <the seller> again.", no '
+    assert ('say "The approval timed out, so nothing was paid. Say if you want to order from <the seller> again, or choose the other seller.", no '
             "question; if she asks for it, call ard_pay again: its dialog asks her.") in doc
     assert "Want me to order again" not in doc
 
@@ -495,7 +495,8 @@ def test_a_payment_by_typed_reply_is_one_question_asked_by_the_step_and_a_no_is_
     assert "Ask Maya" not in out and "whether to pay" not in out
     record.typed("chat-1", no)
     done = ds.ard_confirm()
-    assert "Nothing was paid. Say if you want to order from Alder Print Co. again, or choose the other seller." in done, done
+    assert "Say if you want to order from Alder Print Co. again, or choose the other seller." in done, done
+    assert ("Nothing was paid. Say if" in done) == (not hold)  # a held order's hold sentence already says it
     assert "confirm with her first" not in done and "Want me to order again" not in done
     again = call_typed_tool(monkeypatch, lambda: ds.ard_pay("alder"))  # no refusal first: the dialog is asked again
     assert f"type exactly: {yes}" in again and "opens no dialog" not in again, again
