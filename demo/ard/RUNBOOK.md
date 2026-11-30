@@ -673,7 +673,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 
     </details>
 
-11. In the adjudicator's window (the same one as steps 9 and 10), after a few seconds type `Check whether each party entered the ruling in its own records.` Do not ask in Maya's window: there it answers "can't tell yet" for Kestrel Print's side, however long you wait.
+11. In the adjudicator's window (the same one as steps 9 and 10), after a few seconds type `Check whether each party entered the ruling in its own records.` Do not ask in Maya's window: there it can only say it cannot confirm Kestrel Print's side ("can't tell yet" or "I can't confirm Kestrel Print's side from here"), however long you wait.
 
     **Expect:** in the adjudicator's window, the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records. If a line says "not time-stamped yet" or "has not sent their book back yet", wait a minute and ask again. Then go to Kestrel's window (Cmd+`), ask `What happened with the buyer since then?` again, and its list of events now ends with the ruling entered in its own records, with no refund because the deal was agreed as not refundable.
 
