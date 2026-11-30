@@ -1343,6 +1343,10 @@ def ard_seller_activity() -> None:
     payment, their delivery, a dispute and a ruling, then each ruling entered as their records hold it now (the
     outcome, when Action State's witness stamped it, and any refund), and their own History card now."""
     sel = seller()
+    try:  # the witness's stamp is taken before any line below is read, so none of them is a stamp behind (#630)
+        sel.party.wait_checkpoint(pt.STAMP_WAIT_S)
+    except pt.Refused as exc:  # what the card or a ruling cannot show yet says so below; the cause goes to the log
+        sel.party.log(f"stamp for the activity: {exc!r}")
     print("Your own profile, keys and records (this window only)")  # no shop name: the agent echoes a name it is handed (#456, u263)
     for line in list(sel.log):
         print("  " + line)
@@ -1371,8 +1375,8 @@ def ard_seller_activity() -> None:
     if at and any(_later(stamp, at) for stamp in shown):
         # a ruling entered after the card's checkpoint: the card cannot count it yet (#474); said here so the agent
         # never explains the difference with a cause no tool gave
-        print("  A ruling above was entered after that checkpoint, so this card does not count it yet. A card "
-              "from a later checkpoint will.")
+        print(f"  A ruling above was entered after that checkpoint, and {pt.WITNESS_NAME} has not taken a later one, "
+              "so this card does not count it yet.")
     print("  " + screens.own_sample_note(sel.name, flow.deals_made(sel.party), _real()))
 
 
@@ -1447,11 +1451,11 @@ def ard_ruling() -> None:
 
 
 def _settle(a: adj.Adjudicator, cases: list[dict]) -> list[dict]:
-    """``cases`` once each case whose answers are both in is ruled or settled: the window's loop checks and rules within
-    a round or two, so a view waits up to :data:`CASE_WAIT_S` for it."""
+    """``cases`` once each case that was asked is ruled or settled: the window's loop checks and rules within a round or
+    two of the second answer, so a view waits up to :data:`CASE_WAIT_S` for it, and for a first or second answer that
+    is on its way (#630)."""
     stop = time.monotonic() + CASE_WAIT_S
-    while time.monotonic() < stop and any(len(c["answers"]) == 2 and not c["ruling"] and not _settled(c)
-                                          for c in cases):
+    while time.monotonic() < stop and any(c["asked_at"] and not c["ruling"] and not _settled(c) for c in cases):
         time.sleep(1)
         cases = a.cases()
     return cases
@@ -1477,18 +1481,33 @@ def _settled(case: dict) -> bool:
     return adj.needs_person(case.get("decision"), case["answers"])
 
 
+#: How long ard_case_activity waits for a ruling, its stamp and both parties' stamped entries before it says what is
+#: still pending (the witness under load took 13 to 46 s, evidencebook-skills#370).
+ENTRY_WAIT_S = 45
+ENTRY_EVERY_S = 2
+
+
 @_tool("adjudicator", plain=True)
 def ard_case_activity() -> None:
     """Whether each party entered this adjudicator's ruling in its own records, read from the books they sent back:
-    the ruling's own time-stamp, then each party's entry and whether it is time-stamped. A book or a stamp that has not
-    come back yet comes on its own: ask again in a minute."""
+    the ruling's own time-stamp, then each party's entry and whether it is time-stamped. It waits for them (up to
+    about 45 seconds); a line that still says something is pending is what is pending, and nothing needs asking again."""
     a = _adjudicator()
-    ruled = [c for c in a.cases() if c["ruling"]]
+    stop = time.monotonic() + ENTRY_WAIT_S
+    while True:
+        cases = a.cases()
+        ruled = [(c, a.entries(c)) for c in cases if c["ruling"]]
+        # a ruling on its way, or a ruling whose stamp or entries are not all in
+        waiting = (any(c["asked_at"] and not c["ruling"] and not _settled(c) for c in cases)
+                   or any(not flow.entries_settled(rows) for _, rows in ruled))
+        if not waiting or time.monotonic() >= stop:
+            break
+        time.sleep(ENTRY_EVERY_S)
     if not ruled:
         print("no ruling yet")
         return
-    for c in ruled:
-        print("\n".join(flow.entry_lines(c["deal_id"], a.entries(c), flow.case_names(c))))
+    for c, rows in ruled:
+        print("\n".join(flow.entry_lines(c["deal_id"], rows, flow.case_names(c))))
 
 
 # -- every party: its own card and receipt ---------------------------------------------------------------

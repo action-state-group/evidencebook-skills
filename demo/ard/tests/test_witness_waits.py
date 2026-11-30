@@ -1,0 +1,151 @@
+"""Steps 8 to 11 of the RUNBOOK need no retyping when the witness is slow (evidencebook-skills#630): the tools wait for
+the stamp, and what is still pending after the wait is said as what is pending."""
+import re
+from pathlib import Path
+
+import pytest
+
+ds = pytest.importorskip("desktop_server")
+import flow  # noqa: E402
+import party as pt  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+NAMES = {"buyer": "Maya", "seller": "Kestrel Print"}
+AT = "2026-11-30T12:00:00Z"
+PENDING = [{"party": "buyer", "state": "entered", "ruling_witnessed_at": ""},
+           {"party": "seller", "state": "entered_unwitnessed", "ruling_witnessed_at": ""}]
+SETTLED = [{"party": "buyer", "state": "entered", "ruling_witnessed_at": AT},
+           {"party": "seller", "state": "entered", "ruling_witnessed_at": AT}]
+
+
+def case(ruled: bool, deal="deal-0123456789abcdef"):
+    return {"deal_id": deal, "asked_at": AT, "ruling": {"ruling": "r" * 64, "against": "seller", "value": "not_met"}
+            if ruled else None, "decision": None, "answers": ["buyer", "seller"], "parties": NAMES}
+
+
+@pytest.mark.parametrize("rows,settled", [
+    ([], False), (SETTLED[:1], False), (PENDING, False), (SETTLED, True),
+    ([SETTLED[0], {**SETTLED[1], "state": "entered_unwitnessed"}], False),
+    ([SETTLED[0], {**SETTLED[1], "state": "not_entered"}], False)])
+def test_entries_are_settled_only_with_both_books_the_rulings_stamp_and_both_entries_stamped(rows, settled):
+    assert flow.entries_settled(rows) is settled
+
+
+class Adj:
+    """An adjudicator whose cases and entries come from the lists given, one per read; the last repeats."""
+
+    def __init__(self, cases, entries):
+        self._cases, self._entries, self.reads = list(cases), list(entries), 0
+
+    def cases(self):
+        return self._cases.pop(0) if len(self._cases) > 1 else self._cases[0]
+
+    def entries(self, c):
+        self.reads += 1
+        return self._entries.pop(0) if len(self._entries) > 1 else self._entries[0]
+
+
+def activity(monkeypatch, a, wait=5.0):
+    monkeypatch.setattr(ds, "_adjudicator", lambda: a)
+    monkeypatch.setattr(ds, "ENTRY_WAIT_S", wait)
+    monkeypatch.setattr(ds, "ENTRY_EVERY_S", 0)
+    monkeypatch.setattr(flow, "case_names", lambda c: NAMES)
+    return ds.ard_case_activity()
+
+
+def test_the_entries_wait_for_the_stamps_and_the_first_answer_has_them(monkeypatch):
+    a = Adj([[case(True)]], [PENDING, PENDING, SETTLED])
+    out = activity(monkeypatch, a)
+    assert a.reads == 3
+    assert "the ruling was time-stamped by" in out and "Maya: entered it; the entry is time-stamped" in out, out
+    assert "not time-stamped yet" not in out
+
+
+def test_a_ruling_still_on_its_way_is_waited_for_by_the_entries_too(monkeypatch):
+    """Codex's plan review: step 9's wait can end before the ruling is sealed; step 11 must not answer 'no ruling yet'."""
+    a = Adj([[case(False)], [case(False)], [case(True)]], [SETTLED])
+    out = activity(monkeypatch, a)
+    assert "no ruling yet" not in out and "Maya: entered it" in out, out
+
+
+def test_a_stamp_that_never_comes_says_what_is_pending_and_promises_no_retry(monkeypatch):
+    a = Adj([[case(True)]], [PENDING])
+    out = activity(monkeypatch, a, wait=0)
+    assert "the ruling is not time-stamped yet" in out and "the entry is not time-stamped yet" in out, out
+    assert "ask" not in out.lower() and "once it has" not in out and "show once" not in out
+
+
+def test_no_case_asked_and_no_ruling_answers_at_once(monkeypatch):
+    a = Adj([[{**case(False), "asked_at": ""}]], [SETTLED])
+    assert activity(monkeypatch, a).strip() == "no ruling yet" and a.reads == 0
+
+
+def test_a_case_that_needs_a_person_is_not_waited_for(monkeypatch):
+    needs = {**case(False), "decision": {"needs_person": "the seller's latest statement says met"}}
+    a = Adj([[needs]], [SETTLED])
+    assert activity(monkeypatch, a, wait=100).strip() == "no ruling yet"
+
+
+def test_the_case_view_waits_for_a_missing_answer(monkeypatch):
+    seen = []
+
+    class A:
+        def cases(self):
+            seen.append(1)
+            return [{**case(len(seen) > 2), "answers": ["buyer"]}]
+    monkeypatch.setattr(ds.time, "sleep", lambda s: None)
+    out = ds._settle(A(), A().cases())
+    assert out[0]["ruling"] and len(seen) >= 3
+
+
+class SellerParty:
+    def __init__(self, fail=None):
+        self.calls, self.logged, self.fail = [], [], fail
+        self.dir = Path("/nonexistent")
+
+    def wait_checkpoint(self, seconds=0, say=None):
+        self.calls.append(seconds)
+        if self.fail:
+            raise self.fail
+        return {}
+
+    def log(self, line):
+        self.logged.append(line)
+
+    def notes(self, kind):
+        return []
+
+    def card_bundle(self, shared):
+        return "card.json"
+
+
+@pytest.mark.parametrize("fail", [None, pt.WitnessSlow("the witness took no stamp within 30 s")])
+def test_the_seller_activity_waits_for_a_stamp_before_it_reads_and_a_slow_one_never_hides_the_card(monkeypatch, fail):
+    sel = flow.SellerAgent.__new__(flow.SellerAgent)
+    import threading
+    sel.log, sel._lock, sel.label, sel.name, sel.home = [], threading.Lock(), "Kestrel Print", "kestrel", Path("/x")
+    sel.party = SellerParty(fail)
+    order = []
+    monkeypatch.setattr(ds, "seller", lambda: sel)
+    monkeypatch.setattr(flow, "rulings_entered", lambda p: order.append("rulings") or {})
+    monkeypatch.setattr(flow, "read_card", lambda b: order.append("card") or (
+        {"outcomes": {"of": 10, "held": 10, "did_not_hold": 0, "undecided": 0}}, {"anchor_time": AT}, None))
+    sel.party.wait_checkpoint = (lambda f: lambda seconds=0, say=None: order.append("stamp") or f(seconds))(
+        sel.party.wait_checkpoint)
+    out = ds.ard_seller_activity()
+    assert order[0] == "stamp" and order.index("stamp") < order.index("rulings") < order.index("card"), order
+    assert sel.party.calls == [pt.STAMP_WAIT_S]
+    assert "your History card, as of your checkpoint at" in out
+    assert bool(sel.party.logged) is bool(fail)
+
+
+def test_the_runbook_steps_8_to_11_never_tell_the_presenter_to_ask_again():
+    """The closed-Kestrel scenario's deadline wait (two minutes after the request) is its own demonstration, not
+    recovery typing, so only the steps 8 to 11 text is read."""
+    text = (ROOT / "RUNBOOK.md").read_text()
+    parts = [text[text.index("### Run 8."):text.index("### Run 12.")],
+             text[text.index("Then type `What happened with the buyer since then?`. Its card line"):
+                  text.index("12. In Kestrel's window, type `Show my History card.`")]]
+    for part in parts:
+        assert not re.search(r"wait a minute|ask the same question again|ask again|ask `Show my History card\.` again|"
+                             r"ask again a minute later", part), re.findall(r".{40}(?:wait a minute|ask again).{20}", part)

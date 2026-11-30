@@ -162,7 +162,7 @@ What happened with the buyer since then?
 Show me the case.
 ```
 
-**Expect:** Maya and Kestrel have both answered, the case lines say the adjudicator is not independent of the parties, the agent answers in its own words (at most two sentences, with the ruling id), and it usually already shows its ruling against Kestrel Print made without a person; "Not ruled yet": wait a minute and ask again ([Troubleshooting 4](#troubleshooting)).
+**Expect:** Maya and Kestrel have both answered, the case lines say the adjudicator is not independent of the parties, the agent answers in its own words (at most two sentences, with the ruling id), and it already shows its ruling against Kestrel Print made without a person (the tool waits for it, up to about 30 seconds; see [Troubleshooting 4](#troubleshooting) if it still says "Not ruled yet").
 
 ### Run 10. Adjudicator's window: the ruling
 
@@ -180,7 +180,7 @@ Check whether each party entered the ruling in its own records.
 
 Ask in the adjudicator's window, not Maya's: there she can only say she cannot confirm Kestrel Print's side.
 
-**Expect:** the tool's lines say the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it; the agent says in at most two sentences of its own whether each party entered it (the time-stamp and the witness stay in the tool's lines) ("not time-stamped yet": wait a minute and ask again).
+**Expect:** the tool's lines say the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it; the agent says in at most two sentences of its own whether each party entered it (the time-stamp and the witness stay in the tool's lines) (the tool waits for the stamps, up to about 45 seconds; a line that still says "not time-stamped yet" is what is pending).
 
 Then, in Kestrel's window:
 
@@ -757,7 +757,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. Cmd+` mo
 
    </details>
 
-   Then type `What happened with the buyer since then?`. Its card line, "your History card, as of your checkpoint at …", reads the card from the last checkpoint without taking a new one: if the ruling came after that stamp, it can read "11 deals · you fell short on none · 1 still open to dispute. Disputes others raised about you: 1 decided against you, of 1 decided; 0 open.", the one-stamp lag; the next line then reads "A ruling above was entered after that checkpoint, so this card does not count it yet. A card from a later checkpoint will."; ask `Show my History card.` again.
+   Then type `What happened with the buyer since then?`. Its card line, "your History card, as of your checkpoint at …", is read from a stamp the witness took a moment ago (the tool waits for it, up to about 30 seconds), so it counts a ruling already entered. Only with a witness slower than that does the line before it say "A ruling above was entered after that checkpoint, and Action State's witness has not taken a later one, so this card does not count it yet.": that is what is pending, and the next time it is read it counts it.
 
    **Expect:** the list of what happened so far, then the agent's own summary of it: the deal agreed, the payment, the delivery of 150 of 200 badges, and the dispute received; once the adjudicator has asked, also that Kestrel's books were sent to it. The skill asks for a sentence or two after the tool's lines.
 
@@ -768,7 +768,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. Cmd+` mo
 
    </details>
 
-   **Steps 9 to 11 wait on Action State's witness.** When it answers slowly, an answer can say "no answer yet", "not yet", "not time-stamped yet" or "trying again". Wait a minute and ask the same question again; nothing needs doing in another window. What a party's agent does on its own (answering the adjudicator, entering the ruling, sending its book) says in one line when it has to wait, and tries again; the error itself goes to that party's log (Troubleshooting 8).
+   **Steps 9 to 11 wait on Action State's witness, and the tools wait with it.** The adjudicator's tools wait up to about 30 seconds for the ruling (step 9) and up to about 45 seconds for its stamp and both parties' entries (step 11) before they answer, so the first answer already has them; nothing needs doing in another window. With a witness slower than that, a line says in its own words what is still pending ("not time-stamped yet", "has not sent their book back yet"), and that line is the answer. What a party's agent does on its own (answering the adjudicator, entering the ruling, sending its book) says in one line when it has to wait, and tries again; the error itself goes to that party's log (Troubleshooting 8).
 
 9. Cmd+` to the adjudicator's window, type:
 
@@ -776,7 +776,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. Cmd+` mo
    Show me the case.
    ```
 
-   **Expect:** the case in plain lines, which say the adjudicator is run by the operator, is not independent of the parties and that this matters; then the agent answers in its own words, at most two sentences, and gives the ruling id (it does not paste the tool's lines again); Maya and Kestrel Print have both answered; and it usually already shows its ruling against Kestrel Print, made without a person, because Kestrel's own signed record says only 150 of 200 badges arrived. If it says "Not ruled yet" or "no answer yet", wait a minute and ask again (Troubleshooting 4).
+   **Expect:** the case in plain lines, which say the adjudicator is run by the operator, is not independent of the parties and that this matters; then the agent answers in its own words, at most two sentences, and gives the ruling id (it does not paste the tool's lines again); Maya and Kestrel Print have both answered; and it already shows its ruling against Kestrel Print, made without a person, because Kestrel's own signed record says only 150 of 200 badges arrived (the tool waits for it, up to about 30 seconds). If it still says "Not ruled yet" or "no answer yet", see Troubleshooting 4.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
@@ -802,12 +802,12 @@ Every step names the window you type it in; each step takes 30 to 60 s. Cmd+` mo
 
 11. In the adjudicator's window (the same one as steps 9 and 10), after a few seconds type `Check whether each party entered the ruling in its own records.` Do not ask in Maya's window: there it can only say it cannot confirm Kestrel Print's side ("can't tell yet" or "I can't confirm Kestrel Print's side from here"), however long you wait.
 
-    **Expect:** in the adjudicator's window, the tool's lines say the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records; the agent then says in its own words, at most two sentences, whether each party entered it (the time-stamp and the witness stay in the tool's lines), and does not paste the lines again. If a line says "not time-stamped yet" or "has not sent their book back yet", wait a minute and ask again. Then go to Kestrel's window (Cmd+`), ask `What happened with the buyer since then?` again, and its list of events now ends with the ruling entered in its own records, with no refund because the deal was agreed as not refundable.
+    **Expect:** in the adjudicator's window, the tool's lines say the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records; the agent then says in its own words, at most two sentences, whether each party entered it (the time-stamp and the witness stay in the tool's lines), and does not paste the lines again. Then go to Kestrel's window (Cmd+`), ask `What happened with the buyer since then?` again, and its list of events now ends with the ruling entered in its own records, with no refund because the deal was agreed as not refundable.
 
     <details>
     <summary>Exact wording and details (optional)</summary>
 
-    **Exact wording:** in the adjudicator's window, "deal …: the ruling was time-stamped by Action State's witness at …", then "Maya: entered it; the entry is time-stamped by Action State's witness" and the same for Kestrel Print. With a slow witness a line can say "not time-stamped yet" or "has not sent their book back yet": wait a minute and ask again, since each party sends its book and its stamp on its own. Cmd+` to Kestrel's window and ask `What happened with the buyer since then?` again: "the adjudicator's ruling on deal … entered in your records", then the ruling line, read from Kestrel's own records each time it is asked: "ruling on deal …: The adjudicator ruled against you on your own signed statement that the delivery was not met (150 of 200 badges delivered). Action State's witness time-stamped it at …. No refund: this deal was agreed as not refundable." Until the witness has stamped the ruling it says "Action State's witness has not time-stamped it yet." in place of the time; ask again a minute later.
+    **Exact wording:** in the adjudicator's window, "deal …: the ruling was time-stamped by Action State's witness at …", then "Maya: entered it; the entry is time-stamped by Action State's witness" and the same for Kestrel Print. The tool waits up to about 45 seconds for the ruling's stamp and both parties' stamped entries; only with a witness slower than that does a line say "not time-stamped yet" or "has not sent their book back yet", which is what is still pending. Cmd+` to Kestrel's window and ask `What happened with the buyer since then?` again: "the adjudicator's ruling on deal … entered in your records", then the ruling line, read from Kestrel's own records each time it is asked: "ruling on deal …: The adjudicator ruled against you on your own signed statement that the delivery was not met (150 of 200 badges delivered). Action State's witness time-stamped it at …. No refund: this deal was agreed as not refundable." The tool waits for the witness's stamp first (up to about 30 seconds); only with a slower witness does it say "Action State's witness has not time-stamped it yet." in place of the time.
 
     </details>
 
