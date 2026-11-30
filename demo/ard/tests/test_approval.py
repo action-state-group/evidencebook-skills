@@ -465,7 +465,7 @@ def test_a_reply_that_is_not_the_answer_is_quoted_back_and_the_dialog_stays_open
     call_typed(monkeypatch, {"agent-session-id": "chat-1"})
     record.typed("chat-1", wrong)
     out = ds.ard_confirm()
-    assert f'The person\'s reply was: "{wrong}"' in out and "not the exact answer" in out
+    assert f'The person\'s reply was: "{wrong}"' in out and "It is not one of the answers, so nothing was done" in out and "The answers are: Buy anyway, Don't buy." in out
     assert "type exactly: Buy anyway" in out and "answer: " not in out  # asked again, not ended
     record.typed("chat-1", "buy anyway.")  # typed next, with no reopening by the agent
     final = ds.ard_confirm()

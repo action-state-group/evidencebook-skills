@@ -615,9 +615,10 @@ def _question_text(job: _Job) -> str:
     title, text, yes, no = job.question
     fence, shown = "-" * 40, dialog_text(f"{title}\n{text}")
     # a reply that was not the answer is quoted back, so the agent says what was read and does not guess (#572)
-    read = (f"The person's reply was: \"{dialog_text(job.read)}\". That is not the exact answer, so nothing was done and "
-            "the question below is still open: they can type the exact answer now. Tell them what you read and why it "
-            "did not count; never read it as their answer.\n\n" if job.read is not None else "")
+    # facts only, no instruction to the agent: Claude Code ACP refuses instructions inside a tool result (#572; Sherlock2).
+    # What the agent says about it is the skill's (buy-with-evidence step 1).
+    read = (f"The person's reply was: \"{dialog_text(job.read)}\". It is not one of the answers, so nothing was done and "
+            f"the question is still open. The answers are: {yes}, {no}.\n\n" if job.read is not None else "")
     return (read + "This step waits for the person's answer, which they give by typing in this chat. Show them the words "
             f"between the two lines of dashes exactly, without the dashes, then end your turn:\n{fence}\n"
             f"{shown}\n\nTo answer {yes}, type exactly: {yes}\n"
@@ -772,15 +773,22 @@ def ard_find_sellers(ask: str, limit_msat: int | None = None) -> None:
         # The question is this step's own dialog, not an instruction in its output: Claude Code ACP refused the old
         # "ask Maya whether ..." line as a prompt injection (Steven's run of 2026-11-29, evidencebook-skills#572).
         if limit_msat is None:
-            print(f"\n{NO_LIMIT_YET}")
+            print(f"\n{no_limit_yet(s)}")
         else:
             print()
             _ask_limit(s, limit_msat, after_search=True)
 
 
-#: What the search says when she has no spending limit and her ask named no amount (#572; Sherlock2).
-NO_LIMIT_YET = ("No spending limit is set yet. She sets one by naming the most she will pay: she is then asked to "
-                "confirm it in a dialog, and until she does it is not her limit.")
+#: What the search says when she has no spending limit and her ask named no amount, written to the person because the
+#: agent repeats a tool line word for word (#572; Sherlock2).
+NO_LIMIT_TO_SET = (" To set one, name the most you'll pay; you'll be asked to confirm it in a dialog, and it isn't your "
+                   "limit until you do.")
+
+
+def no_limit_yet(s: Session) -> str:
+    """The line for no limit set: the pack's own default (screens.limit_line, read from the pack, never typed) and how to
+    set one (u251: before an amount is stated, "no spending limit is set yet" and the pack default)."""
+    return screens.limit_line(None, _ceilings(s.pack or packs.starting())) + NO_LIMIT_TO_SET
 #: For Maya's agent beside the assessment: the 7-day total is the payment check's to say (evidencebook-skills#415's
 #: hand run: "Your 7-day total only allows one of these", of 1,000 and 2,000 msat under a 3,000 msat limit).
 NO_SUMS = ("Never add up prices or payments against the limit yourself: say only what these lines and the payment check "
@@ -877,7 +885,7 @@ def _ask_limit(s: Session, limit: int, after_search: bool = False) -> None:
     if not s.pay_lock.acquire(blocking=False):
         busy = "Another step is waiting for Maya's answer"
         if after_search:
-            print(f"{busy}, so no spending limit was asked. {NO_LIMIT_YET}")
+            print(f"{busy}, so no spending limit was asked. {no_limit_yet(s)}")
             return
         raise RuntimeError(f"{busy}, so no spending limit was set. Do not retry on your own; ask Maya.")
     try:
@@ -887,7 +895,7 @@ def _ask_limit(s: Session, limit: int, after_search: bool = False) -> None:
         if how != "yes":
             why = not_yes(how, RECEIVED_NOT_YES)
             if after_search:
-                print(f"{why}, so no spending limit was set. {NO_LIMIT_YET}")
+                print(f"{why}, so no spending limit was set. {no_limit_yet(s)}")
                 return
             raise RuntimeError(f"{why}, so no spending limit was set. Do not retry on your own; ask Maya.")
         limits.seal(s.maya, limit, dialog_text(f"{title}\n{text}") + typed_note() + f"\nAnswer: {screens.LIMIT_YES}")
@@ -929,9 +937,7 @@ def ard_pick(seller: str, said: str = "") -> None:
     how_named = buyer.named_how(said, key) if said else 2
     if said and not how_named:
         sellers = " and ".join(v["label"] for v in SELLERS.values())
-        raise RuntimeError(f"Maya's words do not name {SELLERS[key]['label']} alone, so they are not her pick of it. The "
-                           f"sellers are {sellers}. Pass her words only when she named this seller; if she left the "
-                           "choice to you, call ard_pick without them.")
+        raise RuntimeError(f"Those words don't match one seller, so no seller was picked. The sellers are {sellers}.")
     if said and how_named == 1:  # a misspelling taken as her pick of the one seller it is close to: say whom (#572)
         print(f"Going with {SELLERS[key]['label']}.")
     a = s.assessed[key]

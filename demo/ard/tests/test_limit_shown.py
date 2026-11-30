@@ -216,7 +216,7 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     monkeypatch.setattr(buyer, "record_search", lambda *args: None)
     # #572: with no amount passed, the search only says no limit is set (no question text in the tool result)
     found = ds.ard_find_sellers("Rin here: 30 lanyards by Monday, under 4,500 msat.")
-    assert found.endswith("\n\n" + ds.NO_LIMIT_YET) and "ask Maya" not in found
+    assert found.endswith("\n\n" + ds.no_limit_yet(s)) and "ask Maya" not in found
     unset = ds.ard_assess()
     assert "No spending limit is set yet" in unset and ds.NO_SUMS not in unset
     dialogs = []
@@ -238,7 +238,7 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     for how, said in ((ds.NO, "Maya chose Cancel"), (ds.NO_ANSWER, "Maya did not answer in time")):
         monkeypatch.setattr(ds, "dialog_answer", answer(how))
         out = ds.ard_find_sellers("Rin here: 30 lanyards by Monday, under 4,500 msat.", 4500)
-        assert "found: Seller Two" in out and f"{said}, so no spending limit was set. {ds.NO_LIMIT_YET}" in out
+        assert "found: Seller Two" in out and f"{said}, so no spending limit was set. {ds.no_limit_yet(s)}" in out
         assert "REFUSED" not in out and limits.sealed(rin) is None
     assert [d[0] for d in dialogs] == ["Set your spending limit"] * 2
     assert ds.ard_find_sellers("x", 0).startswith("REFUSED: a spending limit is a whole number")
@@ -257,7 +257,7 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     out = ds.ard_set_limit(4500)
     assert out == ("Your spending limit: 4,500 msat for any one order, and 4,500 msat in total over 7 days. "
                    "Each payment is checked against it.\n" + ds.LIMIT_SET_THEN)  # one yes sets it, nothing more (#413)
-    assert ds.NO_LIMIT_YET not in ds.ard_find_sellers(s.ask)  # set: no question again
+    assert ds.NO_LIMIT_TO_SET not in ds.ard_find_sellers(s.ask)  # set: no question again
     before = len(dialogs)
     ds.ard_find_sellers(s.ask, 9000)  # a limit is set: the search never asks again, and never changes it
     assert len(dialogs) == before and limits.sealed(rin) == 4500

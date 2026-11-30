@@ -124,7 +124,7 @@ def test_the_pick_travels_from_ard_pick_to_the_payment(session, said):
 
 def test_words_that_do_not_name_the_seller_alone_are_refused_and_seal_nothing(session):
     out = ds.ard_pick("alder", "Choose between Alder and Kestrel yourself.")
-    assert out.startswith("REFUSED") and "do not name Alder Print Co. alone" in out, out
+    assert out.startswith("REFUSED") and "Those words don't match one seller, so no seller was picked." in out, out
     assert session.maya.notes == [] and session.picked == {}
 
 
