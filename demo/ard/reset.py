@@ -228,10 +228,10 @@ def _alive(pid: int) -> bool:
 
 
 def _scan_failed(e: Exception) -> str:
-    """A scan for the demo's countersigners failed, so none is known: say what to look for by hand (the RUNBOOK's own
-    check) rather than promise that a repeat works."""
-    return (f"{e} Look in the output of `ps -ax | grep -E \"[a]rd-demo/|[a]rd-commerce-demo\"` for a process whose command "
-            f"holds {countersigner.APP} and stop it by its pid, then reset again.")
+    """A scan for the demo's countersigners failed, so none is known: say what to look for by hand
+    rather than promise that a repeat works."""
+    return (f"{e} Look in the output of `ps -axww | grep \"[{countersigner.APP[0]}]{countersigner.APP[1:]}\"` for processes "
+            "running the demo's countersigner (whatever home they name), stop the ones you started by their pid, then reset again.")
 
 
 def _ours(home: Path) -> set[int]:
@@ -445,15 +445,15 @@ def reset(home: Path, say=print, root: Path | None = None) -> int:
                                "(osascript -e 'quit app \"Goose\"'), then reset again.")
         ours, others, inside = holders(home)
         _refuse_on(others, inside, home, ours)
+        try:  # where each countersigner of a renamed home ran, read before they stop
+            lost = {pid: countersigner.orphan_folder(pid) for pid in ours}
+        except countersigner.CountersignerError as e:
+            raise ResetRefused(_scan_failed(e)) from None
+        lost = {pid: folder for pid, folder in lost.items() if folder is not None}
     except ResetRefused as e:
         raise ResetRefused(f"{e} Nothing was changed.") from None
     try:
         if ours:
-            try:
-                lost = {pid: countersigner.orphan_folder(pid) for pid in ours}  # read before they stop
-            except countersigner.CountersignerError as e:
-                raise ResetRefused(_scan_failed(e)) from None
-            lost = {pid: folder for pid, folder in lost.items() if folder is not None}
             _stop(home, ours)
             if ours - set(lost):
                 say("stopped stage.py and desktop_server.py on this home (and its countersigner, if it ran): "

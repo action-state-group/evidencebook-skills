@@ -729,11 +729,14 @@ def test_a_failed_lookup_while_stopping_refuses_with_what_to_look_for_and_stops_
     def broken(pid):
         raise reset.countersigner.CountersignerError("lsof could not read the working folder")
 
+    monkeypatch.setattr(reset.countersigner, "orphans", lambda: {cs.pid})  # the first scan succeeded; the second lookup fails
     monkeypatch.setattr(reset.countersigner, "orphan_folder", broken)
     try:
         with pytest.raises(reset.ResetRefused) as e:
             reset.reset(fresh, say=lambda *_: None)
-        assert "stop it by its pid" in str(e.value) and reset.countersigner.APP in str(e.value)
+        said = str(e.value)
+        assert "by their pid" in said and '"[c]apsule_anchor.app:create_app"' in said
+        assert said.endswith("Nothing was changed.") and "were stopped" not in said
         assert cs.poll() is None and fresh.exists()
     finally:
         _done(cs)
