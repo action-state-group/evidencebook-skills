@@ -552,12 +552,21 @@ def test_a_held_order_names_the_limit_it_is_over_with_that_limits_own_figure():
     held, (title, text) = hold(order, week)
     assert title == screens.HELD_TITLE and held.limits == {"per_order": (2000, 3000), "weekly": (5000, 6000)}
     assert "limit 2,000 msat" in text and "limit 5,000 msat" in text
-    # the weekly limit is not set: the engine leaves that period unchecked (capsule-engine#340), so its finding is not
-    # read as hers, and only the set limit's figure is held to
-    held = limits.read({"verdict": "pass", "rules": _rules(limit=2000, weekly=5000)}, limits.Limits(per_order=2000))
-    assert held is None
-    with pytest.raises(limits.LimitError, match="did not apply your spending limit"):
-        limits.read({"verdict": "pass", "rules": _rules(limit=9000)}, limits.Limits(per_order=2000))
+    # one limit set: the engine leaves the other period unchecked (capsule-engine#340) and prints no finding for it, so the
+    # set period's finding is the only caps finding: held to her figure, pass or hold, and required
+    only = lambda f, **kw: {**_rules(**kw), "findings": [f]}
+    per_pass = {"id": "r05-spending-limits#per_purchase", "check": "caps/5.1.0", "verdict": "pass", "limit": 2000, "value": 1000}
+    week_pass = {"id": "r05-spending-limits#7d", "check": "caps/5.1.0", "verdict": "pass", "limit": 5000, "value": 1000}
+    assert limits.read({"verdict": "pass", "rules": only(per_pass, verdict="allow")}, limits.Limits(per_order=2000)) is None
+    assert limits.read({"verdict": "pass", "rules": only(week_pass, verdict="allow")}, limits.Limits(weekly=5000)) is None
+    held = limits.read({"verdict": "pause", "rules": only(order)}, limits.Limits(per_order=2000))
+    assert held.limits == {"per_order": (2000, 3000)}
+    held = limits.read({"verdict": "pause", "rules": only(week)}, limits.Limits(weekly=5000))
+    assert held.limits == {"weekly": (5000, 6000)}
+    for set_, finding in ((limits.Limits(per_order=2000), week_pass), (limits.Limits(weekly=5000), per_pass),  # missing
+                          (limits.Limits(per_order=2000), {**per_pass, "limit": 9000})):  # another figure
+        with pytest.raises(limits.LimitError, match="did not apply your spending limit"):
+            limits.read({"verdict": "pass", "rules": only(finding, verdict="allow")}, set_)
     # a set limit whose caps finding carries another figure is refused, whichever period it is
     for bad in (_rules(limit=9000, weekly=5000), _rules(limit=2000, weekly=9000)):
         with pytest.raises(limits.LimitError, match="did not apply your spending limit"):

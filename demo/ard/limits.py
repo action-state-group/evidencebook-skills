@@ -8,7 +8,8 @@ will pay on one order and the most over a rolling week, and only her yes to an a
 book, one record per amount, with the words she saw and her answer (:func:`seal`; Steven's design, u550: an intent
 proposes a limit and never applies one, true for each amount). Every tool reads the sealed limits (:func:`sealed`), never
 the agent's reading of her words. A book from before #562 holds one record with one figure and no period: it is both
-limits at that figure. A limit she has not set is the pack's own default, and says so wherever it is shown.
+limits at that figure. A limit she has not set is left unchecked, not defaulted: the checker is told so (:func:`unchecked_args`), and the
+demo's lines say so ("You haven't set a 7-day limit, so your total over 7 days isn't checked.").
 Until she confirms one, no checker is pinned and the demo behaves as before. The limits file is Maya's own configuration, read at each check: the pin hashes
 the engine alone, and the ruleset's digest is the pack's with or without it. So what shows her limit was applied is each
 caps finding's ``limit``, which :func:`read` holds to her figure, refusing an order whose findings carry another.
