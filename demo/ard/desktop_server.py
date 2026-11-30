@@ -387,8 +387,18 @@ def _typed_answer(title: str, text: str, yes: str, no: str) -> str:
             chat = chat or chat_of(meta)
             got = typed_reply(chat, after) if chat else None
             if got is not None:
-                _call.typed = got[1]
-                return "yes" if reply_matches(got[1], yes) else NO
+                after, reply = got
+                if reply_matches(reply, yes) or reply_matches(reply, no):
+                    _call.typed = reply
+                    job.paused.clear()  # a question put again for a mistyped reply is moot once an answer came
+                    return "yes" if reply_matches(reply, yes) else NO
+                # Not an answer (evidencebook-skills#572): the question stays open from this reply on, so the exact
+                # answer typed next is taken without the agent reopening the dialog, and the agent is told what was
+                # read instead of guessing at it.
+                _log(f"dialog {title!r}: a typed reply that was not the exact answer: {reply!r}")
+                job.pause(title, text, yes, no, read=reply)
+                job.answered.set()  # ard_confirm collects it
+                continue
             _shutdown.wait(REPLY_POLL_S)
         if chat is None:
             _log(f"dialog {title!r}: its chat was not found in Goose's record ({goose_db()})")
@@ -398,14 +408,10 @@ def _typed_answer(title: str, text: str, yes: str, no: str) -> str:
         job.answered.set()
 
 
-#: How a typed reply other than the exact one is told (proposed; awaiting Sherlock2's wording review): never "chose
-#: Cancel" or "declined".
-TYPED_NOT_YES = "Maya's typed reply was not the exact answer"
-
-
 def not_yes(how: str, table: dict) -> str:
-    """Why a dialog did not end in yes, in ``table``'s words; a typed reply that was not the exact one says so."""
-    return TYPED_NOT_YES if how == NO and getattr(_call, "typed", None) is not None else table[how]
+    """Why a dialog did not end in yes, in ``table``'s words. A typed reply that was not the exact answer never ends a
+    dialog (:func:`_typed_answer`), so NO is the person's own exact decline."""
+    return table[how]
 
 
 def typed_note() -> str:
@@ -553,13 +559,14 @@ class _Job:
         self.shown = 0  # how much of buf a tool result already returned
         self.done, self.paused, self.answered = threading.Event(), threading.Event(), threading.Event()
         self.question: tuple[str, str, str, str] | None = None
+        self.read: str | None = None  # the typed reply that was not the answer, when the question is put again
         self.kind = "typed"  # what the pause asks: "typed" (the question in the chat) or "form" (a form round)
         self.form: tuple[str, dict] | None = None
         self.replied = threading.Event()
         self.reply = None  # the form round's answer, from the client's retry of the call
 
-    def pause(self, title: str, text: str, yes: str, no: str) -> None:
-        self.question, self.kind = (title, text, yes, no), "typed"
+    def pause(self, title: str, text: str, yes: str, no: str, read: str | None = None) -> None:
+        self.question, self.kind, self.read = (title, text, yes, no), "typed", read
         self.answered.clear()
         self.paused.set()
 
@@ -606,10 +613,16 @@ def _own_stdout() -> None:
 def _question_text(job: _Job) -> str:
     title, text, yes, no = job.question
     fence, shown = "-" * 40, dialog_text(f"{title}\n{text}")
-    return ("This step waits for the person's answer, which they give by typing in this chat. Show them the words "
+    # a reply that was not the answer is quoted back, so the agent says what was read and does not guess (#572)
+    read = (f"The person's reply was: \"{dialog_text(job.read)}\". That is not the exact answer, so nothing was done and "
+            "the question below is still open: they can type the exact answer now. Tell them what you read and why it "
+            "did not count; never read it as their answer.\n\n" if job.read is not None else "")
+    return (read + "This step waits for the person's answer, which they give by typing in this chat. Show them the words "
             f"between the two lines of dashes exactly, without the dashes, then end your turn:\n{fence}\n"
             f"{shown}\n\nTo answer {yes}, type exactly: {yes}\n"
-            f"Anything else typed, or no reply within {DIALOG_GIVE_UP_S // 60} minutes, means {no}.\n{fence}\n"
+            f"To decline, type exactly: {no}\n"
+            f"Any other reply is shown back to them and the question stays open; no reply within {DIALOG_GIVE_UP_S // 60} "
+            f"minutes means {no}.\n{fence}\n"
             "When they have replied, call ard_confirm. Never type or give the answer yourself: only their own typed reply "
             "counts.")
 

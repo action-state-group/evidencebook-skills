@@ -368,13 +368,13 @@ def test_without_a_form_the_tool_returns_the_question_and_the_exact_reply(monkey
     fence = "-" * 40
     shown = out.split(fence)[1]
     assert "Approve this payment\nPay Kestrel Print 1,000 msat." in shown
-    assert "type exactly: Buy anyway" in shown and "means Don't buy" in shown
+    assert "type exactly: Buy anyway" in shown and "type exactly: Don't buy" in shown and "means Don't buy" in shown
     assert "ard_confirm" not in shown and "call ard_confirm" in out.split(fence)[2]
 
 
 @pytest.mark.parametrize("reply,expected", [
     ("Buy anyway", "yes"), ("buy anyway.", "yes"), ("  Buy anyway  ", "yes"),
-    ("yes", ds.NO), ("Buy anyway, please", ds.NO), ("Don't buy", ds.NO),
+    ("Don't buy", ds.NO), ("don't buy.", ds.NO),
 ])
 def test_only_the_exact_typed_reply_is_yes(monkeypatch, record, reply, expected):
     no_form(monkeypatch)
@@ -452,12 +452,61 @@ def test_a_form_that_shows_is_used_not_the_typed_reply(monkeypatch, record):
     assert "answer: yes''" in out and "ard_confirm" not in out
 
 
-def test_a_typed_reply_that_was_not_the_exact_one_is_never_called_cancel(monkeypatch):
-    monkeypatch.setattr(ds._call, "typed", "Yes, go ahead.", raising=False)
-    assert ds.not_yes(ds.NO, ds.DISPUTE_NOT_YES) == ds.TYPED_NOT_YES and "Cancel" not in ds.TYPED_NOT_YES
-    assert ds.not_yes(ds.NO_ANSWER, ds.DISPUTE_NOT_YES) == ds.DISPUTE_NOT_YES[ds.NO_ANSWER]
-    monkeypatch.setattr(ds._call, "typed", None, raising=False)
+def test_not_yes_gives_the_tables_words(monkeypatch):
+    # a typed reply that was not the exact answer never ends a dialog (#572), so NO is always the person's own decline
     assert ds.not_yes(ds.NO, ds.DISPUTE_NOT_YES) == "Maya chose Cancel"
+    assert ds.not_yes(ds.NO_ANSWER, ds.DISPUTE_NOT_YES) == ds.DISPUTE_NOT_YES[ds.NO_ANSWER]
+
+
+@pytest.mark.parametrize("wrong", ["yes", "Buy anyway, please", "buy any way", "ok"])
+def test_a_reply_that_is_not_the_answer_is_quoted_back_and_the_dialog_stays_open(monkeypatch, record, wrong):
+    # #572: the refused reply used up the dialog, so the exact answer typed next was lost and the agent guessed
+    no_form(monkeypatch)
+    call_typed(monkeypatch, {"agent-session-id": "chat-1"})
+    record.typed("chat-1", wrong)
+    out = ds.ard_confirm()
+    assert f'The person\'s reply was: "{wrong}"' in out and "not the exact answer" in out
+    assert "type exactly: Buy anyway" in out and "answer: " not in out  # asked again, not ended
+    record.typed("chat-1", "buy anyway.")  # typed next, with no reopening by the agent
+    final = ds.ard_confirm()
+    assert "answer: yes" in final and "Answered by a typed reply in the chat: buy anyway." in final
+
+
+def test_several_wrong_replies_then_the_exact_one(monkeypatch, record):
+    no_form(monkeypatch)
+    call_typed(monkeypatch, {"agent-session-id": "chat-1"})
+    for wrong in ("yes both", "go ahead"):
+        record.typed("chat-1", wrong)
+        assert f'reply was: "{wrong}"' in ds.ard_confirm()
+    record.typed("chat-1", "Buy anyway")
+    assert "answer: yes" in ds.ard_confirm()
+
+
+def test_the_exact_answer_typed_before_the_agent_collects_the_wrong_one_is_taken(monkeypatch, record):
+    no_form(monkeypatch)
+    call_typed(monkeypatch, {"agent-session-id": "chat-1"})
+    record.typed("chat-1", "yes")
+    record.typed("chat-1", "Buy anyway")
+    out = ds.ard_confirm()
+    assert "answer: yes" in out and "type exactly" not in out
+
+
+def test_the_exact_decline_ends_the_dialog(monkeypatch, record):
+    no_form(monkeypatch)
+    call_typed(monkeypatch, {"agent-session-id": "chat-1"})
+    record.typed("chat-1", "nope")
+    assert "reply was" in ds.ard_confirm()
+    record.typed("chat-1", "Don't buy")
+    assert f"answer: {ds.NO}" in ds.ard_confirm()
+
+
+def test_a_wrong_reply_then_silence_ends_as_no_answer(monkeypatch, record):
+    no_form(monkeypatch)
+    monkeypatch.setattr(ds, "DIALOG_GIVE_UP_S", 1.0)
+    call_typed(monkeypatch, {"agent-session-id": "chat-1"})
+    record.typed("chat-1", "hmm")
+    assert "reply was" in ds.ard_confirm()
+    assert f"answer: {ds.NO_ANSWER}" in ds.ard_confirm()
 
 
 # -- the 2026-07-28 protocol, as Goose's MCP client (rmcp 3.4.1) and Claude Code open it ------------------------------
