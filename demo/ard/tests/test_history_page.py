@@ -133,24 +133,54 @@ def test_the_buyers_row_is_not_marked_ruled_for_the_sellers_failure():
     assert view([deal(1, role="bought", rows=rows)])["rows"][0]["result"] == "met"
 
 
-def test_the_oldest_n_deals_are_sample_history_and_the_rest_were_made_in_this_run():
+def test_deals_agreed_before_the_seeds_boundary_are_sample_history_and_the_rest_were_made_in_this_run():
     deals = [deal(n) for n in (1, 2, 3, 4)]
-    rows = view(deals, sample=3)["rows"]
+    boundary = pages._when(AT.format(3)).timestamp()  # a deal agreed at the boundary itself is of this run
+    rows = view(deals, sample_before=boundary)["rows"]
     assert [r["record"][:2] for r in rows] == ["04", "03", "02", "01"]  # newest first
-    assert [r.get("sample") for r in rows] == [None, True, True, True]
+    assert [r.get("sample") for r in rows] == [None, None, True, True]
     assert all("result" in r for r in rows)  # the page counts sample deals by their result too
     assert not any("sample" in r for r in view(deals)["rows"])  # a buyer's card has no sample deal
 
 
-@pytest.mark.parametrize("seller, sample", [(True, 3), (False, 0)])
-def test_the_card_page_marks_a_sellers_sample_deals_only(monkeypatch, tmp_path, seller, sample):
+@pytest.fixture
+def seeded(monkeypatch, tmp_path):
     import test_card_stamp as t
     monkeypatch.setattr(pages, "home", lambda: tmp_path)
-    monkeypatch.setitem(pages.SAMPLE_DEALS, "alder", 3)
-    p = t.OwnCard(tmp_path, t.report("pass"), deals=[deal(n) for n in range(1, 6)])
+    return t, tmp_path
+
+
+def card_rows(t, tmp_path, deals, seller):
+    p = t.OwnCard(tmp_path, t.report("pass"), deals=deals)
     page = pages.card_page(p, "Alder Print Co.", rail="simulated", seller=seller).read_text()
-    model = json.loads(page.split('id="history-input">')[1].split("</script>")[0])
-    assert sum(1 for r in model["rows"] if r.get("sample")) == sample
+    return json.loads(page.split('id="history-input">')[1].split("</script>")[0])["rows"]
+
+
+def test_the_card_page_marks_a_sellers_sample_deals_by_the_seeds_boundary(seeded, monkeypatch):
+    t, tmp_path = seeded
+    monkeypatch.setitem(pages.SAMPLE_DEALS, "alder", 3)
+    (tmp_path / "sample-held-from").write_text(str(int(pages._when(AT.format(4)).timestamp())))
+    rows = card_rows(t, tmp_path, [deal(n) for n in range(1, 6)], seller=True)
+    assert sum(1 for r in rows if r.get("sample")) == 3 and [r.get("sample") for r in rows][:2] == [None, None]
+
+
+def test_a_buyers_card_page_marks_no_sample_deal_and_needs_no_boundary(seeded):
+    t, tmp_path = seeded
+    assert not any("sample" in r for r in card_rows(t, tmp_path, [deal(n) for n in range(1, 4)], seller=False))
+
+
+def test_a_seller_whose_boundary_disagrees_with_the_seeds_count_gets_no_false_row(seeded, monkeypatch):
+    t, tmp_path = seeded
+    monkeypatch.setitem(pages.SAMPLE_DEALS, "alder", 3)
+    (tmp_path / "sample-held-from").write_text(str(int(pages._when(AT.format(3)).timestamp())))  # only 2 before it
+    with pytest.raises(pages.pt.Refused, match="counts 2 sample deals"):
+        card_rows(t, tmp_path, [deal(n) for n in range(1, 6)], seller=True)
+
+
+def test_a_seller_with_no_seed_boundary_is_told_to_seed(seeded):
+    t, tmp_path = seeded
+    with pytest.raises(pages.pt.Refused, match="demo.py seed"):
+        card_rows(t, tmp_path, [deal(1)], seller=True)
 
 
 def test_a_time_with_no_offset_or_a_fraction_is_compared_as_the_instant_it_names():
@@ -158,9 +188,10 @@ def test_a_time_with_no_offset_or_a_fraction_is_compared_as_the_instant_it_names
     got = view([deal(1, at="2026-11-29T10:00:05Z")], listing=[listed(1, "2026-11-29T10:00:04", "2026-11-29T10:01:00")])
     assert got["rows"][0]["opened_at"] == "2026-11-29T10:00:04"
     early, late = deal(1, at="2026-11-29T10:00:00Z"), deal(2, at="2026-11-29T10:00:00.100Z")
-    rows = view([late, early], sample=1)["rows"]
+    rows = view([late, early], sample_before=pages._when("2026-11-29T10:00:00.050Z").timestamp())["rows"]
     assert [(r["record"][:2], r.get("sample")) for r in rows] == [("02", None), ("01", True)]
-    assert view([deal(1, at="2026-11-29T05:00:00-05:00"), deal(2, at="2026-11-29T10:00:01Z")], sample=1)["rows"][1]["sample"]
+    assert view([deal(1, at="2026-11-29T05:00:00-05:00"), deal(2, at="2026-11-29T10:00:01Z")],
+                sample_before=pages._when("2026-11-29T10:00:00.5Z").timestamp())["rows"][1]["sample"]
 
 
 def test_a_buyers_deal_joins_the_buyer_side_listing_and_a_listing_with_no_role_joins_nothing():

@@ -160,6 +160,8 @@ class OwnCard:
 @pytest.mark.parametrize("stamp, witnessed", [("pass", True), ("withheld", False), (None, False)])
 def test_a_partys_own_card_page_is_time_stamped_only_when_its_receipt_passed(monkeypatch, tmp_path, stamp, witnessed):
     monkeypatch.setattr(pages, "home", lambda: tmp_path)
+    monkeypatch.setitem(pages.SAMPLE_DEALS, "alder", 1)  # the card's one deal (17:00) is the seed's, before the 18:00 boundary
+    (tmp_path / "sample-held-from").write_text(str(int(pages._when("2026-11-25T18:00:00Z").timestamp())))
     text = pages.card_page(OwnCard(tmp_path, report(stamp)), "Alder Print Co.", rail="simulated", seller=True).read_text()
     assert "Time-stamped by" not in text  # nothing is written above the view (capsule-viewer#681)
     assert ('{"id": "witness", "status": "pass"}' in text) is witnessed

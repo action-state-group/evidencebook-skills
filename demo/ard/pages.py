@@ -32,7 +32,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import party as pt
-from cast import SAMPLE_DEALS
+from cast import HELD_FROM, SAMPLE_DEALS
 
 HERE = Path(__file__).resolve().parent
 VIEWER = "capsule-viewer-0.28.1"
@@ -171,11 +171,12 @@ def _deal_times(entries: list[dict], listing: list[dict]) -> dict[str, tuple[str
 
 
 def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dict | None,
-                  listing: list[dict] | None = None, sample: int = 0) -> dict:
+                  listing: list[dict] | None = None, sample_before: float | None = None) -> dict:
     """The ``history-view/v0`` rows model of a party's own card: one row per deal the card counts, newest first.
     ``witnessed`` is ``{"by", "at"}`` of the witnessed checkpoint the card is anchored on, or ``None``; ``listing`` is the
-    party's ``deal list --json`` (the deals' real first and last record times); ``sample`` is how many of the oldest deals
-    the operator made before this run (a seller's :data:`cast.SAMPLE_DEALS`), which the view draws collapsed.
+    party's ``deal list --json`` (the deals' real first and last record times); ``sample_before`` is the time (seconds since
+    the epoch) the sample history counts from, the seed's own ``sample-held-from`` boundary: a deal agreed before it is
+    sample history the operator made before this run, which the view draws collapsed (Sherlock2, #681: never chosen by count).
 
     The other party's signature (``happened == "stamped_by_both"``) goes in the row's ``both_sides_signed`` slot and
     its ``checks`` entry, which the view reads "reported, not checked here" (this builder ran it). ``second_signature`` is
@@ -183,7 +184,8 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
     (capsule-viewer#681, Sherlock2: Countersigned only from a record naming who countersigned)."""
     times = _deal_times(deals, listing or [])
     oldest_first = sorted(deals, key=lambda d: _when(d["agreed_at"]))
-    oldest = {d["deal"] for d in oldest_first[:max(sample, 0)]}
+    sampled = {d["deal"] for d in oldest_first
+               if sample_before is not None and _when(d["agreed_at"]).timestamp() < sample_before}
     rows = []
     for d in reversed(oldest_first):
         verb = {"provided": "Sold", "bought": "Bought"}.get(d.get("role", ""), "Deal")
@@ -195,7 +197,7 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
                "money": _money(d["amount"]), "opened_at": opened, "last_at": last,
                "record": d["deal"][:16], "witness": ({"state": "passed", **witnessed} if witnessed else {"state": "none"}),
                "both_sides_signed": both, "second_signature": {"state": "none"}}
-        if d["deal"] in oldest:
+        if d["deal"] in sampled:
             row["sample"] = True
         rows.append(row)
     stamped = bool(rows) and all(r["both_sides_signed"]["state"] == "passed" for r in rows)
@@ -245,6 +247,16 @@ def write(name: str, kind: str, page: str) -> Path:
     return out
 
 
+def _sample_boundary(name: str) -> float:
+    """When the seller's sample history counts from: the seed's ``sample-held-from`` (cast.HELD_FROM), the first minute
+    after the sample deals' contest windows end. A seller's card is published only from then (flow wait_sample_held), so no
+    deal of the run is agreed before it."""
+    try:
+        return float((home() / HELD_FROM).read_text().strip())
+    except (OSError, ValueError):
+        raise pt.Refused("There is no sample history yet: run `python demo.py seed` first.") from None
+
+
 def card_page(p: pt.Party, label: str, *, rail: str, seller: bool) -> Path:
     """Write the party's History card page from its own card, as of a checkpoint taken now, and return its path.
 
@@ -261,9 +273,15 @@ def card_page(p: pt.Party, label: str, *, rail: str, seller: bool) -> Path:
         raise pt.Refused(pt.not_verified("Your History card", out.get("verdict")))
     witnessed = {"by": pt.WITNESS_NAME, "at": ext["as_of"]["anchor_time"]} if stamp == "pass" else None
     # capsulectl writes `deals: null` in the own copy of a card that counts no deal (#449): that is no deal, not an error
-    view = history_input(ext.get("deals") or [], name=label, witnessed=witnessed,
+    entries = ext.get("deals") or []
+    before = _sample_boundary(p.name) if seller else None
+    view = history_input(entries, name=label, witnessed=witnessed,
                          built_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                         listing=p.deals(), sample=SAMPLE_DEALS.get(p.name, 0) if seller else 0)
+                         listing=p.deals(), sample_before=before)
+    made = sum(1 for r in view["rows"] if r.get("sample"))
+    if seller and made != SAMPLE_DEALS.get(p.name, 0):  # the seed's count is only a cross-check: a false row is worse
+        raise pt.Refused(f"Your History card counts {made} sample deals from before this run, but the seed made "
+                         f"{SAMPLE_DEALS.get(p.name, 0)}: run `demo.py reset`, then `demo.py seed` again.")
     return write(p.name, "history", history_page(view, f"History · {label}"))
 
 

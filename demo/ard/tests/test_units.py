@@ -823,6 +823,8 @@ def test_the_history_page_is_written(monkeypatch, tmp_path):
     # PR #325 review: card_page writes its page through pages.write; a party's own card, verified with its witness
     import json
     monkeypatch.setattr(pages, "home", lambda: tmp_path)
+    monkeypatch.setitem(pages.SAMPLE_DEALS, "alder", 0)
+    (tmp_path / "sample-held-from").write_text("1795000000")  # before the card's one deal: it is of this run
     card = {"outcomes": {"of": 1, "held": 1, "did_not_hold": 0, "undecided": 0}}
     doc = {"records": [{"capsule_id": "c1"}], "disclosures": {"c1": {"agent_input": card}},
            "extensions": {"x-standard-history/v0": {"as_of": {"anchor_time": "2026-11-25T18:00:00Z"}, "deals": [
