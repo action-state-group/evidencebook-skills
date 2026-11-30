@@ -425,12 +425,13 @@ def _canonical(doc: dict) -> str:
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def received_card_input(bundle: Path, verify_out: dict, *, name: str | None, built_at: str) -> dict:
+def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: list, built_at: str) -> dict:
     """The ``history-view/v0`` card page model of a card someone sent (``reader: recipient``, counts only, no deal rows): the
     signed bundle as capsulectl wrote it and capsulectl's own ``verify`` answer for it, bound by the bundle's digest, which the
-    viewer checks. The page runs and counts its own checks on the card; the demo adds none. ``name`` is
-    :func:`received_holder_name`, left out when None. Refused when the bundle's canonical text is not the one verify
-    answered for: never a page for a bundle nobody verified."""
+    viewer checks. The page runs and counts its own checks on the card; the demo adds none. The heading's name is
+    :func:`received_holder_name` for the signer of THIS bundle (the file hashed and drawn, not a key read earlier), left out
+    when None. Refused when the bundle's canonical text is not the one verify answered for: never a page for a bundle nobody
+    verified."""
     doc = json.loads(bundle.read_text())
     text = _canonical(doc)
     digest = verify_out.get("bundle_digest", "")
@@ -444,6 +445,7 @@ def received_card_input(bundle: Path, verify_out: dict, *, name: str | None, bui
     if reader == "pass":
         verify["witness"] = {"by": pt.WITNESS_NAME,
                              "at": doc["extensions"]["x-standard-history/v0"]["as_of"]["anchor_time"]}
+    name = received_holder_name(doc["records"][0]["key_id"], seller, deals)
     holder = {"name": name} if name else {}
     return {"view": "history-view/v0", "kind": "deal", "surface": "neutral", "reader": "recipient", "holder": holder,
             "audience": {"kind": "shared"}, "built_at": built_at,
@@ -452,11 +454,13 @@ def received_card_input(bundle: Path, verify_out: dict, *, name: str | None, bui
 
 
 def received_card_page(maya: pt.Party, read, seller: str, deals: list) -> Path:
-    """Write a seller's published card, as Maya already fetched and verified it (``flow.fetch_card``), as a History page."""
+    """Write a seller's published card, as Maya already fetched it (``flow.fetch_card``), as a History page: the file is
+    verified again here and the page is drawn from, and named by, that same verified file."""
     out = maya.verify(read.file, report_on_fail=True)
-    view = received_card_input(read.file, out, name=received_holder_name(read.signer, seller, deals),
+    view = received_card_input(read.file, out, seller=seller, deals=deals,
                                built_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    return write(maya.name, f"{seller}-card", history_page(view, f"History card · {seller_label(seller)}"))
+    named = view["holder"].get("name")  # the browser's title says no more than the heading does
+    return write(maya.name, f"{seller}-card", history_page(view, f"History · {named}" if named else "History card"))
 
 
 def card_page(p: pt.Party, label: str, *, rail: str, seller: bool) -> Path:
