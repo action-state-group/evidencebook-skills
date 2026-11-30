@@ -26,6 +26,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -96,6 +97,43 @@ def is_ours(d: Path, pid: int) -> bool:
     """Whether ``pid`` is this folder's countersigner: a stale pid a later process reuses is never signalled."""
     argv = _argv(pid)
     return APP in argv and any(str(x / "tls.crt") in argv for x in {Path(d), Path(d).resolve()})
+
+
+_CERT_ARG = re.compile(r"--ssl-certfile (/.*?/tls\.crt)(?= --|$)")
+
+
+def _cwd(pid: int) -> Path | None:
+    run = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if run.returncode not in (0, 1) or run.stderr.strip():  # no answer is not "no folder": a scan that failed may have missed one
+        raise CountersignerError(f"lsof could not read the working folder of pid {pid} ({run.stderr.strip() or run.returncode}).")
+    names = [line[1:] for line in run.stdout.splitlines() if line.startswith("n")]
+    return Path(names[0]) if names else None
+
+
+def is_orphan(pid: int) -> bool:
+    """Whether ``pid`` is a demo countersigner that has lost its folder: started by :func:`start`, but its home was moved
+    (renamed aside), so no home names it any more and :func:`is_ours` cannot find it (#644). Started by us is proved by
+    the process itself: it runs in the folder ``start`` made (``cwd=d``), whose ``state.json`` names this very pid. It
+    is an orphan when the certificate its command line names is no longer that folder's own ``tls.crt``, so a copy left
+    at the old path does not hide it, and a countersigner still in its folder is another live home's, never touched."""
+    command = _argv(pid)
+    m = _CERT_ARG.search(command) if APP in command else None
+    cwd = _cwd(pid) if m else None
+    st = _state(cwd) if cwd else None
+    return bool(st and st.get("pid") == pid and Path(m.group(1)).resolve() != (cwd / "tls.crt").resolve())
+
+
+def orphans() -> set[int]:
+    """The pids of every demo countersigner that is running with no folder (:func:`is_orphan`)."""
+    run = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if run.returncode != 0:  # a scan that failed may have missed one: say so rather than carry on
+        raise CountersignerError(f"ps could not list the processes ({run.stderr.strip() or run.returncode}).")
+    found = set()
+    for line in run.stdout.splitlines():
+        pid, _, command = line.strip().partition(" ")
+        if APP in command and pid.isdigit() and int(pid) != os.getpid() and is_orphan(int(pid)):
+            found.add(int(pid))
+    return found
 
 
 def running(d: str | Path) -> dict | None:

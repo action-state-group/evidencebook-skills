@@ -242,6 +242,11 @@ def holders(home: Path) -> tuple[set[int], dict[int, str], set[int]]:
     ours |= {pid for pid in near - ours - holding_locks - {os.getpid()} if _started_for(pid, home)}
     # the demo's countersigner on this home (countersigner.py: capsule-anchor, its folder inside the home)
     ours |= {pid for pid in near - ours - {os.getpid()} if countersigner.is_ours(countersigner.default_dir(home), pid)}
+    # a countersigner whose home was renamed aside or removed under it: no home names it, so it is found by process (#644)
+    try:
+        ours |= countersigner.orphans() - {os.getpid()}
+    except countersigner.CountersignerError as e:
+        raise ResetRefused(f"{e} Run reset again; if it keeps failing, stop the countersigner yourself.") from None
     for pid, fd, name in found:
         if pid == os.getpid() or pid in ours:
             continue
@@ -435,8 +440,14 @@ def reset(home: Path, say=print, root: Path | None = None) -> int:
         raise ResetRefused(f"{e} Nothing was changed.") from None
     try:
         if ours:
+            lost = {pid for pid in ours if countersigner.is_orphan(pid)}  # read before they stop
             _stop(home, ours)
-            say("stopped stage.py and desktop_server.py on this home (and its countersigner, if it ran): " + ", ".join(f"pid {pid}" for pid in sorted(ours)))
+            if ours - lost:
+                say("stopped stage.py and desktop_server.py on this home (and its countersigner, if it ran): "
+                    + ", ".join(f"pid {pid}" for pid in sorted(ours - lost)))
+            if lost:
+                say("stopped the countersigner of a demo home that was renamed or removed: "
+                    + ", ".join(f"pid {pid}" for pid in sorted(lost)))
         again, others, inside = holders(home)  # again: nothing may have taken the home meanwhile
         if again:
             raise ResetRefused(f"stage.py or desktop_server.py {sorted(again)} did not stop. Stop them (kill -9 <pid>), then reset again.")
