@@ -38,7 +38,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import party as pt
-from cast import HELD_FROM, SAMPLE_DEALS
+from cast import HELD_FROM, SAMPLE_DEALS, label as seller_label
 
 HERE = Path(__file__).resolve().parent
 VIEWER = "capsule-viewer-0.29.0"
@@ -401,6 +401,62 @@ def _v5(p: pt.Party, doc: dict, seller: bool) -> dict:
     return {"site": f"{p.name}.test" if seller else None,
             "disputes": {"open": sum(b.get("open", 0) for b in by),
                          "decided": sum(b.get(k, 0) for b in by for k in ("for", "against", "split", "no_finding"))}}
+
+
+#: The checks of ``capsulectl verify --bundle`` the viewer's card page reads from its answer (capsule-viewer history-view.ts
+#: ``PROOF_CHECKS``); a check capsulectl did not report, or reported in another word, is left out and the page says it
+#: did not check it.
+_PROOF = ("producer_signatures", "interval_coverage", "graph_closure", "per_record_membership", "checkpoint")
+
+
+def received_holder_name(signer: str, seller: str, deals: list) -> str | None:
+    """The name a received card's heading may carry (Sherlock2, #600): the seller's name only when the card's signing key is
+    the key the reader's own deal record gives for that seller, else None, and the viewer draws its own "History card"
+    heading with the signer's key tail. The sealed card carries no name, and the name is never made up from the key or taken
+    from a listing: a deal Maya made with that seller is the one record that ties the name to a key."""
+    for d in deals:
+        if d.seller == seller and d.seller_key == signer:
+            return seller_label(seller)
+    return None
+
+
+def _canonical(doc: dict) -> str:
+    """The bundle's canonical JSON text (RFC 8785: sorted members, no space, characters as they are)."""
+    return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def received_card_input(bundle: Path, verify_out: dict, *, name: str | None, built_at: str) -> dict:
+    """The ``history-view/v0`` card page model of a card someone sent (``reader: recipient``, counts only, no deal rows): the
+    signed bundle as capsulectl wrote it and capsulectl's own ``verify`` answer for it, bound by the bundle's digest, which the
+    viewer checks. The page runs and counts its own checks on the card; the demo adds none. ``name`` is
+    :func:`received_holder_name`, left out when None. Refused when the bundle's canonical text is not the one verify
+    answered for: never a page for a bundle nobody verified."""
+    doc = json.loads(bundle.read_text())
+    text = _canonical(doc)
+    digest = verify_out.get("bundle_digest", "")
+    if hashlib.sha256(text.encode()).hexdigest() != digest or verify_out.get("verdict") not in ("VALID", "INVALID"):
+        raise pt.Refused("This History card is not the file capsulectl verified, so no page is drawn for it.")
+    checks = {k: verify_out[k]["status"] for k in _PROOF if (verify_out.get(k) or {}).get("status") in ("pass", "fail", "withheld")}
+    reader = (verify_out.get("reader_witnesses") or {}).get("status", "")
+    verify = {"verdict": verify_out["verdict"], "bundle_digest": digest, "checks": checks}
+    if reader in ("pass", "fail", "withheld"):
+        checks["witnesses"] = reader
+    if reader == "pass":
+        verify["witness"] = {"by": pt.WITNESS_NAME,
+                             "at": doc["extensions"]["x-standard-history/v0"]["as_of"]["anchor_time"]}
+    holder = {"name": name} if name else {}
+    return {"view": "history-view/v0", "kind": "deal", "surface": "neutral", "reader": "recipient", "holder": holder,
+            "audience": {"kind": "shared"}, "built_at": built_at,
+            "checked": {"where": "builder", "by": "capsulectl verify"}, "rows": [], "checks": [],
+            "machine": {"file": "card.json", "text": text, "verify": verify}}
+
+
+def received_card_page(maya: pt.Party, read, seller: str, deals: list) -> Path:
+    """Write a seller's published card, as Maya already fetched and verified it (``flow.fetch_card``), as a History page."""
+    out = maya.verify(read.file, report_on_fail=True)
+    view = received_card_input(read.file, out, name=received_holder_name(read.signer, seller, deals),
+                               built_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    return write(maya.name, f"{seller}-card", history_page(view, f"History card · {seller_label(seller)}"))
 
 
 def card_page(p: pt.Party, label: str, *, rail: str, seller: bool) -> Path:
