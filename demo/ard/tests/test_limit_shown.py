@@ -21,11 +21,11 @@ def test_a_set_limit_is_shown_as_the_person_set_it():
         "against them.")
     # the two limits are separate amounts, and one not set says so (#562)
     assert screens.limit_line(limits.Limits(per_order=2000), [10, 1000]) == (
-        "Your spending limit: 2,000 msat for any one order. You haven't set a 7-day limit, so the demo's default applies: an "
-        "order that would pass it waits for your OK, with its figure.")
+        "Your spending limit: 2,000 msat for any one order. You haven't set a 7-day limit, so your total over 7 days isn't "
+        "checked.")
     assert screens.limit_line(limits.Limits(weekly=3000), [10, 1000]) == (
-        "Your spending limit: 3,000 msat in total over 7 days. You haven't set a per-order limit, so the demo's default "
-        "applies: an order that would pass it waits for your OK, with its figure.")
+        "Your spending limit: 3,000 msat in total over 7 days. You haven't set a per-order limit, so a single order isn't "
+        "checked against a limit of yours.")
 
 
 def test_no_limit_names_every_limit_of_the_pack_from_the_pack():
@@ -303,8 +303,8 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     assert dialogs[1][1] == ("Set your 7-day limit to 4,800 msat? An order that would take your 7-day total past it "
                              "waits for your OK.")
     assert out == ("Maya chose Cancel, so no 7-day limit was set.\n"
-                   "Your spending limit: 4,500 msat for any one order. You haven't set a 7-day limit, so the demo's default "
-                   "applies: an order that would pass it waits for your OK, with its figure.\n" + ds.LIMIT_SET_THEN)
+                   "Your spending limit: 4,500 msat for any one order. You haven't set a 7-day limit, so your total over 7 days "
+                   "isn't checked.\n" + ds.LIMIT_SET_THEN)
     assert limits.sealed(rin) == limits.Limits(per_order=4500)
     # the search proposes only a limit that is not set: the per-order one is never asked again, and never changed
     dialogs.clear()
@@ -563,3 +563,28 @@ def test_the_buyers_own_card_beside_a_ruling_never_says_not_final_yet(monkeypatc
                               "against Kestrel")
     assert lines[-1].endswith("Your payment is still open to dispute, so this deal is too.")  # Sherlock2 on #462
     assert "not final yet" not in out and "didn't go as agreed" not in out
+
+
+def test_a_second_limit_that_cannot_be_saved_still_says_what_stands(monkeypatch):
+    """Codex's round 1 on #562: the per-order yes is sealed, the 7-day seal fails: the person is told which limit stands."""
+    import threading
+    import types
+
+    import desktop_server as ds
+    import pack as packs
+
+    rin = Book()
+    s = types.SimpleNamespace(maya=rin, pack=packs.starting(), pay_lock=threading.Lock())
+    monkeypatch.setattr(ds, "session", lambda: s)
+    monkeypatch.setattr(ds, "gate_off", lambda: True)
+    sealing = limits.seal
+
+    def seal(maya, amount, said, period=None):
+        if period == "weekly":
+            raise OSError("disk full")
+        sealing(maya, amount, said, period)
+    monkeypatch.setattr(limits, "seal", seal)
+    out = ds.ard_set_limit(2000, 3000)
+    assert out.startswith("REFUSED: your answer for the 7-day limit could not be saved, so it was not set. Your spending "
+                          "limit: 2,000 msat for any one order.")
+    assert limits.sealed(rin) == limits.Limits(per_order=2000)  # the first yes stands, and the line says so

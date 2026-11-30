@@ -939,6 +939,7 @@ def _ask_limit(s: Session, amounts: dict[str, int], after_search: bool = False) 
             return
         raise RuntimeError(f"{busy}, so no spending limit was set.")
     refused: list[str] = []
+    failed = ""
     try:
         for period in limits.PERIODS:
             if period not in amounts or (after_search and limits.sealed(s.maya).get(period) is not None):
@@ -948,10 +949,17 @@ def _ask_limit(s: Session, amounts: dict[str, int], after_search: bool = False) 
             if how != "yes":
                 refused.append(f"{not_yes(how, RECEIVED_NOT_YES)}, so no {screens.LIMIT_NAMES[period]} was set")
                 continue
-            limits.seal(s.maya, amounts[period], dialog_text(f"{title}\n{text}") + typed_note() +
-                        f"\nAnswer: {screens.LIMIT_YES}", period)
+            try:
+                limits.seal(s.maya, amounts[period], dialog_text(f"{title}\n{text}") + typed_note() +
+                            f"\nAnswer: {screens.LIMIT_YES}", period)
+            except Exception as exc:  # noqa: BLE001: an earlier yes of this call is sealed: say what stands (Codex, #562)
+                _log(f"sealing the {period} limit: {exc!r}")
+                failed = f"your answer for the {screens.LIMIT_NAMES[period]} could not be saved, so it was not set"
+                break
     finally:
         s.pay_lock.release()
+    if failed:
+        raise RuntimeError(f"{failed}. {_limits_now(s)}")
     if refused and not after_search and len(refused) == len(amounts):
         raise RuntimeError(". ".join(refused) + ".")
     lines = [f"{line}." for line in refused]

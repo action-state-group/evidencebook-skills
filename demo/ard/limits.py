@@ -104,15 +104,22 @@ def sealed(buyer: pt.Party) -> Limits:
 
 def limits_profile(limits: Limits) -> dict:
     """The person's limits as capsule-engine's ``policy-profile/v0``: ``per_action_minor`` is the most for one order and
-    ``caps_minor`` the most over 7 days. A limit not set is left out, so the pack's own figure applies to it."""
-    caps: dict = {}
-    if limits.weekly is not None:
-        caps["caps_minor"] = {ACTION_CLASS: limits.weekly}
-    if limits.per_order is not None:
-        caps["per_action_minor"] = {ACTION_CLASS: limits.per_order}
-    if not caps:
+    ``caps_minor`` the most over 7 days. A limit the person has not set is left unchecked (:func:`_unset`)."""
+    if not limits:
         raise LimitError("no spending limit is set")
-    return {"format": "policy-profile/v0", "packs": [{"pack": "asg/everyday", "parameters": {"caps": caps}}]}
+    caps: dict = {}
+    for key, period in (("caps_minor", WEEKLY), ("per_action_minor", PER_ORDER)):
+        caps[key] = {ACTION_CLASS: limits.get(period)} if limits.get(period) is not None else _unset(key)
+    return {"format": "policy-profile/v0", "packs": [{"pack": "asg/everyday", "parameters": {"caps": {
+        k: v for k, v in caps.items() if v is not None}}}]}
+
+
+def _unset(key: str) -> dict | None:
+    """How the profile says the person set no limit for caps key ``key``: the one place that depends on how
+    capsule-engine leaves a period unchecked (capsule-engine#340). Until it does, there is no way to say it: the key is
+    left out, and the engine then applies its own default to it, a limit the person never saw, so this must not ship
+    before that change."""
+    return None
 
 
 def engine() -> str:
@@ -181,19 +188,17 @@ def _is_ask(finding: dict) -> bool:
     return str(finding.get("check", "")).startswith("caps/") or (bool(m) and int(m.group(1)) in ASK_RULES)
 
 
-def words(finding: dict, limits: Limits | None = None) -> str:
+def words(finding: dict) -> str:
     """The rule's own words for the person: the engine's reason without a trailing parenthetical about how it looked
     (Sherlock2, 2026-11-23); a caps finding reads as its figures (Sherlock2 on evidencebook-skills#270); any other
-    amount with commas and its unit. A caps finding of a period the person has not set (``limits`` given, and that
-    period ``None``) is the pack's default, never "your" limit."""
+    amount with commas and its unit."""
     limit, value = finding.get("limit"), finding.get("value")
     if isinstance(limit, int) and isinstance(value, int):
         period = CAPS_PERIODS.get(_period(finding), "")
-        yours = "your" if limits is None or limits.get(period) is not None else "the demo's default"
         if period == WEEKLY:
-            return f"over {yours} 7-day limit: {value:,} msat with this order, limit {limit:,} msat"
+            return f"over your 7-day limit: {value:,} msat with this order, limit {limit:,} msat"
         if period == PER_ORDER:
-            return f"over {yours} per-order limit: this order {value:,} msat, limit {limit:,} msat"
+            return f"over your per-order limit: this order {value:,} msat, limit {limit:,} msat"
     words = re.sub(r"\s*\([^)]*\)$", "", str(finding.get("reason") or finding.get("id", "")))
     # an amount in the engine's words reads with commas and its unit, never a bare figure (Steven, #272 item 1)
     return re.sub(r"(?<![\w.,])(\d{4,})(?![\w.,])", lambda m: f"{int(m.group(1)):,} msat", words)
@@ -202,7 +207,7 @@ def words(finding: dict, limits: Limits | None = None) -> str:
 def read(check: dict, limits: Limits | None) -> Held | None:
     """The rules' hold on a check (``deal check``'s output), or ``None`` when the rules did not hold it. With limits
     set, the check's rules must have been evaluated with each set figure as its period's caps finding's ``limit``; a
-    period not set carries the pack's own figure, which is not checked and is never shown as the person's limit."""
+    period not set is not checked (:func:`_unset`) and is never read as the person's limit."""
     rules = check.get("rules") or {}
     if not limits:
         return None
@@ -220,8 +225,7 @@ def read(check: dict, limits: Limits | None) -> Held | None:
         return None
     asking = [f for f in findings if f.get("verdict") == "fail" and _is_ask(f)]
     unchecked = [f for f in findings if f.get("verdict") == "not_evaluable" and f.get("reason") != DECLARED]
-    reasons = list(dict.fromkeys([words(f, limits) for f in asking] +
-                                 [words(f, limits) + " (could not be checked)" for f in unchecked]))
+    reasons = list(dict.fromkeys([words(f) for f in asking] + [words(f) + " (could not be checked)" for f in unchecked]))
     held = Held(reasons=reasons or ["the Everyday Rules asked for your OK"])
     for f in asking:
         period = CAPS_PERIODS.get(_period(f), "")

@@ -47,7 +47,7 @@ changes a threshold; never "score", "rate" or "rank". A seller's history is show
    limit" or "your limits", and promise no limit check. In the
    assessment, repeat the spending limits and whether each price fits the per-order one, as the assessment tool gives
    them; the limits the person confirmed are the ones each payment is checked against, and a limit they have not set
-   is the default, never theirs. Never work out yourself whether an order, or
+   is not checked: say so, as the tools' lines do. Never work out yourself whether an order, or
    several together, fits the limit: say only what the assessment and the payment check say. Change a limit only when the person asks for that in their own words: never offer a
    new or higher one yourself, after a held order included.
 2. **Search each registry** with `POST /search` and the item only. The person's budget

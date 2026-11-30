@@ -521,9 +521,10 @@ def test_the_limits_profile_carries_each_limit_in_its_own_parameter():
     # the most for one order is per_action_minor, the most over 7 days is caps_minor (#562): two different figures
     assert limits.limits_profile(limits.Limits(2000, 3000)) == profile(
         {"caps_minor": {"money.purchase": 3000}, "per_action_minor": {"money.purchase": 2000}})
-    # a limit not set is left out, so the pack's own figure applies to it, and the other is not copied into it
+    # a limit not set is not copied from the other (how the engine leaves it unchecked: capsule-engine#340)
     assert limits.limits_profile(limits.Limits(per_order=2000)) == profile({"per_action_minor": {"money.purchase": 2000}})
     assert limits.limits_profile(limits.Limits(weekly=3000)) == profile({"caps_minor": {"money.purchase": 3000}})
+    assert limits._unset("caps_minor") is None  # the one place that says how: capsule-engine#340
     with pytest.raises(limits.LimitError):
         limits.limits_profile(limits.Limits())
 
@@ -548,10 +549,12 @@ def test_a_held_order_names_the_limit_it_is_over_with_that_limits_own_figure():
     held, (title, text) = hold(order, week)
     assert title == screens.HELD_TITLE and held.limits == {"per_order": (2000, 3000), "weekly": (5000, 6000)}
     assert "limit 2,000 msat" in text and "limit 5,000 msat" in text
-    # the weekly limit is not set: its finding carries the pack's default, which is not checked and not called hers
-    held, (title, text) = hold(week, set_=limits.Limits(per_order=2000))
-    assert held.limits == {} and held.reasons == ["over the demo's default 7-day limit: 6,000 msat with this order, limit 5,000 msat"]
-    assert "your 7-day" not in text
+    # the weekly limit is not set: the engine leaves that period unchecked (capsule-engine#340), so its finding is not
+    # read as hers, and only the set limit's figure is held to
+    held = limits.read({"verdict": "pass", "rules": _rules(limit=2000, weekly=5000)}, limits.Limits(per_order=2000))
+    assert held is None
+    with pytest.raises(limits.LimitError, match="did not apply your spending limit"):
+        limits.read({"verdict": "pass", "rules": _rules(limit=9000)}, limits.Limits(per_order=2000))
     # a set limit whose caps finding carries another figure is refused, whichever period it is
     for bad in (_rules(limit=9000, weekly=5000), _rules(limit=2000, weekly=9000)):
         with pytest.raises(limits.LimitError, match="did not apply your spending limit"):
@@ -1449,3 +1452,32 @@ def test_the_sample_made_line_names_no_windows_and_says_a_seller_waits(monkeypat
     assert line == ("Sample history made in 28 s. Each seller's card counts it from 05:06:40 CST; a seller window opened "
                     "before then waits until 05:06:40 to publish its card.")
     assert "windows end" not in line and "stamp" not in line
+
+
+def test_the_pinned_limits_file_and_the_sealed_intent_carry_the_two_different_figures(tmp_path, monkeypatch):
+    """Codex's round 1 on #562: not fabricated findings: what pin writes for the engine and what the intent seals."""
+    import json
+    import types
+
+    import limits
+    import party as pt
+    engine = tmp_path / "engine"
+    engine.write_text("#!/bin/sh\n")
+    monkeypatch.setenv("CAPSULE_ENGINE", str(engine))
+    ran, wrote = [], {}
+
+    def write(name, obj):
+        wrote[name] = obj
+        return str(tmp_path / name)
+    maya = types.SimpleNamespace(dir=tmp_path, write=write, run=lambda *a, **k: ran.append(a) or {})
+    limits.pin(maya, limits.Limits(per_order=2000, weekly=5000))
+    caps = json.loads((tmp_path / "spending-limit.json").read_text())["packs"][0]["parameters"]["caps"]
+    assert caps == {"caps_minor": {"money.purchase": 5000}, "per_action_minor": {"money.purchase": 2000}}
+    assert ran == [("profile", "update", "--rules-checker", str(tmp_path / "rules-checker.json"))]
+    # the intent: the per-order figure is the deal's most; the weekly figure never goes into it
+    said = {}
+    p = object.__new__(pt.Party)
+    p.run = lambda *a, **k: {"intent": "i"}
+    p.write = lambda name, obj: said.update({name: obj}) or name
+    p.intent("deal-1", "words", "purchase", ["pay"], limits.Limits(per_order=2000, weekly=5000).per_order, "Seller")
+    assert said["intent.json"]["max_total_minor"] == 2000 and "5000" not in json.dumps(said)

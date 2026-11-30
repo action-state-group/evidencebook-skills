@@ -280,17 +280,17 @@ def ruled_for_seller(report: dict, stamped_at: str, record=None) -> list[str]:
 
 def limit_line(limits: Limits, pack_ceilings: list[int]) -> str:
     """The spending limits the person confirmed, or that none is set and what limits apply then (evidencebook-skills#331,
-    #562): each period's figure from the sealed record, and for one not set that the default applies. Names no one; the
+    #562): each period's figure from the sealed record, and for one not set that it is not checked. Names no one; the
     amounts are configuration."""
     if limits.per_order is not None and limits.weekly is not None:
         return (f"Your spending limits: {msat(limits.per_order)} for any one order; {msat(limits.weekly)} in total over 7 "
                 "days. Each payment is checked against them.")
     if limits.per_order is not None:
-        return (f"Your spending limit: {msat(limits.per_order)} for any one order. You haven't set a 7-day limit, so the "
-                "demo's default applies: an order that would pass it waits for your OK, with its figure.")
+        return (f"Your spending limit: {msat(limits.per_order)} for any one order. You haven't set a 7-day limit, so your "
+                "total over 7 days isn't checked.")
     if limits.weekly is not None:
         return (f"Your spending limit: {msat(limits.weekly)} in total over 7 days. You haven't set a per-order limit, so "
-                "the demo's default applies: an order that would pass it waits for your OK, with its figure.")
+                "a single order isn't checked against a limit of yours.")
     cs = [msat(c) for c in sorted(pack_ceilings)]
     under = cs[0] if len(cs) == 1 else ", ".join(cs[:-1]) + " or " + cs[-1]
     return (f"No spending limit is set yet, so only this pack's limits apply: deals under {under}, depending on the "
