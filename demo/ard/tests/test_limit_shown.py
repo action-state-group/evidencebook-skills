@@ -318,7 +318,7 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
                              "waits for your OK.")
     assert out == ("Maya chose Cancel, so no 7-day limit was set.\n"
                    "Your spending limit: 4,500 msat for any one order. You haven't set a 7-day limit, so your total over 7 days "
-                   "isn't checked.\n" + ds.LIMIT_SET_THEN)
+                   "isn't checked.")
     assert limits.sealed(rin) == limits.Limits(per_order=4500)
     # the search proposes only a limit that is not set: the per-order one is never asked again, and never changed
     dialogs.clear()
@@ -326,7 +326,9 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     out = ds.ard_find_sellers(s.ask, 9000, 4800)
     assert [d[0] for d in dialogs] == ["Set your 7-day limit"] and limits.sealed(rin) == limits.Limits(4500, 4800)
     assert out.endswith("Your spending limits: 4,500 msat for any one order; 4,800 msat in total over 7 days. Each payment "
-                        "is checked against them.\n" + ds.LIMIT_SET_THEN)  # one yes sets one limit and nothing more (#413)
+                        "is checked against them.")
+    # one yes sets one limit and nothing more (#413): said in the tool's description, never in its result (#642)
+    assert "wait for their next request" in ds.ard_set_limit.__doc__ and "wait for her next request" not in out
     assert ds.NO_LIMIT_TO_SET not in ds.ard_find_sellers(s.ask)  # set: no question again
     before = len(dialogs)
     ds.ard_find_sellers(s.ask, 9000, 9500)  # both are set: the search never asks again, and never changes them
@@ -454,19 +456,21 @@ def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch)
     out, held = _held_pay(monkeypatch, ds.NO)
     assert "agent.log" not in out
     assert out.startswith("REFUSED: " + screens.rules_held(held.reasons) + " Maya chose Don't buy, so nothing was "
-                          "sent to Alder Print Co. Do not retry")  # one period after "Co." (the hand run of #415)
+                          "sent to Alder Print Co. The reasons")  # one period after "Co." (the hand run of #415)
     assert "over your 7-day limit: 3,000 msat with this order, limit 2,000 msat" in out
     # #591: the refusal has Maya say each reason on its own line, as the dialog listed it, then the sentence on its own line
     lines = "\n".join(screens.reason_lines(held.reasons))
-    assert ("Tell Maya, with no question, first every reason the Everyday Rules gave, each on its own line, in these words:\n"
-            + lines + '\nthen, on its own line, this sentence word for word: "Say if you want to order from Alder Print Co. '
+    assert ("The reasons the Everyday Rules gave, each on its own line:\n"
+            + lines + '\nThe closing sentence on its own line: "Say if you want to order from Alder Print Co. '
             'again, or choose the other seller."') in out
     assert len(held.reasons) == 3 and "No earlier payment to this merchant from this profile" in lines
     assert "in one statement" not in out  # the old instruction made the agent leave the reasons out
     assert "Nothing was paid." not in out  # the hold's own sentence says it: not twice (Sherlock2 on #590)
     assert "Want me to order again" not in out and "Ask Maya" not in out
-    assert "Never offer to change her spending limit" in out
-    assert "If she asks for it, call ard_pay again: its dialog asks her." in out
+    # #642: what the agent does is ard_pay's description; the result carries no instruction it would repeat to Maya
+    for instruction in ("Never offer to change her spending limit", "call ard_pay again", "Do not retry", "Tell Maya"):
+        assert instruction not in out
+        assert instruction in ds.ard_pay.__doc__ or instruction.lower() in ds.ard_pay.__doc__.lower()
 
     # her ask for the order again, then the payment again: the dialog opens at once, with no question in chat first (#584:
     # the dialog is the one confirmation; before it the next call refused and had the agent ask her)
@@ -496,9 +500,9 @@ def test_an_unanswered_dialog_retries_through_the_dialog_not_a_chat_question(mon
     out, _ = _held_pay(monkeypatch, ds.NO_ANSWER, hold=hold)
     assert "Say if you want to order from Alder Print Co. again, or choose the other seller." in out
     assert ("Nothing was paid. Say if" in out) == (not hold)
-    assert "If she asks for it, call ard_pay again: its dialog asks her." in out
+    assert "call ard_pay again" not in out
     assert "confirm with her first" not in out and "Ask Maya" not in out
-    assert "Never say she declined it." in out
+    assert "Never say she declined it." not in out and "never say she declined it" in ds.ard_pay.__doc__
 
 
 def test_a_held_order_nobody_answered_is_never_called_a_decline(monkeypatch):
@@ -507,7 +511,7 @@ def test_a_held_order_nobody_answered_is_never_called_a_decline(monkeypatch):
     out, held = _held_pay(monkeypatch, ds.NO_ANSWER)
     assert screens.rules_held(held.reasons) in out and "Maya did not answer in time" in out
     assert "\n".join(screens.reason_lines(held.reasons)) in out  # #591: the reasons too, none of it a decline
-    assert "Never say she declined it." in out and "order again" not in out
+    assert "Never say she declined it." not in out and "order again" not in out
 
 
 def test_a_refusal_the_demo_writes_stays_whole_and_raw_output_still_does_not(tmp_path, monkeypatch):
