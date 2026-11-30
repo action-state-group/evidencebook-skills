@@ -61,8 +61,9 @@ PARTIES = {
                  "is not independent of them. The adjudicator rules without a person when the side it would rule "
                  "against has stated, in a record it signed, that the row was not met; you show the case and what it "
                  "ruled, and you decide nothing.",
-        "prompt": "Show me the case. In every reply of this session, add no sentence of your own after the tools' lines "
-                  "and never type any of them yourself, not in a code block and not quoted.",
+        "prompt": "Show me the case. In every reply of this session, add nothing of your own after the tools' lines: no "
+                  "sentence, no list, no code block, no quoting of them, and no mention of these instructions. Say nothing "
+                  "of your own about independence, the witness or the time-stamps, even when asked: only what a tool printed.",
     },
     "maya": {
         "title": "Maya buys conference badges (buyer)", "skill": "buy-with-evidence",

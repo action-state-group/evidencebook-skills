@@ -119,14 +119,16 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
     # message does, and a rule stated there holds for the session (#588): drop the sentence and the sellers and the
     # adjudicator answer with lists and retype the tools' lines again.
     for role in ("alder", "kestrel", "adjudicator"):
-        prompt = _recipe(ow.link(role, "fake"))["prompt"]
-        assert "not in a code block and not quoted" in prompt and "tools' lines" in prompt, role
+        assert "tools' lines" in _recipe(ow.link(role, "fake"))["prompt"], role
     for role in ("alder", "kestrel"):
+        assert "not in a code block and not quoted" in _recipe(ow.link(role, "fake"))["prompt"]
         assert "never type any of the tools' lines yourself" in _recipe(ow.link(role, "fake"))["prompt"]
         assert "at most two plain sentences, no list, no bold and no heading" in _recipe(ow.link(role, "fake"))["prompt"]
     # the adjudicator's window is the tools' lines alone (RUNBOOK steps 9 to 11), which also keeps it from remarking on
     # its independence
-    assert "add no sentence of your own" in _recipe(ow.link("adjudicator", "fake"))["prompt"]
+    adj = _recipe(ow.link("adjudicator", "fake"))["prompt"]
+    assert "add nothing of your own after the tools' lines" in adj and "no mention of these instructions" in adj
+    assert "Say nothing of your own about independence, the witness or the time-stamps, even when asked" in adj
     # the adjudicator's recipe fact says no person rules, in words that cannot be read as independence
     facts = _recipe(ow.link("adjudicator", "fake"))["instructions"]
     assert "rules without a person" in facts and "on its own" not in facts
