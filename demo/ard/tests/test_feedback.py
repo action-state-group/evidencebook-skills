@@ -546,7 +546,7 @@ def test_a_receipt_not_ready_says_so_plainly_and_logs_why(tmp_path, monkeypatch)
 
         def log(self, line):
             logged.append(line)
-    assert receipt.proof_lines(P(), DEAL, "Maya") == ["  This copy is not ready to check yet; ask again in a minute."]
+    assert receipt.proof_lines(P(), DEAL, "Maya") == ["  This copy could not be checked: it has records after its last checkpoint, and a new checkpoint could not be taken."]
     assert "after its last checkpoint" in logged[0]
 
 
