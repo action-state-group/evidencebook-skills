@@ -524,7 +524,10 @@ def test_the_limits_profile_carries_each_limit_in_its_own_parameter():
     # a limit not set is not copied from the other (how the engine leaves it unchecked: capsule-engine#340)
     assert limits.limits_profile(limits.Limits(per_order=2000)) == profile({"per_action_minor": {"money.purchase": 2000}})
     assert limits.limits_profile(limits.Limits(weekly=3000)) == profile({"caps_minor": {"money.purchase": 3000}})
-    assert limits._unset("caps_minor") is None  # the one place that says how: capsule-engine#340
+    # the checker is told which period to leave unchecked, only for a period her sealed limits leave unset (#340)
+    assert limits.unchecked_args(limits.Limits(per_order=2000)) == ["--unchecked-caps", "window"]
+    assert limits.unchecked_args(limits.Limits(weekly=3000)) == ["--unchecked-caps", "per_action"]
+    assert limits.unchecked_args(limits.Limits(2000, 3000)) == []
     with pytest.raises(limits.LimitError):
         limits.limits_profile(limits.Limits())
 
@@ -1474,6 +1477,15 @@ def test_the_pinned_limits_file_and_the_sealed_intent_carry_the_two_different_fi
     caps = json.loads((tmp_path / "spending-limit.json").read_text())["packs"][0]["parameters"]["caps"]
     assert caps == {"caps_minor": {"money.purchase": 5000}, "per_action_minor": {"money.purchase": 2000}}
     assert ran == [("profile", "update", "--rules-checker", str(tmp_path / "rules-checker.json"))]
+    command = wrote["rules-checker.json"]["command"]
+    assert command[1:] == ["guard", "check", "--limits", str(tmp_path / "spending-limit.json")]  # both set: no flag
+    # one sealed per-order limit leads to the 7-day period being left unchecked; one sealed 7-day limit, the per-order one
+    limits.pin(maya, limits.Limits(per_order=2000))
+    assert wrote["rules-checker.json"]["command"][-2:] == ["--unchecked-caps", "window"]
+    assert json.loads((tmp_path / "spending-limit.json").read_text())["packs"][0]["parameters"]["caps"] == {
+        "per_action_minor": {"money.purchase": 2000}}
+    limits.pin(maya, limits.Limits(weekly=5000))
+    assert wrote["rules-checker.json"]["command"][-2:] == ["--unchecked-caps", "per_action"]
     # the intent: the per-order figure is the deal's most; the weekly figure never goes into it
     said = {}
     p = object.__new__(pt.Party)

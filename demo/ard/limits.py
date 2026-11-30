@@ -104,22 +104,26 @@ def sealed(buyer: pt.Party) -> Limits:
 
 def limits_profile(limits: Limits) -> dict:
     """The person's limits as capsule-engine's ``policy-profile/v0``: ``per_action_minor`` is the most for one order and
-    ``caps_minor`` the most over 7 days. A limit the person has not set is left unchecked (:func:`_unset`)."""
+    ``caps_minor`` the most over 7 days. A limit the person has not set has no key here: the checker is told to leave
+    it unchecked (:func:`unchecked_args`), never to apply a default."""
     if not limits:
         raise LimitError("no spending limit is set")
-    caps: dict = {}
-    for key, period in (("caps_minor", WEEKLY), ("per_action_minor", PER_ORDER)):
-        caps[key] = {ACTION_CLASS: limits.get(period)} if limits.get(period) is not None else _unset(key)
-    return {"format": "policy-profile/v0", "packs": [{"pack": "asg/everyday", "parameters": {"caps": {
-        k: v for k, v in caps.items() if v is not None}}}]}
+    caps = {key: {ACTION_CLASS: limits.get(period)} for key, period in (("caps_minor", WEEKLY), ("per_action_minor", PER_ORDER))
+            if limits.get(period) is not None}
+    return {"format": "policy-profile/v0", "packs": [{"pack": "asg/everyday", "parameters": {"caps": caps}}]}
 
 
-def _unset(key: str) -> dict | None:
-    """How the profile says the person set no limit for caps key ``key``: the one place that depends on how
-    capsule-engine leaves a period unchecked (capsule-engine#340). Until it does, there is no way to say it: the key is
-    left out, and the engine then applies its own default to it, a limit the person never saw, so this must not ship
-    before that change."""
-    return None
+#: capsule-engine's names for the two caps periods in ``guard check --unchecked-caps`` (capsule-engine#340): the one
+#: place that depends on how the engine is told to leave a period unchecked.
+UNCHECKED_CAPS_FLAG = "--unchecked-caps"
+UNCHECKED_CAPS_NAMES = {PER_ORDER: "per_action", WEEKLY: "window"}
+
+
+def unchecked_args(limits: Limits) -> list[str]:
+    """The checker's arguments that leave unchecked each period the person's sealed limits leave unset, and only those
+    (never a default): none when both are set."""
+    unset = [UNCHECKED_CAPS_NAMES[p] for p in PERIODS if limits.get(p) is None]
+    return [UNCHECKED_CAPS_FLAG, ",".join(unset)] if unset else []
 
 
 def engine() -> str:
@@ -144,7 +148,8 @@ def pin(maya: pt.Party, limits: Limits) -> None:
     limits_file = (maya.dir / "spending-limit.json").resolve()
     limits_file.write_text(json.dumps(limits_profile(limits)))
     limits_file.chmod(0o600)
-    pin_file = maya.write("rules-checker.json", {"command": [str(copy.resolve()), "guard", "check", "--limits", str(limits_file)]})
+    pin_file = maya.write("rules-checker.json", {"command": [str(copy.resolve()), "guard", "check", "--limits", str(limits_file),
+                                                           *unchecked_args(limits)]})
     maya.run("profile", "update", "--rules-checker", pin_file)
 
 
@@ -207,7 +212,7 @@ def words(finding: dict) -> str:
 def read(check: dict, limits: Limits | None) -> Held | None:
     """The rules' hold on a check (``deal check``'s output), or ``None`` when the rules did not hold it. With limits
     set, the check's rules must have been evaluated with each set figure as its period's caps finding's ``limit``; a
-    period not set is not checked (:func:`_unset`) and is never read as the person's limit."""
+    period not set is not checked (:func:`unchecked_args`) and is never read as the person's limit."""
     rules = check.get("rules") or {}
     if not limits:
         return None
