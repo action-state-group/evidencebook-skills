@@ -56,7 +56,7 @@ def _payloads(bundle) -> list[dict]:
     """The record payloads an Evidence Bundle carries (``extensions["evidencebook/payloads"]``, base64 of each JSON)."""
     import base64
     got = json.loads(Path(bundle).read_text())["extensions"]["evidencebook/payloads"]
-    return [json.loads(base64.b64decode(v)) for v in got.values()]
+    return [json.loads(base64.urlsafe_b64decode(v + "=" * (-len(v) % 4))) for v in got.values()]
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory):
