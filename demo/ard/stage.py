@@ -29,7 +29,7 @@ import feeds  # noqa: E402
 import wire  # noqa: E402
 from cast import SELLERS  # noqa: E402
 
-HTTP_PORT = int(os.environ.get("ARD_STAGE_PORT", str(ard.DEFAULT_STAGE_PORT)))  # the stand-in registry's POST /search, and the rules page
+HTTP_PORT = int(os.environ.get("ARD_STAGE_PORT", "47481"))  # ard.DEFAULT_STAGE_PORT (tests/test_hosted_buyer.py keeps them equal)  # the stand-in registry's POST /search, and the rules page
 #: Each seller's own origin (its /.well-known/ard.json and commitment), a port of its own.
 SELLER_PORTS = {"alder": HTTP_PORT + 10, "kestrel": HTTP_PORT + 11}
 #: Each seller's MCP endpoint (:mod:`seller_mcp`), a port of its own beside the origin's; DNS-AID records name it.

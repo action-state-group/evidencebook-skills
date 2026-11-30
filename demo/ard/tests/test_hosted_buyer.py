@@ -274,3 +274,15 @@ def test_the_hosted_stage_starts_no_seller_endpoint_and_a_port_clash_is_a_plain_
     assert demo.cmd_run(args) == 2
     out = capsys.readouterr().out
     assert "The demo's local stage could not start (alder's MCP endpoint did not start on port 47501)." in out and "Traceback" not in out
+
+
+def test_the_default_catalog_origin_ard_knows_is_the_stages_default_port(monkeypatch):
+    import ard
+    import importlib
+    import stage
+    monkeypatch.delenv("ARD_STAGE_PORT", raising=False)
+    importlib.reload(stage)
+    try:
+        assert stage.HTTP_PORT == ard.DEFAULT_STAGE_PORT and stage.CATALOG_ORIGIN == ard.DEFAULT_CATALOG_ORIGIN
+    finally:
+        importlib.reload(stage)
