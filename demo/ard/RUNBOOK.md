@@ -823,12 +823,12 @@ The main run sets a limit of 2,000 msat for any one order and 3,000 msat over 7 
 
    Click Submit with Don't buy, as preset.
 
-   **Expect:** nothing is paid and nothing is sent to Alder Print Co. Maya tells you why the order was held, in the hold's own words, then says "Say if you want to order from Alder Print Co. again, or choose the other seller." She asks no question. She does not offer to change your spending limit, and your wallet balances do not change.
+   **Expect:** nothing is paid and nothing is sent to Alder Print Co. Maya tells you why the order was held, each reason the dialog listed on its own line, then says "Say if you want to order from Alder Print Co. again, or choose the other seller." She asks no question. She does not offer to change your spending limit, and your wallet balances do not change.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** nothing is paid, and nothing was sent to Alder Print Co. Maya tells you the hold's own reasons, without naming any tool and without guessing at a cause: "The Everyday Rules held this order for your OK, and nothing was paid: over your 7-day limit: 3,000 msat with this order, limit 2,000 msat; no earlier payment to this merchant from this profile; the payment is not refundable." Then she says "Say if you want to order from Alder Print Co. again, or choose the other seller." and asks no question. She does not offer to change your spending limit: it changes only when you ask. The wallet balances do not change. Maya's book keeps the cancelled offer and her answer. Alder Print Co.'s book has no record of the deal.
+   **Exact wording:** nothing is paid, and nothing was sent to Alder Print Co. Maya tells you the hold's own reasons, each on its own line (the three reasons the dialog listed, with a capital: "Over your 7-day limit: 3,000 msat with this order, limit 2,000 msat", "No earlier payment to this merchant from this profile", "The payment is not refundable"), without naming any tool and without guessing at a cause. The hold's sentence is: "The Everyday Rules held this order for your OK, and nothing was paid: over your 7-day limit: 3,000 msat with this order, limit 2,000 msat; no earlier payment to this merchant from this profile; the payment is not refundable." Then she says "Say if you want to order from Alder Print Co. again, or choose the other seller." and asks no question. She does not offer to change your spending limit: it changes only when you ask. The wallet balances do not change. Maya's book keeps the cancelled offer and her answer. Alder Print Co.'s book has no record of the deal.
 
    </details>
 

@@ -424,8 +424,13 @@ def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch)
     assert out.startswith("REFUSED: " + screens.rules_held(held.reasons) + " Maya chose Don't buy, so nothing was "
                           "sent to Alder Print Co. Do not retry")  # one period after "Co." (the hand run of #415)
     assert "over your 7-day limit: 3,000 msat with this order, limit 2,000 msat" in out
-    assert ('Tell Maya, in one statement and no question: "Say if you want to order from Alder Print Co. '
+    # #591: the refusal has Maya say each reason on its own line, as the dialog listed it, then the sentence on its own line
+    lines = "\n".join(screens.reason_lines(held.reasons))
+    assert ("Tell Maya, with no question, first every reason the Everyday Rules gave, each on its own line, in these words:\n"
+            + lines + '\nthen, on its own line, this sentence word for word: "Say if you want to order from Alder Print Co. '
             'again, or choose the other seller."') in out
+    assert len(held.reasons) == 3 and "No earlier payment to this merchant from this profile" in lines
+    assert "in one statement" not in out  # the old instruction made the agent leave the reasons out
     assert "Nothing was paid." not in out  # the hold's own sentence says it: not twice (Sherlock2 on #590)
     assert "Want me to order again" not in out and "Ask Maya" not in out
     assert "Never offer to change her spending limit" in out
@@ -445,6 +450,7 @@ def test_a_declined_payment_no_rule_held_is_told_as_a_statement_and_the_next_cal
 
     out, _ = _held_pay(monkeypatch, ds.NO, hold=False)
     assert "agent.log" not in out and 'Say if you want to order from Alder Print Co. again, or choose the other seller."' in out
+    assert 'Tell Maya, in one statement and no question: "Nothing was paid. Say if' in out  # no hold, no reasons to list
     assert "?" not in out and "confirm with her first" not in out
     again = ds.ard_pay("alder")
     assert ds.session().asked == ["Approve this payment", "Approve this payment"]
@@ -468,6 +474,7 @@ def test_a_held_order_nobody_answered_is_never_called_a_decline(monkeypatch):
 
     out, held = _held_pay(monkeypatch, ds.NO_ANSWER)
     assert screens.rules_held(held.reasons) in out and "Maya did not answer in time" in out
+    assert "\n".join(screens.reason_lines(held.reasons)) in out  # #591: the reasons too, none of it a decline
     assert "Never say she declined it." in out and "order again" not in out
 
 
