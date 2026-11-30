@@ -133,7 +133,7 @@ def engine() -> str:
     path = os.environ.get("CAPSULE_ENGINE", "")
     if not path or not Path(path).is_file():
         raise LimitError("set CAPSULE_ENGINE to a capsule-engine binary to use a spending limit; with only one of the two "
-                         f"limits set, its `guard check` must accept {UNCHECKED_CAPS_FLAG} (capsule-engine main; no release has it yet)")
+                         f"limits set, its guard check must accept {UNCHECKED_CAPS_FLAG} (capsule-engine main; not in go/v0.8.0)")
     return str(Path(path).resolve())
 
 
@@ -223,9 +223,9 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     if rules.get("status") != "evaluated":
         reason = str(rules.get("reason") or "")
         if ENGINE_USAGE in reason and unchecked_args(limits):  # an engine that does not know the flag answers with its usage text
-            raise LimitError(f"your spending limit was not checked: this capsule-engine is too old for a spending limit "
-                             f"(its `guard check` has no {UNCHECKED_CAPS_FLAG}); build capsule-engine from main and set "
-                             "CAPSULE_ENGINE to it; nothing was paid")
+            raise LimitError("Nothing was paid: your spending limit was not checked, because this capsule-engine is too old "
+                             f"to check one limit set alone (its guard check has no {UNCHECKED_CAPS_FLAG}). Build "
+                             "capsule-engine from main and set CAPSULE_ENGINE to it.")
         raise LimitError(f"your spending limit was not checked: {rules.get('reason') or 'no rules checker answered'}; "
                          "nothing was paid")
     findings = rules.get("findings") or []

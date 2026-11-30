@@ -506,8 +506,9 @@ def test_the_limit_is_read_from_the_sealed_check():
     usage = "capsule-engine: usage: capsule-engine guard check [--pack ID] [--limits PROFILE.json] < external-check-input.json"
     with pytest.raises(limits.LimitError) as old:
         limits.read({"rules": {"status": "not_evaluated", "reason": usage}}, limits.Limits(2000))
-    assert "too old" in str(old.value) and "--unchecked-caps" in str(old.value) and "build capsule-engine from main" in str(old.value)
-    assert "usage" not in str(old.value) and "nothing was paid" in str(old.value)
+    assert str(old.value).startswith("Nothing was paid: your spending limit was not checked, because this capsule-engine is too old")
+    assert "--unchecked-caps" in str(old.value) and "Build capsule-engine from main and set CAPSULE_ENGINE" in str(old.value)
+    assert "usage" not in str(old.value)
     with pytest.raises(limits.LimitError) as both:  # both set: no flag was passed, so the usage text is not about it
         limits.read({"rules": {"status": "not_evaluated", "reason": usage}}, limits.Limits(2000, 2000))
     assert "too old" not in str(both.value) and "usage: capsule-engine guard check" in str(both.value)
@@ -1536,11 +1537,11 @@ def test_the_pinned_limits_file_and_the_sealed_intent_carry_the_two_different_fi
 
 
 def test_the_engine_text_names_the_flag_not_a_release(monkeypatch):
-    """evidencebook-skills#589: a limit set alone needs ``guard check --unchecked-caps``, which no release has yet."""
+    """evidencebook-skills#589: a limit set alone needs ``guard check --unchecked-caps``, which go/v0.8.0 lacks."""
     import limits
     monkeypatch.delenv("CAPSULE_ENGINE", raising=False)
     with pytest.raises(limits.LimitError) as err:
         limits.engine()
-    assert limits.UNCHECKED_CAPS_FLAG in str(err.value) and "capsule-engine main" in str(err.value)
+    assert limits.UNCHECKED_CAPS_FLAG in str(err.value) and "capsule-engine main; not in go/v0.8.0" in str(err.value)
     assert "only one of the two limits" in str(err.value)
     assert "go/v0" not in str(err.value)

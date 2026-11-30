@@ -335,11 +335,11 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     for how, said in ((ds.NO, "Maya chose Cancel"), (ds.NO_ANSWER, "Maya did not answer in time")):
         monkeypatch.setattr(ds, "dialog_answer", answer(how))
         out = ds.ard_set_limit(5000)  # per-order is set at 4,500: the one dialog is refused
-        assert out.startswith(f"REFUSED: {said}, so your earlier per-order limit of 4,500 msat stands") and "no per-order" not in out
+        assert out.startswith(f"REFUSED: {said}, so your per-order limit stays at 4,500 msat") and "no per-order" not in out
         assert limits.sealed(rin) == limits.Limits(4500, 4800)
         out = ds.ard_set_limit(5000, 5200)  # both cancelled: each line names the figure that stands
-        assert f"{said}, so your earlier per-order limit of 4,500 msat stands" in out
-        assert f"{said}, so your earlier 7-day limit of 4,800 msat stands" in out and "was set" not in out
+        assert f"{said}, so your per-order limit stays at 4,500 msat" in out
+        assert f"{said}, so your 7-day limit stays at 4,800 msat" in out and "was set" not in out
     assert limits.sealed(rin) == limits.Limits(4500, 4800)
     statements = [n["statement"] for n in rin.notes(limits.LIMIT_SET)]
     assert [(st["period"], st["limit_msat"]) for st in statements] == [("per_order", 4500), ("weekly", 4800)]

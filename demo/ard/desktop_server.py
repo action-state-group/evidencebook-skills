@@ -955,7 +955,7 @@ def _ask_limit(s: Session, amounts: dict[str, int], after_search: bool = False) 
             if how != "yes":
                 name, standing = screens.LIMIT_NAMES[period], limits.sealed(s.maya).get(period)
                 # a limit she set before is unchanged by this no: say which one stands, never "no limit" (evidencebook-skills#589)
-                kept = f"your earlier {name} of {screens.msat(standing)} stands" if standing is not None else f"no {name} was set"
+                kept = f"your {name} stays at {screens.msat(standing)}" if standing is not None else f"no {name} was set"
                 refused.append(f"{not_yes(how, RECEIVED_NOT_YES)}, so {kept}")
                 continue
             try:
