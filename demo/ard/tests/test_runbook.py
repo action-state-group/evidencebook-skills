@@ -52,7 +52,7 @@ def test_dont_buy_quotes_the_holds_sentence_and_the_order_again_statement(monkey
     assert f'"{statement}"' in step
     assert "does not offer to change your spending limit" in step
     assert "Yes, pay it." not in step
-    assert _step(4, "## The spending limit: an order over it").startswith("Answer her question:")
+    assert _step(4, "## The spending limit: an order over it").startswith("Ask for the order again:")
 
 
 def test_scenarios_section_names_three_runs_by_steps_that_exist():
