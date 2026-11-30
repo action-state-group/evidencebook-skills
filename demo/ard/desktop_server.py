@@ -821,7 +821,7 @@ def no_limit_yet(s: Session) -> str:
     """The line for no limit set: the pack's own default (screens.limit_line, read from the pack, never typed) and how to
     set one (u251: before an amount is stated, "no spending limit is set yet" and the pack default)."""
     # "default": the person's word, not "pack" (Sherlock2, #572 round 2)
-    line = screens.limit_line(None, _ceilings(s.pack or packs.starting()))
+    line = screens.limit_line(None, _ceilings(getattr(s, "pack", None) or packs.starting()))
     return line.replace("so only this pack's limits apply", "so the default limits apply") + NO_LIMIT_TO_SET
 #: For Maya's agent beside the assessment: the 7-day total is the payment check's to say (evidencebook-skills#415's
 #: hand run: "Your 7-day total only allows one of these", of 1,000 and 2,000 msat under a 3,000 msat limit).
