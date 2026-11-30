@@ -840,14 +840,9 @@ def no_limit_yet(s: Session) -> str:
     # "default": the person's word, not "pack" (Sherlock2, #572 round 2)
     line = screens.limit_line(limits.Limits(), _ceilings(getattr(s, "pack", None) or packs.starting()))
     return line.replace("so only this pack's limits apply", "so the default limits apply") + NO_LIMIT_TO_SET
-#: For Maya's agent beside the assessment: the 7-day total is the payment check's to say (evidencebook-skills#415's
-#: hand run: "Your 7-day total only allows one of these", of 1,000 and 2,000 msat under a 3,000 msat limit).
-NO_SUMS = ("Never add up prices or payments against the limit yourself: say only what these lines and the payment check "
-           "say.")
 #: Beside the History cards: they say nothing of her limit; the assessment says whether a price fits it (#457 F13: "Both
 #: prices are within your 3,000 msat limit", said at this step from no tool line).
-CARDS_NO_LIMIT = ("These cards say nothing about your spending limit: the assessment says whether each price fits it. "
-                  + NO_SUMS)
+CARDS_NO_LIMIT = "These cards say nothing about your spending limit: the assessment says whether each price fits it."
 #: After the limit dialog: one yes sets the limit and nothing more (#413).
 LIMIT_SET_THEN = "Tell Maya what the limit is now, and end your turn: wait for her next request."
 
@@ -876,7 +871,8 @@ def ard_show_listing(seller: str) -> None:
 @_tool("maya")
 def ard_show_history() -> None:
     """Step 3: fetch each seller's History card and check it (its signature, the key its commitment names, its witness
-    receipt), and show it. Call after ard_find_sellers, and again before a second order: a card changes."""
+    receipt), and show it. Call after ard_find_sellers, and again before a second order: a card changes.
+    Never add up prices or payments against the limit yourself: say only what the tool's lines and the payment check say."""
     s = session()
     if not s.entries:
         raise RuntimeError("call ard_find_sellers first")
@@ -895,7 +891,8 @@ def ard_show_history() -> None:
 @_tool("maya")
 def ard_assess() -> None:
     """Step 4: assess each seller under Maya's admission pack (its thresholds are placeholders), from the card she
-    checked and her own records of deals with that seller. Call after ard_show_history."""
+    checked and her own records of deals with that seller. Call after ard_show_history.
+    Never add up prices or payments against the limit yourself: say only what the tool's lines and the payment check say."""
     s = session()
     if not s.evidence:
         raise RuntimeError("call ard_show_history first")
@@ -905,8 +902,6 @@ def ard_assess() -> None:
     print(f"The assessment rules: {screens.PACK_NOTE}")  # its version and digest are in the buyer's assessment records
     print(screens.limit_line(limit, _ceilings(p)))
     print(f"({screens.ASSESSMENT_NOTE})")
-    if limit:  # the hand run of #415: Maya added up the two prices herself, and got the 7-day limit wrong
-        print(NO_SUMS)
     cards = [ev for ev in s.evidence.values() if ev.read is not None]
     print(f"({screens.operator_note(sum(ev.read.witness_status == 'pass' for ev in cards), len(cards))})\n")
     for e in s.entries:
@@ -1596,7 +1591,9 @@ def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
 def ard_open_receipt_page() -> None:
     """Open THIS window's own receipt for its latest deal as a page in the browser: capsulectl's own
     page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. Its witness
-    line is the same as ard_show_receipt's: it says a time only when capsulectl verify reported one."""
+    line is the same as ard_show_receipt's: it says a time only when capsulectl verify reported one. The page opens in
+    the browser, so say that and nothing more about it: never copy or link the file, and give its path only when the
+    tool says it was written, not opened."""
     import pages
     import receipt
 
@@ -1612,8 +1609,7 @@ def ard_open_receipt_page() -> None:
         return
     opened = pages.open_page(path)
     head = f"{name}: your" if ROLE in SELLERS else f"{name}'s"
-    print(f"{head} receipt page " + ("opened in the browser; nothing else is needed (do not copy or link the "
-                                            "file)" if opened else "written (not opened)") + f": {path}")
+    print(f"{head} receipt page " + ("opened in the browser." if opened else f"written (not opened): {path}"))
     if ROLE not in SELLERS:  # what a ruled deal's page shows at its top, said here too (#411's hand run)
         d = session().latest()
         try:
@@ -1628,15 +1624,16 @@ def ard_open_receipt_page() -> None:
 
 @_tool("maya", "alder", "kestrel", plain=ROLE in SELLERS)  # a seller's answers are the tool's lines alone (#456)
 def ard_open_card_page() -> None:
-    """Open THIS window's own History card as a page in the browser."""
+    """Open THIS window's own History card as a page in the browser. The page opens in the browser, so say that and
+    nothing more about it: never copy or link the file, and give its path only when the tool says it was written, not
+    opened."""
     import pages
 
     p, name = _own()
     path = pages.card_page(p, name, rail=_rail_name(), seller=ROLE in SELLERS)
     opened = pages.open_page(path)
     head = "Your" if ROLE in SELLERS else f"{name}: its"
-    print(f"{head} History card page " + ("opened in the browser; nothing else is needed (do not copy or link "
-                                          "the file)" if opened else "written (not opened)") + f": {path}")
+    print(f"{head} History card page " + ("opened in the browser." if opened else f"written (not opened): {path}"))
 
 
 def _start_seller() -> None:

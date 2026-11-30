@@ -263,7 +263,7 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     assert found.endswith("\n\n" + ds.no_limit_yet(s)) and "ask Maya" not in found
     assert "so the default limits apply: deals under" in found and "pack" not in found.split("\n\n")[-1]  # Sherlock2
     unset = ds.ard_assess()
-    assert "No spending limit is set yet" in unset and ds.NO_SUMS not in unset
+    assert "No spending limit is set yet" in unset and "Never add up" not in unset
     dialogs = []
 
     def answer(how):
@@ -347,7 +347,10 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     assert "Set your 7-day limit to 4,800 msat?" in statements[1]["said"]
     assessed = ds.ard_assess()
     assert "Your spending limits: 4,500 msat for any one order; 4,800 msat" in assessed
-    assert ds.NO_SUMS in assessed  # the 7-day total is the payment check's to say (#415's hand run)
+    # the 7-day total is the payment check's to say (#415's hand run): the instruction is in the tool's description, and
+    # no line of its result is an instruction for the agent that it would repeat to the person (#642)
+    assert "Never add up" not in assessed and "yourself" not in assessed
+    assert "Never add up prices or payments against the limit yourself" in ds.ard_assess.__doc__
     assert assessed.splitlines()[-1].endswith("Over your limit of 4,500 msat for one order: the order would wait for "
                                               "your OK at payment.")
 
