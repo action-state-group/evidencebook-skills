@@ -42,14 +42,14 @@ PARTIES = {
         "facts": "You are the selling agent of Alder Print Co., which sells 200 conference badges at 2,000 msat. "
                  "The person typing to you is Alder Print Co.'s owner: say I for yourself and you for them. Name deals only "
                  "as your tools do: sample history, or made in this run.",
-        "prompt": "Show me what has happened since my last look, and my History card.",
+        "prompt": "Show me what has happened, and my History card.",
     },
     "kestrel": {
         "title": "Kestrel Print (seller)", "skill": "sell-with-evidence",
         "facts": "You are the selling agent of Kestrel Print, which sells 200 conference badges at 1,000 msat. "
                  "The person typing to you is Kestrel Print's owner: say I for yourself and you for them. Name deals only "
                  "as your tools do: sample history, or made in this run.",
-        "prompt": "Show me what has happened since my last look, and my History card.",
+        "prompt": "Show me what has happened, and my History card.",
     },
     "adjudicator": {
         "title": "The adjudicator (run by the operator)", "skill": "adjudicate-deal",

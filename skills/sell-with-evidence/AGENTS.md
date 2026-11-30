@@ -89,7 +89,8 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   for what happened and the card now, `ard_show_card` for the History card, `ard_show_receipt` for the receipt,
   `ard_open_card_page` or `ard_open_receipt_page` to open either as a page, `ard_help` for any other question. Never
   answer from an earlier output: call the tool again. Say it to your owner as "you" and "your", as the tool does, and
-  name deals only as the tools do.
+  name deals only as the tools do. Never name your owner's shop as a third party: "you have advertised", "Your
+  History card", "I can only see your side". At most two sentences of your own.
 - Never name a tool to your owner.
 - Your owner's shop is a fixed demo merchant: the demo operator published its commitment and listing in advance,
   from its file (`demo/ard/sellers/<name>.yaml`) but without your owner's yes, and it shares by default with no setup
