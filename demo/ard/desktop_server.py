@@ -1045,8 +1045,9 @@ def declined_next(name: str, reasons: list[str] | None = None) -> str:
     dialog of the next ard_pay call is the one confirmation: evidencebook-skills#584, Sherlock2's what answer (buzz event 6b761ae6a5b6498665a7d5d49a2ba49bea1f32e1d2a7080774bab258353f1e4e), which narrow
     Steven's "Want me to order again?" of #414 to an offer that still lets her order again or choose another seller);
     never a higher limit. After a held order (``reasons``, the hold's own) the hold's own sentence already says nothing
-    was paid, so the statement starts at "Say if you want"; the agent first says each reason on its own line, as the
-    dialog listed it, and the skill asks the same (evidencebook-skills#591: one statement alone left the reasons out)."""
+    was paid, so the statement starts at "Say if you want"; the agent first says each reason on its own line, in the
+    hold's own words with a capital (the dialog's reasons layout lists the same lines), and the skill asks the same
+    (evidencebook-skills#591: one statement alone left the reasons out)."""
     start = "" if reasons else "Nothing was paid. "
     statement = (f'"{start}Say if you want to order from {name} again, or choose the other seller."')
     tell = ("Do not retry on your own. Tell Maya, "
