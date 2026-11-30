@@ -197,7 +197,7 @@ def test_our_own_witness_is_never_said_not_independent():
     # Sherlock2's line (#567, PR 570): the adjudicator's independence output says that it matters, so an agent has
     # nothing to add about it
     assert screens.ADJUDICATOR_INDEPENDENCE.endswith(
-        "It matters: the operator runs the adjudicator and both parties, so this ruling shows what the records say, "
+        "It matters: the operator runs the adjudicator and both parties, so its rulings show what the records say, "
         "not that anyone independent agreed.")
     for line in (screens.WITNESS_LINE, pages.WITNESS_NOTE):
         assert "independent" not in line and "operator" not in line
