@@ -1337,6 +1337,17 @@ def _later(stamp: str, checkpoint: str) -> bool:
         return False
 
 
+def _await_ruling_stamps(p: pt.Party) -> dict:
+    """The rulings this party entered with each one's stamp, once every stamp is in (the adjudicator sends the
+    stamped ruling on its own, after the party's checkpoint): waited for up to :data:`ENTRY_WAIT_S`, then as they are."""
+    stop = time.monotonic() + ENTRY_WAIT_S
+    while True:
+        entered = flow.rulings_entered(p)
+        if all(entered.values()) or time.monotonic() >= stop:
+            return entered
+        time.sleep(ENTRY_EVERY_S)
+
+
 @_tool("alder", "kestrel", plain=True)
 def ard_seller_activity() -> None:
     """What your owner's selling process did on its own, in their words: their commitment, the deal asked of them, the
@@ -1347,6 +1358,7 @@ def ard_seller_activity() -> None:
         sel.party.wait_checkpoint(pt.STAMP_WAIT_S)
     except pt.Refused as exc:  # what the card or a ruling cannot show yet says so below; the cause goes to the log
         sel.party.log(f"stamp for the activity: {exc!r}")
+    entered = _await_ruling_stamps(sel.party)
     print("Your own profile, keys and records (this window only)")  # no shop name: the agent echoes a name it is handed (#456, u263)
     for line in list(sel.log):
         print("  " + line)
@@ -1355,7 +1367,7 @@ def ard_seller_activity() -> None:
     entered_at = {n["statement"]["deal_id"]: n.get("committed_at", "") for n in sel.party.notes(flow.RULING_ENTERED)}
     import receipt
 
-    for deal_id, stamped_at in flow.rulings_entered(sel.party).items():  # read now, so a stamp that came late shows
+    for deal_id, stamped_at in entered.items():
         try:
             rep = receipt.read_report(sel.party, deal_id)  # takes the checkpoint a report needs (#565)
         except pt.Refused as exc:  # one deal's report never hides the others or the card
@@ -1487,6 +1499,16 @@ ENTRY_WAIT_S = 45
 ENTRY_EVERY_S = 2
 
 
+def _entries(a: adj.Adjudicator, case: dict) -> list[dict] | None:
+    """The case's entries, or None when capsulectl refused the read (the cause goes to the log): the wait tries again,
+    so one failed read never ends it or hides the other cases."""
+    try:
+        return a.entries(case)
+    except pt.Refused as exc:
+        a.party.log(f"ruling entries of {case['deal_id']}: {exc!r}")
+        return None
+
+
 @_tool("adjudicator", plain=True)
 def ard_case_activity() -> None:
     """Whether each party entered this adjudicator's ruling in its own records, read from the books they sent back:
@@ -1496,10 +1518,10 @@ def ard_case_activity() -> None:
     stop = time.monotonic() + ENTRY_WAIT_S
     while True:
         cases = a.cases()
-        ruled = [(c, a.entries(c)) for c in cases if c["ruling"]]
+        ruled = [(c, _entries(a, c)) for c in cases if c["ruling"]]
         # a ruling on its way, or a ruling whose stamp or entries are not all in
         waiting = (any(c["asked_at"] and not c["ruling"] and not _settled(c) for c in cases)
-                   or any(not flow.entries_settled(rows) for _, rows in ruled))
+                   or any(rows is None or not flow.entries_settled(rows) for _, rows in ruled))
         if not waiting or time.monotonic() >= stop:
             break
         time.sleep(ENTRY_EVERY_S)
@@ -1507,7 +1529,8 @@ def ard_case_activity() -> None:
         print("no ruling yet")
         return
     for c, rows in ruled:
-        print("\n".join(flow.entry_lines(c["deal_id"], rows, flow.case_names(c))))
+        print(f"deal {c['deal_id'][5:13]}: the entries could not be read just now; the cause is in this window's log"
+              if rows is None else "\n".join(flow.entry_lines(c["deal_id"], rows, flow.case_names(c))))
 
 
 # -- every party: its own card and receipt ---------------------------------------------------------------

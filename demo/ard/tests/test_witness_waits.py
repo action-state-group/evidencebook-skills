@@ -8,6 +8,8 @@ import pytest
 ds = pytest.importorskip("desktop_server")
 import flow  # noqa: E402
 import party as pt  # noqa: E402
+import receipt  # noqa: E402
+import screens  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = {"buyer": "Maya", "seller": "Kestrel Print"}
@@ -35,14 +37,24 @@ class Adj:
     """An adjudicator whose cases and entries come from the lists given, one per read; the last repeats."""
 
     def __init__(self, cases, entries):
-        self._cases, self._entries, self.reads = list(cases), list(entries), 0
+        self._cases, self._entries, self.reads, self.logged = list(cases), list(entries), 0, []
 
     def cases(self):
         return self._cases.pop(0) if len(self._cases) > 1 else self._cases[0]
 
     def entries(self, c):
         self.reads += 1
-        return self._entries.pop(0) if len(self._entries) > 1 else self._entries[0]
+        got = self._entries.pop(0) if len(self._entries) > 1 else self._entries[0]
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+    @property
+    def party(self):
+        return self
+
+    def log(self, line):
+        self.logged.append(line)
 
 
 def activity(monkeypatch, a, wait=5.0):
@@ -59,6 +71,20 @@ def test_the_entries_wait_for_the_stamps_and_the_first_answer_has_them(monkeypat
     assert a.reads == 3
     assert "the ruling was time-stamped by" in out and "Maya: entered it; the entry is time-stamped" in out, out
     assert "not time-stamped yet" not in out
+
+
+def test_a_refused_read_in_the_wait_is_tried_again_and_logged(monkeypatch):
+    """Codex's round 1: pending, then capsulectl refuses once, then settled: the wait goes on and prints the lines."""
+    a = Adj([[case(True)]], [PENDING, pt.Refused("capsulectl did not finish in 90s"), SETTLED])
+    out = activity(monkeypatch, a)
+    assert "Maya: entered it; the entry is time-stamped" in out and len(a.logged) == 1, out
+
+
+def test_a_read_that_stays_refused_says_so_and_names_the_log(monkeypatch):
+    a = Adj([[case(True)]], [pt.Refused("capsulectl did not finish in 90s")])
+    out = activity(monkeypatch, a, wait=0)
+    assert "the entries could not be read just now; the cause is in this window's log" in out
+    assert "ask" not in out.lower() and a.logged
 
 
 def test_a_ruling_still_on_its_way_is_waited_for_by_the_entries_too(monkeypatch):
@@ -137,6 +163,29 @@ def test_the_seller_activity_waits_for_a_stamp_before_it_reads_and_a_slow_one_ne
     assert sel.party.calls == [pt.STAMP_WAIT_S]
     assert "your History card, as of your checkpoint at" in out
     assert bool(sel.party.logged) is bool(fail)
+
+
+def test_the_seller_activity_waits_for_the_rulings_stamp_to_arrive(monkeypatch):
+    """Codex's round 1: a taken checkpoint does not bring the adjudicator's stamped ruling; the tool waits for it."""
+    import threading
+    sel = flow.SellerAgent.__new__(flow.SellerAgent)
+    sel.log, sel._lock, sel.label, sel.name, sel.home = [], threading.Lock(), "Kestrel Print", "kestrel", Path("/x")
+    sel.party = SellerParty()
+    reads = []
+
+    def rulings(p):
+        reads.append(1)
+        return {"deal-fedcba9876543210": AT if len(reads) >= 3 else ""}
+    monkeypatch.setattr(ds, "seller", lambda: sel)
+    monkeypatch.setattr(ds, "ENTRY_EVERY_S", 0)
+    monkeypatch.setattr(flow, "rulings_entered", rulings)
+    monkeypatch.setattr(receipt, "read_report", lambda p, d: {"report": {"rows": []}})
+    monkeypatch.setattr(screens, "ruled_for_seller", lambda rep, stamped, rec: [f"stamped at {stamped!r}"])
+    monkeypatch.setattr(flow, "delivery_record", lambda p, d: None)
+    monkeypatch.setattr(flow, "read_card", lambda b: (
+        {"outcomes": {"of": 10, "held": 10, "did_not_hold": 0, "undecided": 0}}, {"anchor_time": AT}, None))
+    out = ds.ard_seller_activity()
+    assert len(reads) == 3 and f"stamped at {AT!r}" in out, out
 
 
 def test_the_runbook_steps_8_to_11_never_tell_the_presenter_to_ask_again():
