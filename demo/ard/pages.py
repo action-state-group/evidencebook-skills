@@ -140,7 +140,12 @@ def _outcome(rows: list[dict], role: str = "") -> str:
 
 
 def _result(rows: list[dict]) -> str:
-    """The view's ``result`` (capsule-viewer#681): this party's own row, and a ruling that went this party's way."""
+    """The view's ``result`` (capsule-viewer#681): this party's own row, and a ruling that went this party's way.
+
+    ``met`` means closed as agreed with the challenge window over (Sherlock2 on #627, buzz 0d760ea3 d8acf113): only the row
+    statuses ``agreed`` (both sides said so), ``uncontested`` (no problem raised in time) and a final ruling give it. A deal
+    still open to dispute (``agreed_so_far``, ``waiting``, ``in_dispute`` and the rest of :data:`_OPEN`) is ``open``, so the
+    page's mood rests on results that are settled."""
     row = _own_row(rows)
     if row is None:
         return "not_evaluable"

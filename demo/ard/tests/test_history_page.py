@@ -119,6 +119,12 @@ def test_a_rows_outcome_and_result_are_this_partys_own_row_only(status, value, o
     assert (row["outcome"], row["result"]) == (outcome, result)
 
 
+@pytest.mark.parametrize("status", sorted(pages._OPEN) + ["no_statement", "not_reached", "not_due"])
+def test_met_means_closed_as_agreed_never_a_deal_still_open_to_dispute(status):
+    # Sherlock2 on #627: the History's Done rests on result "met", so a deal whose window is still open must arrive as open
+    assert view([deal(1, rows=rows_of(status, "met"))])["rows"][0]["result"] != "met"
+
+
 def test_a_deal_with_no_row_of_this_party_is_not_evaluable():
     row = view([deal(1, rows=[{"owed_by": "counterparty", "status": "ruled", "value": "not_met"}])])["rows"][0]
     assert row["result"] == "not_evaluable" and row["outcome"] == "No term recorded"
