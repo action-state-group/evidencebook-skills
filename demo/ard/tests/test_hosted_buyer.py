@@ -286,3 +286,41 @@ def test_the_default_catalog_origin_ard_knows_is_the_stages_default_port(monkeyp
         assert stage.HTTP_PORT == ard.DEFAULT_STAGE_PORT and stage.CATALOG_ORIGIN == ard.DEFAULT_CATALOG_ORIGIN
     finally:
         importlib.reload(stage)
+
+
+def test_a_hosted_stage_is_up_without_local_seller_ports(monkeypatch):
+    import http.server
+    import threading
+    import socket
+    import stage
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = b'{"error": "query.text is required"}'
+            self.send_response(200)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    monkeypatch.setattr(stage, "HTTP_PORT", port)
+    monkeypatch.setattr(stage, "REGISTRY_URL", f"http://127.0.0.1:{port}/search")
+    closed = {}
+    for n in ("alder", "kestrel"):
+        with socket.socket() as sk:
+            sk.bind(("127.0.0.1", 0))
+            closed[n] = sk.getsockname()[1]  # a port nobody listens on
+    monkeypatch.setattr(stage, "MCP_PORTS", closed)
+    monkeypatch.setattr(stage.wire, "transport", lambda: "mcp")
+    try:
+        monkeypatch.setenv("ARD_SELLERS", "hosted")
+        assert stage.stage_up() is True  # the registry answers; no local seller endpoint is expected
+        monkeypatch.setenv("ARD_SELLERS", "local")
+        with pytest.raises(RuntimeError, match="no MCP endpoint"):
+            stage.stage_up()  # the on-your-Mac path still requires them
+    finally:
+        srv.shutdown()

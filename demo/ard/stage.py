@@ -147,7 +147,9 @@ def stage_up() -> bool:
     try:
         with urllib.request.urlopen(req, timeout=5) as r:  # the demo's own localhost stage
             if "query.text" in json.loads(r.read()).get("error", ""):
-                if wire.transport() == "mcp":  # a stage from before the sellers had MCP endpoints is not this one
+                import dnsaid
+                # a stage from before the sellers had MCP endpoints is not this one (on the hosted path no seller endpoint is started)
+                if wire.transport() == "mcp" and dnsaid.sellers() != "hosted":
                     for port in MCP_PORTS.values():
                         try:
                             socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
