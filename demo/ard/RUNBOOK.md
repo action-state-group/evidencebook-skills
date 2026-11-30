@@ -180,7 +180,7 @@ Check whether each party entered the ruling in its own records.
 
 Ask in the adjudicator's window, not Maya's: there she can only say she cannot confirm Kestrel Print's side.
 
-**Expect:** the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it, said by the agent in at most two sentences of its own ("not time-stamped yet": wait a minute and ask again).
+**Expect:** the tool's lines say the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it; the agent says in at most two sentences of its own whether each party entered it (the time-stamp and the witness stay in the tool's lines) ("not time-stamped yet": wait a minute and ask again).
 
 Then, in Kestrel's window:
 
@@ -802,7 +802,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. Cmd+` mo
 
 11. In the adjudicator's window (the same one as steps 9 and 10), after a few seconds type `Check whether each party entered the ruling in its own records.` Do not ask in Maya's window: there it can only say it cannot confirm Kestrel Print's side ("can't tell yet" or "I can't confirm Kestrel Print's side from here"), however long you wait.
 
-    **Expect:** in the adjudicator's window, the tool's lines say the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records; the agent then says so in its own words, at most two sentences, and does not paste the lines again. If a line says "not time-stamped yet" or "has not sent their book back yet", wait a minute and ask again. Then go to Kestrel's window (Cmd+`), ask `What happened with the buyer since then?` again, and its list of events now ends with the ruling entered in its own records, with no refund because the deal was agreed as not refundable.
+    **Expect:** in the adjudicator's window, the tool's lines say the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records; the agent then says in its own words, at most two sentences, whether each party entered it (the time-stamp and the witness stay in the tool's lines), and does not paste the lines again. If a line says "not time-stamped yet" or "has not sent their book back yet", wait a minute and ask again. Then go to Kestrel's window (Cmd+`), ask `What happened with the buyer since then?` again, and its list of events now ends with the ruling entered in its own records, with no refund because the deal was agreed as not refundable.
 
     <details>
     <summary>Exact wording and details (optional)</summary>
