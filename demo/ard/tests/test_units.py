@@ -965,7 +965,7 @@ def test_a_sellers_card_in_words_says_its_first_deals_are_sample_history(monkeyp
     import desktop_server as ds
 
     class P:
-        def stamp(self):
+        def wait_checkpoint(self, seconds=0, say=None):
             pass
 
         def card_bundle(self, shared):
