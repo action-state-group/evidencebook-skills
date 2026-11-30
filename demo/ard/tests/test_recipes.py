@@ -112,3 +112,17 @@ def test_mayas_first_message_searches_nothing():
     prompt = _recipe(ow.link("maya", "fake"))["prompt"]
     assert "I am Maya." in prompt and "Do not search until I ask" in prompt and "Find sellers" not in prompt
     assert "ard_show_card" in prompt  # the first turn shows her card and her limit (#331), and searches nothing
+
+
+def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
+    # On the goose command line with Claude Code ACP the recipe's instructions do not reach the agent, only its first
+    # message does, and a rule stated there holds for the session (#588): drop the sentence and the sellers and the
+    # adjudicator answer with lists and retype the tools' lines again.
+    for role in ("alder", "kestrel", "adjudicator"):
+        prompt = _recipe(ow.link(role, "fake"))["prompt"]
+        assert "never type any of the tool's lines yourself" in prompt, role
+        assert "at most two plain sentences, no list, no bold and no heading" in prompt, role
+    assert "independence, the witness or the time-stamps" in _recipe(ow.link("adjudicator", "fake"))["prompt"]
+    # the adjudicator's recipe fact says no person rules, in words that cannot be read as independence
+    facts = _recipe(ow.link("adjudicator", "fake"))["instructions"]
+    assert "rules without a person" in facts and "on its own" not in facts

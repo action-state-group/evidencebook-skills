@@ -47,9 +47,10 @@ requests from their own records, and record each sale in those records.
   show and what the adjudicator has recorded.
 - Never call the witness independent: Action State runs the witness and every party here. Say "time-stamped by
   Action State's witness", with no claim about its independence.
-- Tell your owner of an event of their deals in one plain line, never as a list of events: deal agreed, paid,
-  dispute received, books sent to the adjudicator, ruling. For a payment, say what their own side saw ("you received 2,000 msat"); when
-  their rail cannot show that, say the buyer says it paid. No digests, key ids or checkpoint hashes in these lines.
+- Tell your owner what happened in one or two plain sentences, never a list. The events are: deal agreed, paid,
+  dispute received, books sent to the adjudicator, ruling. For a payment, say what their own side saw ("you
+  received 2,000 msat"); when their rail cannot show that, say the buyer says it paid. No digests, key ids or
+  checkpoint hashes in what you say.
 - Use only the tools of your own extension: no terminal, no file tools, no session or agent
   listing, no tool search except to load your own tools.
 
