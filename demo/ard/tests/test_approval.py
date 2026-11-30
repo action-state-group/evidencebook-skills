@@ -497,6 +497,64 @@ def test_a_wrong_reply_typed_while_the_agent_collects_is_not_lost(monkeypatch, r
     assert "answer: yes" in ds.ard_confirm()
 
 
+def _published_job():
+    job = ds._Job()
+    job.pause("Approve this payment", "Pay 1,000 msat.", "Buy anyway", "Don't buy")
+    return job
+
+
+def test_a_question_is_handed_to_the_agent_once_and_never_again_without_a_new_event():
+    # Codex round 1 on #572, schedule 1: the worker publishes, the collector takes it, and only then does the worker's
+    # wake-up land: the next collection must not wait on, or see, a question it already has
+    job = _published_job()
+    assert "type exactly: Buy anyway" in ds._until_paused_or_done(job)
+    assert job.wait_event(0.2) is False  # nothing new: bounded, and it says so
+    job.pause("Approve this payment", "Pay 1,000 msat.", "Buy anyway", "Don't buy", read="yes")
+    assert job.wait_event(0.2) is True
+    assert 'Your reply was: "yes"' in ds._until_paused_or_done(job)
+    assert job.wait_event(0.2) is False
+
+
+def test_an_answer_that_lands_after_the_question_was_collected_is_not_met_with_the_stale_question():
+    # schedule 2: the collector has the question, then the worker accepts the exact answer and the job ends; the next
+    # collection returns the outcome, never the question again, and nothing is left to wait for after it
+    job = _published_job()
+    ds._until_paused_or_done(job)
+    job.pause("Approve this payment", "Pay 1,000 msat.", "Buy anyway", "Don't buy", read="hmm")  # re-ask, not collected
+    job.dialog_ended()  # the exact answer came before the agent collected the re-ask: moot
+    job.buf.write("answer: yes")
+    assert job.wait_event(0.2) is True
+    job.finish()
+    assert ds._until_paused_or_done(job) == "answer: yes"
+    assert job.wait_event(0.2) is False
+
+
+def test_a_collector_and_the_worker_never_hand_over_a_question_twice_or_lose_one():
+    # many interleavings of publication and collection: every published question is collected exactly once
+    import threading as th
+    job = ds._Job()
+    n, got = 200, []
+    worker = th.Thread(target=lambda: [job.pause("t", "x", "Buy anyway", "Cancel", read=str(i)) for i in range(n)])
+
+    def collect():
+        while len(got) < n or job.pub > job.pub_seen:
+            if job.wait_event(0.05):
+                text = ds._until_paused_or_done(job)
+                if "Your reply was" in text:
+                    got.append(text)
+            if not worker.is_alive() and job.pub == job.pub_seen:
+                break
+    c = th.Thread(target=collect)
+    c.start()
+    worker.start()
+    worker.join(10)
+    c.join(15)
+    # the agent is handed the latest question each time, so fewer collections than publications is fine; it is never
+    # handed one it already had, and the last one published is the last one handed over
+    assert got and f'"{n - 1}"' in got[-1] and len(got) == len(set(got))
+    assert job.pub == job.pub_seen
+
+
 def test_several_wrong_replies_then_the_exact_one(monkeypatch, record):
     no_form(monkeypatch)
     call_typed(monkeypatch, {"agent-session-id": "chat-1"})
@@ -512,7 +570,9 @@ def test_the_exact_answer_typed_before_the_agent_collects_the_wrong_one_is_taken
     call_typed(monkeypatch, {"agent-session-id": "chat-1"})
     record.typed("chat-1", "yes")
     record.typed("chat-1", "Buy anyway")
-    out = ds.ard_confirm()
+    out = ds.ard_confirm()  # the first collection may be handed the re-ask (the worker reads one reply at a time) ...
+    if 'Your reply was: "yes"' in out:
+        out = ds.ard_confirm()  # ... but the exact answer is taken with no further typing
     assert "answer: yes" in out and "type exactly" not in out
 
 
@@ -631,7 +691,7 @@ def test_a_form_round_the_client_never_retries_is_let_go(monkeypatch):
     import threading as _th
     th = _th.Thread(target=ds._run_job, args=(job, step, (), {}, None, None))
     th.start()
-    assert job.paused.wait(5) and job.kind == "form"
+    assert job.wait_event(5) and job.kind == "form"
     ds._rounds[job.id] = job  # as _until_paused_or_done registers the round it returns
     th.join(5)
     assert job.done.is_set() and job.id not in ds._rounds and ds.NO_ANSWER in job.buf.getvalue()

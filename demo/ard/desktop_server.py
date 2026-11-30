@@ -390,14 +390,12 @@ def _typed_answer(title: str, text: str, yes: str, no: str) -> str:
                 after, reply = got
                 if reply_matches(reply, yes) or reply_matches(reply, no):
                     _call.typed = reply
-                    job.paused.clear()  # a question put again for a mistyped reply is moot once an answer came
                     return "yes" if reply_matches(reply, yes) else NO
                 # Not an answer (evidencebook-skills#572): the question stays open from this reply on, so the exact
                 # answer typed next is taken without the agent reopening the dialog, and the agent is told what was
                 # read instead of guessing at it.
                 _log(f"dialog {title!r}: a typed reply that was not the exact answer: {reply!r}")
-                job.pause(title, text, yes, no, read=reply)
-                job.answered.set()  # ard_confirm collects it
+                job.pause(title, text, yes, no, read=reply)  # ard_confirm collects it
                 end = time.monotonic() + DIALOG_GIVE_UP_S  # the question says ten minutes from now, so it gets them
                 continue
             _shutdown.wait(REPLY_POLL_S)
@@ -406,7 +404,7 @@ def _typed_answer(title: str, text: str, yes: str, no: str) -> str:
         return NO_ANSWER
     finally:
         _typed_one.release()
-        job.answered.set()
+        job.dialog_ended()
 
 
 def not_yes(how: str, table: dict) -> str:
@@ -551,14 +549,22 @@ def _log(line: str) -> None:
 
 class _Job:
     """One tool call's work, on its own thread, so a dialog asked by typed reply can return the question while the work
-    waits for the answer (:func:`_typed_answer`)."""
+    waits for the answer (:func:`_typed_answer`).
+
+    What the worker publishes and the agent's calls (the tool's own return, then ``ard_confirm``) collect is kept under one
+    lock, as two counters: ``pub`` counts the questions put to the person (the first, and each re-ask after a reply that
+    was not the answer) and ``pub_seen`` those already handed to the agent; ``ev`` counts everything ``ard_confirm`` waits
+    for (a question, the dialog's end, the job's end) and ``ev_seen`` what it has taken. Separate events cleared one by
+    one raced with the worker (Codex's reviews on #572)."""
 
     def __init__(self) -> None:
         import uuid
         self.id = uuid.uuid4().hex
         self.buf = io.StringIO()
         self.shown = 0  # how much of buf a tool result already returned
-        self.done, self.paused, self.answered = threading.Event(), threading.Event(), threading.Event()
+        self.cond = threading.Condition()
+        self.pub = self.pub_seen = self.ev = self.ev_seen = 0
+        self.done = threading.Event()
         self.question: tuple[str, str, str, str] | None = None
         self.read: str | None = None  # the typed reply that was not the answer, when the question is put again
         self.kind = "typed"  # what the pause asks: "typed" (the question in the chat) or "form" (a form round)
@@ -566,15 +572,40 @@ class _Job:
         self.replied = threading.Event()
         self.reply = None  # the form round's answer, from the client's retry of the call
 
+    def _published(self) -> None:  # the caller holds the lock
+        self.pub += 1
+        self.ev += 1
+        self.cond.notify_all()
+
     def pause(self, title: str, text: str, yes: str, no: str, read: str | None = None) -> None:
-        self.question, self.kind, self.read = (title, text, yes, no), "typed", read
-        self.answered.clear()
-        self.paused.set()
+        with self.cond:
+            self.question, self.kind, self.read = (title, text, yes, no), "typed", read
+            self._published()
 
     def pause_form(self, message: str, schema: dict) -> None:
-        self.form, self.kind, self.reply = (message, schema), "form", None
-        self.replied.clear()
-        self.paused.set()
+        with self.cond:
+            self.form, self.kind, self.reply = (message, schema), "form", None
+            self.replied.clear()
+            self._published()
+
+    def dialog_ended(self) -> None:
+        """The typed dialog got its answer (or gave up): a re-ask no one has been handed is moot, and ``ard_confirm``,
+        which waits for the outcome, is woken."""
+        with self.cond:
+            self.pub_seen = self.pub
+            self.ev += 1
+            self.cond.notify_all()
+
+    def finish(self) -> None:
+        with self.cond:
+            self.done.set()
+            self.ev += 1
+            self.cond.notify_all()
+
+    def wait_event(self, timeout: float) -> bool:
+        """Whether something new for ``ard_confirm`` came within ``timeout`` seconds."""
+        with self.cond:
+            return self.cond.wait_for(lambda: self.ev > self.ev_seen, timeout)
 
     def take(self) -> str:
         out = self.buf.getvalue()
@@ -642,31 +673,32 @@ def _run_job(job: _Job, fn, args, kwargs, ctx, token) -> None:
     finally:
         _call.ctx = _call.job = _call.out = _call.loop = None
         _rounds.pop(job.id, None)  # a form round the client never retried
-        job.answered.set()
-        job.done.set()
+        job.finish()
 
 
-def _until_paused_or_done(job: _Job) -> str:
-    """The job's output once it ends, or once it pauses on a dialog asked by typed reply (then its question)."""
-    while not job.done.wait(0.1):
-        if job.paused.is_set() and job.kind == "form":
-            job.paused.clear()
-            _rounds[job.id] = job
-            from mcp import types as mt
-            message, schema = job.form
-            return mt.InputRequiredResult(request_state=job.id, input_requests={ROUND_KEY: mt.ElicitRequest(
-                params=mt.ElicitRequestFormParams(message=message, requested_schema=schema))})
-        if job.paused.is_set():
-            job.paused.clear()
-            job.answered.clear()  # this question is collected: the next ard_confirm waits for a new reply (Codex, #572)
-            _waiting[:] = [j for j in _waiting if not j.done.is_set() or j.shown < len(j.buf.getvalue())]
-            if job not in _waiting:
-                _waiting.append(job)
-            return (job.take() + "\n\n" + _question_text(job)).strip()
-    if job in _waiting:
-        _waiting.remove(job)
-    _rounds.pop(job.id, None)
-    return job.take().strip()
+def _until_paused_or_done(job: _Job):
+    """The job's output once it ends, or once it pauses on a dialog (then its question, or the form's input request).
+    Takes what the worker published under the job's lock, so a question or an end is handed over exactly once."""
+    with job.cond:
+        while not job.done.is_set():
+            if job.pub > job.pub_seen:
+                job.pub_seen, job.ev_seen = job.pub, job.ev
+                if job.kind == "form":
+                    _rounds[job.id] = job
+                    from mcp import types as mt
+                    message, schema = job.form
+                    return mt.InputRequiredResult(request_state=job.id, input_requests={ROUND_KEY: mt.ElicitRequest(
+                        params=mt.ElicitRequestFormParams(message=message, requested_schema=schema))})
+                _waiting[:] = [j for j in _waiting if not j.done.is_set() or j.shown < len(j.buf.getvalue())]
+                if job not in _waiting:
+                    _waiting.append(job)
+                return (job.take() + "\n\n" + _question_text(job)).strip()
+            job.cond.wait(0.1)
+        job.ev_seen = job.ev
+        if job in _waiting:
+            _waiting.remove(job)
+        _rounds.pop(job.id, None)
+        return job.take().strip()
 
 
 def _tool(*roles: str, description: str | None = None, plain: bool = False):
@@ -1173,7 +1205,7 @@ def ard_confirm() -> None:
         if not _waiting:
             raise RuntimeError("no step is waiting for a typed reply")
         job = _waiting[0]
-        if not (job.paused.is_set() or job.answered.wait(CONFIRM_WAIT_S)):
+        if not job.wait_event(CONFIRM_WAIT_S):
             print("No reply from the person yet. Show them the question exactly as the step gave it, then end your "
                   "turn.")
             return
