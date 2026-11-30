@@ -115,7 +115,7 @@ def test_mayas_first_message_searches_nothing():
     # only the first message reaches the agent on the goose command line (#588): the buyer's no-invented-facts rule is in it
     for rule in ("say only what a tool's line or my own words give", "no total or difference of numbers",
                  "no remark about an earlier turn", "no next step or offer of your own", "say a tool's own lines as printed",
-                 "after a short delivery say the tool's line about disputing and ask nothing"):
+                 "when a tool's line says I can dispute the delivery, say that line as printed and ask nothing"):
         assert rule in prompt, rule
 
 

@@ -80,8 +80,8 @@ PARTIES = {
                   # message does (#588), so the no-invented-facts rule of the buyer skill is stated here too (#561)
                   "In every reply of this session, say only what a tool's line or my own words give: no total or difference "
                   "of numbers, no remark about an earlier turn, no next step or offer of your own and no note about this "
-                  "software, its code or its tickets; say a tool's own lines as printed; after a short delivery say the tool's "
-                  "line about disputing and ask nothing.",
+                  "software, its code or its tickets; say a tool's own lines as printed; when a tool's line says I can dispute "
+                  "the delivery, say that line as printed and ask nothing.",
     },
 }
 
