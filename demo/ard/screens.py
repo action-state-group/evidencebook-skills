@@ -52,7 +52,8 @@ def sample_note(seller: str) -> str:
 WITNESS_LINE = f"time-stamped by {pt.WITNESS_NAME}."
 #: The adjudicator's conflict determination, as the ruling records it and the dialog shows it.
 ADJUDICATOR_INDEPENDENCE = ("This adjudicator is run by the operator, who also runs every party here: it is not "
-                            "independent of the parties.")
+                            "independent of the parties. It matters: the operator runs the adjudicator and both "
+                            "parties, so this ruling shows what the records say, not that anyone independent agreed.")
 
 
 def own_sample_note(seller: str, made: int, real: bool) -> str:
