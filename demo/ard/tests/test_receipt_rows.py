@@ -66,8 +66,17 @@ def test_a_payment_the_two_sides_said_met_reads_met_after_the_ruling():
     rep = {"rows": [{"id": pt.PAID, "status": "agreed_so_far", "value": "met"},
                     {"id": pt.DELIVERED, "status": "ruled", "ruling": {"against": "seller", "value": "not_met"}}]}
     assert receipt.row_lines(rep, buyer_said=True) == [
-        "payment: met so far, as both sides said (still open to dispute) (met)",
-        "delivery: ruled by the adjudicator (not met, against the seller)"]
+        "payment: met so far, as both sides said; either side can raise a problem",
+        "delivery: the adjudicator ruled it not met, against the seller"]
+
+
+def test_a_met_so_far_row_names_the_end_of_its_window_and_a_ruling_against_a_seller_reads_against_you():
+    rep = {"rows": [{"id": pt.PAID, "status": "agreed_so_far", "value": "met", "window_end": "2026-12-06T18:00:00Z"},
+                    {"id": pt.DELIVERED, "status": "ruled", "ruling": {"against": "seller", "value": "not_met"}}]}
+    lines = receipt.row_lines(rep, seller=True)
+    assert lines[0].startswith("payment: met so far, as both sides said; either side can raise a problem until ")
+    assert "(met)" not in lines[0]
+    assert lines[1] == "delivery: the adjudicator ruled it not met, against you"
 
 
 class _Notes:

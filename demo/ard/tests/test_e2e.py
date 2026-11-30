@@ -277,7 +277,7 @@ def test_two_deals_a_ruled_dispute_limits_the_seller_in_deal_2(world):
     # #573: after the ruling Maya's payment row reads met (both sides said it), never "waiting" or "not due"
     after = receipt.receipt_text(w["maya"], "Maya", deal.deal_id, real=False, seller=False, counterparty="Kestrel Print")
     assert "payment: met so far, as both sides said" in after and "not due yet" not in after, after
-    assert "delivery: ruled by the adjudicator (not met, against the seller)" in after, after
+    assert "delivery: the adjudicator ruled it not met, against the seller" in after, after
     kestrel_page = receipt.receipt_page(w["maya"], "Maya", deal.deal_id, rail="simulated", seller=False)
     shown = _drawn(kestrel_page)
     assert 'data-seal="not_as_agreed"' in shown, "the receipt page draws no Didn't-go-as-agreed seal"

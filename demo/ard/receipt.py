@@ -17,7 +17,7 @@ import screens
 
 #: How each row status reads (evidencebook ``rowstatus``), in this demo's words.
 STATUS = {
-    "agreed": "met, as both sides said", "agreed_so_far": "met so far, as both sides said (still open to dispute)",
+    "agreed": "met, as both sides said", "agreed_so_far": "met so far, as both sides said; either side can raise a problem",
     "uncontested": "met, as one side said and the other did not contest", "waiting": "one side has said; waiting for the other",
     "in_disagreement": "the two sides disagree", "in_dispute": "in dispute, before the adjudicator",
     "ruled": "ruled by the adjudicator", "not_due": "not due yet", "no_statement": "no one said",
@@ -145,7 +145,7 @@ def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None
         if row.get("status") == "ruled" and row.get("ruling"):
             r = row["ruling"]
             against = "you" if seller and r.get("against") == "seller" else f"the {r.get('against')}"
-            line += f" ({'not met' if r.get('value') == 'not_met' else 'met'}, against {against})"
+            line = f"{what}: the adjudicator ruled it {'not met' if r.get('value') == 'not_met' else 'met'}, against {against}"
         elif row.get("status") == "waiting" and row.get("value"):
             # rowstatus gives a waiting row the value the one side that has said stated (evidencebook rowstatus.go,
             # Waiting); a bare "(met)" after "waiting for the other" read as a contradiction (evidencebook-skills#467)
@@ -153,8 +153,12 @@ def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None
             line = _waiting(what, said, row, seller, buyer_said, record)
         elif row.get("status") == "not_due" and row["id"] == pt.PAID and _payment_recorded(row):
             line = f"{what}: recorded on the {'' if real else 'simulated '}rail; neither side has said yet whether it was met"
-        elif row.get("value"):
-            line += f" ({'met' if row['value'] == 'met' else 'not met'})"
+        elif row.get("status") == "agreed_so_far":
+            line += _until(row)  # "either side can raise a problem until <window end>" (Sherlock2 on #573)
+            if row.get("value") != "met":
+                line += " (not met)"
+        elif row.get("value") and not (row["value"] == "met" and row.get("status") == "agreed"):
+            line += f" ({'met' if row['value'] == 'met' else 'not met'})"  # a status that already says "met" says it once
         lines.append(line)
     return lines
 
