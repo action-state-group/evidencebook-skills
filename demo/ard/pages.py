@@ -95,6 +95,8 @@ STATUS = {"agreed": "{term} met \u00b7 both sides said so",
           "waiting": "Waiting for the other party to say how it went", "not_due": "Nothing is due yet",
           "no_statement": "Neither side has said how it went yet", "not_reached": "No term has come due yet"}
 TERM = {"provided": "Delivery", "bought": "Payment"}
+#: The other party's term, by the role this party played: a buyer's counterparty owes the delivery.
+OTHER_TERM = {"provided": "Payment", "bought": "Delivery"}
 
 #: The view's ``result`` for a status that is not yet decided (this party's own side only).
 _OPEN = {"agreed_so_far", "in_dispute", "in_disagreement", "waiting", "not_due"}
@@ -105,6 +107,15 @@ def _own_row(rows: list[dict]) -> dict | None:
     return next((r for r in rows if r.get("owed_by") == "holder"), None)
 
 
+def _ruled_for_holder(rows: list[dict]) -> bool:
+    """The other party's term was ruled not met (the adjudicator's final record, held by both) and this party's own was
+    not ruled: the ruling went this party's way (Sherlock2, #681: the page may say it, as ``ruled_for_holder``)."""
+    other = next((r for r in rows if r.get("owed_by") != "holder"), None)
+    own = _own_row(rows) or {}
+    return bool(other) and other.get("status") == "ruled" and other.get("value") == "not_met" \
+        and own.get("status") != "ruled"
+
+
 def _outcome(rows: list[dict], role: str = "") -> str:
     """This party's own row in words, as capsulectl computed its status: "Delivery ruled not met"."""
     row = _own_row(rows)
@@ -112,6 +123,8 @@ def _outcome(rows: list[dict], role: str = "") -> str:
         return "No term recorded"
     term = TERM.get(role, "Term")
     status, value = row.get("status", ""), row.get("value") or ""
+    if status != "ruled" and _ruled_for_holder(rows):  # a ruling on the other party's term is a final record (#681)
+        return f"{OTHER_TERM.get(role, 'Term')} ruled not met"
     if status == "ruled":
         return f"{term} ruled " + {"met": "met", "not_met": "not met"}.get(value, "")
     if status in ("agreed", "uncontested") and value == "not_met":
@@ -120,11 +133,13 @@ def _outcome(rows: list[dict], role: str = "") -> str:
 
 
 def _result(rows: list[dict]) -> str:
-    """The view's ``result`` (capsule-viewer#681): this party's own row, never the other party's."""
+    """The view's ``result`` (capsule-viewer#681): this party's own row, and a ruling that went this party's way."""
     row = _own_row(rows)
     if row is None:
         return "not_evaluable"
     status, value = row.get("status", ""), row.get("value") or ""
+    if status != "ruled" and _ruled_for_holder(rows):
+        return "ruled_for_holder"
     if status == "ruled":
         return {"met": "met", "not_met": "ruled_not_met"}.get(value, "not_evaluable")
     if status in ("agreed", "uncontested"):
