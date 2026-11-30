@@ -671,12 +671,12 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 
 12. In Kestrel's window, type `Show my History card.`
 
-    **Expect:** Kestrel's card now reads 11 deals and "you fell short on 1", with 1 dispute decided against it. If it still says "you fell short on none", ask again.
+    **Expect:** Kestrel's card now reads 11 deals and "you fell short on 1", with 1 dispute decided against it. Step 11 has confirmed that Kestrel entered the ruling, and the card waits (about 30 seconds at most) for the witness to take its fresh stamp, so it counts it.
 
     <details>
     <summary>Exact wording and details (optional)</summary>
 
-    **Exact wording:** its own card in its own side's words, "11 deals · you fell short on 1. Disputes others raised about you: 1 decided against you, of 1 decided; 0 open.", then "Your first 10 deals are sample history the operator made before this run; after them came the only deal made in this run (simulated payment, no money moved)." The card waits for the witness to take a fresh stamp when you ask, so it counts at once; if it still says "you fell short on none", ask again.
+    **Exact wording:** its own card in its own side's words, "11 deals · you fell short on 1. Disputes others raised about you: 1 decided against you, of 1 decided; 0 open.", then "Your first 10 deals are sample history the operator made before this run; after them came the only deal made in this run (simulated payment, no money moved)." The card waits for the witness to take a fresh stamp when you ask, so it counts at once; the ruling is in Kestrel's records by step 11, and the card waits for the witness's fresh stamp.
 
     </details>
 
@@ -747,7 +747,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 
     Then type `Open your receipt as a page.`
 
-    **Expect:** a web page "Deal report" for the Alder deal (opened for you in Goose Desktop; with `--agents cli` Maya says it was "written (not opened)" and you open the path with `open`, as at step 13): "Going as agreed so far" with "Both sides said delivery was met. Either side can raise a problem until …", no ruling because the deal is still open, 2,000 msat for 200 conference badges, and "10 of 10 checks passed" under Technical details. The page's Technical details can be skipped. If it says "Not time-stamped yet", wait a minute and type `Open your receipt as a page.` again in Maya's window (with `--agents cli`, then open the new path it prints; opening the old file again shows the same page).
+    **Expect:** a web page "Deal report" for the Alder deal (opened for you in Goose Desktop; with `--agents cli` Maya says it was "written (not opened)" and you open the path with `open`, as at step 13): "Going as agreed so far" with "Both sides said delivery was met. Either side can raise a problem until …", no ruling because the deal is still open, 2,000 msat for 200 conference badges, and "10 of 10 checks passed" under Technical details. The page's Technical details can be skipped. The page waits (about 30 seconds at most) for the witness to take its stamp; with a slower witness it is still written, without the witness time stamp line.
 
     <details>
     <summary>Exact wording and details (optional)</summary>
