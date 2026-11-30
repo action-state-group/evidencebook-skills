@@ -90,3 +90,10 @@ def test_a_sellers_own_receipt_is_unchanged(tmp_path):
     line = _first(tmp_path, _copy(), seller=True, name="Kestrel Print", counterparty="Maya")
     assert line.startswith("Kestrel Print: your receipt for deal c139be6c, from your own records"), line
     assert "recorded as" not in line
+
+
+def test_a_copy_that_cannot_be_read_again_names_no_one(tmp_path):
+    party = _Party(tmp_path, _copy())
+    party.bundle = lambda deal_id: tmp_path / "gone.json"  # verify said VALID; the file is not there
+    out = receipt.receipt_text(party, "Maya", DEAL, real=False, seller=False, counterparty="Alder Print Co.")
+    assert out.splitlines()[0].startswith(f"{FIRST}, from its own records"), out

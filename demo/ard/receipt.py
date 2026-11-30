@@ -152,7 +152,12 @@ def _proof(p: pt.Party, deal_id: str, name: str = "this party") -> tuple[list[st
                  "their agreement only, not anything after it."]
     else:
         lines = ["  The other side's half is not in this copy."]
-    named = sealed_seller(json.loads(Path(copy).read_text())) if checked.get("verdict") == "VALID" else ""
+    named = ""
+    if checked.get("verdict") == "VALID":
+        try:
+            named = sealed_seller(json.loads(Path(copy).read_text()))
+        except (OSError, ValueError):  # a copy that cannot be read again names no one; the lines above stand
+            pass
     return lines + [witness_line(next((e.get("witnessed") for e in entries if e.get("witnessed")), None), name)], named
 
 
