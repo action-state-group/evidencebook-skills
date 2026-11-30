@@ -298,6 +298,8 @@ def test_our_witness_is_known_by_its_key_file_when_the_command_line_shows_the_re
 @pytest.mark.parametrize("name, tail", [
     ("another testbed's witness", ["capsule_anchor.app:create_app", "--ssl-keyfile", "{other}/local-witness/tls.key"]),
     ("a prefix-sharing path", ["capsule_anchor.app:create_app", "--ssl-keyfile", "{mine}x/local-witness/tls.key"]),
+    ("a longer file name", ["capsule_anchor.app:create_app", "--ssl-keyfile", "{key}.bak"]),
+    ("a path below the key", ["capsule_anchor.app:create_app", "--ssl-keyfile", "{key}/x"]),
     ("no key file", ["capsule_anchor.app:create_app", "--port", "1"]),
     ("our key file, not capsule-anchor", ["uvicorn", "other:app", "--ssl-keyfile", "{key}"]),
     ("our venv path only", ["{mine}/local-witness/venv/bin/python", "capsule_anchor.app:create_app"]),
