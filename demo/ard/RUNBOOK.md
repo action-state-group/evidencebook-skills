@@ -100,7 +100,7 @@ This is sample history, and the payment is simulated: no money moves.
 I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,000 msat for any one order and 3,000 msat over 7 days (a msat is a thousandth of a satoshi: a token amount). Find sellers for me.
 ```
 
-**Expect:** both sellers found (Alder 2,000 msat, Kestrel 1,000 msat), then two dialogs: choose Set limit and Submit on each, and Maya states your two limits (an amount with no period, such as "under 3,000 msat", is not a limit yet: she asks which one you mean). Only one seller found: [Troubleshooting 6](#troubleshooting).
+**Expect:** both sellers found (Alder 2,000 msat, Kestrel 1,000 msat), then two dialogs: choose Set limit and Submit on each, and Maya states your two limits. Type nothing before the first dialog; if you type something else, Maya says what she read and the dialog stays open: type Set limit. Only one seller found: [Troubleshooting 6](#troubleshooting).
 
 ### Run 3. Maya's window: the History cards
 
@@ -150,7 +150,7 @@ Show my History card.
 What happened with the buyer since then?
 ```
 
-**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; the card waits up to about 30 seconds for the witness's stamp, so nothing to retype), then the list: deal agreed, payment, 150 of 200 delivered, dispute received.
+**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; the card waits up to about 30 seconds for the witness's stamp, so nothing to retype), then the list: deal agreed, payment, 150 of 200 delivered, dispute received. In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
 
 ### Run 9. Adjudicator's window: the case
 
