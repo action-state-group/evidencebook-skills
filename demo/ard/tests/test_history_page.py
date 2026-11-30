@@ -185,6 +185,13 @@ def test_a_seller_whose_boundary_file_is_unreadable_is_told_to_reset_and_seed(se
         card_rows(t, tmp_path, [deal(1)], seller=True)
 
 
+def test_a_boundary_file_with_bytes_that_are_not_text_is_unreadable_too(seeded):
+    t, tmp_path = seeded
+    (tmp_path / "sample-held-from").write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(pages.pt.Refused, match="unreadable"):
+        card_rows(t, tmp_path, [deal(1)], seller=True)
+
+
 def test_a_seller_with_no_seed_boundary_is_told_to_seed(seeded):
     t, tmp_path = seeded
     with pytest.raises(pages.pt.Refused, match="demo.py seed"):

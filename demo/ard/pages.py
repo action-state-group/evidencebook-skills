@@ -255,8 +255,10 @@ def _sample_boundary(name: str) -> float:
     file = home() / HELD_FROM
     try:
         text = file.read_text()
-    except OSError:
+    except FileNotFoundError:
         raise pt.Refused("There is no sample history yet: run `python demo.py seed` first.") from None
+    except (OSError, UnicodeDecodeError):
+        text = ""
     try:
         at = float(text.strip())
     except ValueError:
