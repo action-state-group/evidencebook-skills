@@ -8,6 +8,7 @@ import pytest
 import flow
 import party as pt
 import receipt
+import screens
 
 END = "2026-11-30T21:00:00Z"
 KESTREL = flow.DeliveryRecord("150 of 200 badges", True)
@@ -74,7 +75,8 @@ def test_a_met_so_far_row_names_the_end_of_its_window_and_a_ruling_against_a_sel
     rep = {"rows": [{"id": pt.PAID, "status": "agreed_so_far", "value": "met", "window_end": "2026-12-06T18:00:00Z"},
                     {"id": pt.DELIVERED, "status": "ruled", "ruling": {"against": "seller", "value": "not_met"}}]}
     lines = receipt.row_lines(rep, seller=True)
-    assert lines[0].startswith("payment: met so far, as both sides said; either side can raise a problem until ")
+    assert lines[0] == ("payment: met so far, as both sides said; either side can raise a problem until "
+                        + screens.local_time("2026-12-06T18:00:00Z", date=True))
     assert "(met)" not in lines[0]
     assert lines[1] == "delivery: the adjudicator ruled it not met, against you"
 
@@ -120,3 +122,12 @@ def test_a_delivery_row_names_the_side_of_the_statement_the_report_relied_on_wha
     # the payment row's list holds both sides' legs: it names no one side, so the notes decide
     rep = _row(pt.PAID, "waiting", "met", relied_on=[{"record": "a", "side": "buyer"}, {"record": "b", "side": "seller"}])
     assert receipt.row_lines(rep, buyer_said=False) == ["payment: the seller said it was met; waiting for you to say"]
+
+
+def test_a_met_status_says_met_once_and_a_not_met_value_keeps_its_words():
+    rep = {"rows": [{"id": pt.PAID, "status": "agreed", "value": "met"},
+                    {"id": pt.DELIVERED, "status": "agreed", "value": "not_met"},
+                    {"id": "other", "status": "agreed_so_far", "value": "not_met"}]}
+    lines = receipt.row_lines(rep)
+    assert lines[0] == "payment: met, as both sides said"
+    assert lines[1].endswith("(not met)") and lines[2].endswith("(not met)")
