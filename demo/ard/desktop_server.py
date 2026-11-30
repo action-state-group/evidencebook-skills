@@ -1064,7 +1064,7 @@ def _deal_state(p: pt.Party, deal_id: str) -> None:
     except pt.Refused as exc:
         p.log(f"report of {deal_id} after her statement: {exc!r}")
         print(f"Her receipt for deal {deal_id[5:13]} could not be read, so its state is not shown here: "
-              f"{receipt.unreadable(exc)}.")
+              f"{receipt.unreadable(exc, receipt.whose('Maya'))}.")
         return
     print(f"Her receipt for deal {deal_id[5:13]} now says: " + "; ".join(receipt.row_lines(rep.get("report", rep))) + ".")
 
@@ -1221,7 +1221,7 @@ def ard_seller_activity() -> None:
             rep = receipt.read_report(sel.party, deal_id)  # takes the checkpoint a report needs (#565)
         except pt.Refused as exc:  # one deal's report never hides the others or the card
             sel.party.log(f"report of {deal_id} for the ruling line: {exc!r}")
-            print(f"  ruling on deal {deal_id[5:13]}: its report could not be read: {receipt.unreadable(exc)}.")
+            print(f"  ruling on deal {deal_id[5:13]}: its report could not be read: {receipt.unreadable(exc, receipt.whose(sel.label))}.")
             continue
         for line in screens.ruled_for_seller(rep.get("report", rep), stamped_at,
                                              flow.delivery_record(sel.party, deal_id)):
@@ -1437,7 +1437,7 @@ def ard_open_receipt_page() -> None:
         path = receipt.receipt_page(p, name, deal_id, rail=_rail_name(), seller=ROLE in SELLERS)
     except receipt.ReceiptError as exc:
         p.log(f"receipt page of {deal_id}: {exc!r}")
-        print(f"{name}: no receipt page: {receipt.unreadable(exc)}.")
+        print(f"{name}: no receipt page was written: {receipt.unreadable(exc, receipt.whose(receipt.YOU if ROLE in SELLERS else name))}.")
         return
     opened = pages.open_page(path)
     its = "your" if ROLE in SELLERS else "its"

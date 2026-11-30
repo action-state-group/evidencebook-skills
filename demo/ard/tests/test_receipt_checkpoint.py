@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """evidencebook-skills#565: a buyer's window runs no tick loop, so her book can hold records after its last checkpoint,
 and capsulectl refuses a report then. The receipt takes the checkpoint the report needs and reads again, at any point
-after the deal is agreed; a report that still cannot be read says why and promises no time. No binary is run: the party
+after the deal is agreed; a report that still could not be read says why and promises no time. No binary is run: the party
 is a stand-in whose ``report`` refuses until a checkpoint is taken."""
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _text(p):
 def test_a_book_with_records_after_its_last_checkpoint_gives_the_receipt(tmp_path):
     p = Maya(tmp_path)
     out = _text(p)
-    assert p.stamps == 1 and "cannot be read" not in out and "not ready" not in out, out
+    assert p.stamps == 1 and "could not be read" not in out and "not ready" not in out, out
     assert "met so far, as both sides said (still open to dispute)" in out, out
 
 
@@ -86,14 +86,14 @@ def test_the_receipt_tool_gives_it_in_a_buyers_window(tmp_path, monkeypatch):
     monkeypatch.setattr(ds, "_real", lambda: False)
     monkeypatch.setitem(ds.SELLERS, "alder", {**ds.SELLERS.get("alder", {}), "label": "Alder Print Co."})
     out = ds.ard_show_receipt()
-    assert "met so far" in out and "cannot be read" not in out, out
+    assert "met so far" in out and "could not be read" not in out, out
 
 
 def test_a_checkpoint_that_cannot_be_taken_says_why_and_promises_no_time(tmp_path):
     p = Maya(tmp_path, stamp_fails=True)
     out = _text(p)
-    assert ("Maya: its receipt for deal 954bfe25 cannot be read: it has records after its last checkpoint, and a new "
-            "checkpoint could not be taken.") in out, out
+    assert ("Maya: its receipt for deal 954bfe25 could not be read: it has records newer than its last stamp, and a new "
+            "stamp could not be made.") in out, out
     assert "minute" not in out and "not ready" not in out
     assert any("witness endpoint is down" in line for line in p.logged)  # the real cause is in the party's own log
 
@@ -103,11 +103,12 @@ def test_another_refusal_is_said_in_capsulectls_own_first_line(tmp_path):
         def report(self, deal_id):
             raise pt.Refused("deal book not found for " + deal_id + "\nmore")
     out = _text(P(tmp_path))
-    assert out.startswith(f"Maya: its receipt for deal 954bfe25 cannot be read: capsulectl refused: deal book not found for {DEAL}.")
+    assert out.startswith("Maya: its receipt for deal 954bfe25 could not be read: the full reason is in Maya's agent log.")
+    assert "deal book not found" not in out and "capsulectl" not in out  # the raw refusal stays in the log
     assert P(tmp_path).stamps == 0  # only the checkpoint refusal cuts a checkpoint
 
 
 def test_a_countersign_read_that_refuses_says_why(tmp_path):
     line = receipt.countersign_line(receipt._countersigned(types.SimpleNamespace(
         countersigned=lambda d: (_ for _ in ()).throw(pt.Refused(REFUSAL)), log=lambda *_: None), DEAL), "Maya", "Alder")
-    assert "could not be read: it has records after its last checkpoint" in line and "minute" not in line
+    assert "could not be read: it has records newer than its last stamp" in line and "minute" not in line
