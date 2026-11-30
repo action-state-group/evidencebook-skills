@@ -311,7 +311,10 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
             out["disputes"] = v5["disputes"]
         for c in checks:  # who ran a check and when is said only for a check that passed
             if c["status"] == "pass":
-                c.update(by="capsulectl", at=built_at)
+                # card_page verifies the card it has just cut and reads each deal's report in this build, so built_at is when
+                # those ran; the countersign check says the stamp's own time (the latest of the rows')
+                at = max((r["second_signature"].get("at", "") for r in rows), default="") if c["id"] == "second_signature" else ""
+                c.update(by="capsulectl", at=at or built_at)
     return out
 
 

@@ -256,7 +256,7 @@ def test_a_buyers_deal_joins_the_buyer_side_listing_and_a_listing_with_no_role_j
 
 # --- the countersign (#641) and the members capsule-viewer main draws (#627) ---------------------------------------------
 
-STAMP = {"rung": "countersigned", "signer": "the demo's countersigner", "recomputed_at": "2026-11-29T10:30:00Z",
+STAMP = {"rung": "countersigned", "signer": "the demo's countersigner", "recomputed_at": "2026-11-29T10:30:00.731966Z",
          "through_step": 3, "steps": 3}
 
 
@@ -273,7 +273,7 @@ def test_the_value_band_of_a_sat_floor_is_its_own_power_of_ten(sats, decade):
 
 def test_a_countersigned_deal_is_a_passed_second_signature_with_who_when_and_how_far():
     assert pages.countersign_slot(STAMP) == {"state": "passed", "by": "the demo's countersigner",
-                                             "at": "2026-11-29T10:30:00Z", "through": {"k": 3, "n": 3}}
+                                             "at": "2026-11-29T10:30:00.731966Z", "through": {"k": 3, "n": 3}}
     part = pages.countersign_slot({**STAMP, "rung": "countersigned_in_part", "through_step": 2})
     assert part["state"] == "passed" and part["through"] == {"k": 2, "n": 3}
 
@@ -377,6 +377,8 @@ def test_a_page_for_the_main_viewer_sends_the_raw_members_and_no_words(maya_page
     for c in got["checks"]:
         assert ("by", "at") == tuple(k for k in c if k in ("by", "at")) if c["status"] == "pass" else "by" not in c
     assert {c["id"] for c in got["checks"] if "by" in c} == {"both_sides_signed", "witness", "second_signature"}
+    assert next(c for c in got["checks"] if c["id"] == "second_signature")["at"] == STAMP["recomputed_at"]  # the stamp's own time
+    assert next(c for c in got["checks"] if c["id"] == "witness")["at"] == got["built_at"]
 
 
 def test_a_main_page_for_a_seller_says_its_demo_site_and_leaves_sample_rows_without_band_or_side():
