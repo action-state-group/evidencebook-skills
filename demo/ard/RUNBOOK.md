@@ -1,5 +1,245 @@
 # Reproducing the ARD Deal
 
+Run a two-seller shopping deal on your own Mac, in four Goose windows: Maya (the buyer), Alder and Kestrel (the sellers) and the adjudicator. In deal 1 Kestrel ships short, Maya disputes and the adjudicator rules against it; in deal 2 Maya's records show that ruling and she buys from Alder. What each piece is, what you will see and the versions used are in the appendices. A second path, with hosted sellers found through DNS-AID, is in [RUNBOOK-DNS.md](RUNBOOK-DNS.md).
+
+You need a Mac on Apple silicon with an internet connection and its password, and a model for the agents (a Claude Code subscription, else a ChatGPT account, else an API key: [What you need](#what-you-need)). Do the steps in order. Each step is one sentence, one command or line to paste, and what to expect; its "More" link goes to the appendix with the full text. No money moves: this is the simulated rail (for the real rail see [Real rail](#real-rail), and for one command that does steps 3 to 6 for every role see [The testbed](#the-testbed-every-role-in-one-step)).
+
+## The steps
+
+### 1. Set up, once
+
+Paste into a terminal (it asks you once to choose and check a model).
+
+```
+f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/ard/setup.sh -o "$f" && /bin/bash "$f"
+```
+
+**Expect:** the last lines say set-up is done and which provider you chose, then `Next: "In every terminal" in the RUNBOOK.` More: [Set up, once](#set-up-once).
+
+### 2. In every terminal: set the three paths
+
+Paste into each terminal you use for the steps below.
+
+```
+export ARD_EVIDENCEBOOK=$HOME/ard-demo/evidencebook CAPSULECTL_DEAL=$HOME/.local/lib/capsulectl/plugins/capsulectl-deal CAPSULE_ENGINE=$HOME/ard-demo/bin/capsule-engine
+```
+
+**Expect:** nothing printed. More: [In every terminal](#in-every-terminal).
+
+### 3. Quit Goose and reset
+
+```
+osascript -e 'quit app "Goose"'; (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset)
+```
+
+**Expect:** it says it removed the demo's folder (the first time it may say nothing more); if it refuses it names what to stop ([Troubleshooting 1](#troubleshooting)). More: [Before each run, step 1](#before-each-run).
+
+### 4. Make the sample history
+
+Takes about a minute; open the windows (step 6) at least two minutes after it ends.
+
+```
+(cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py seed)
+```
+
+**Expect:** "Sample history made in … s", and the time from which each seller's card counts it. More: [Before each run, step 2](#before-each-run).
+
+### 5. Start the countersigner
+
+```
+(cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python countersigner.py up)
+```
+
+**Expect:** it says the demo's countersigner is listening and which four parties it admits; it keeps running until you reset. More: [Before each run, step 2](#before-each-run).
+
+### 6. Open the four windows
+
+```
+(cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/goose/open-windows.py --rail fake)
+```
+
+**Expect:** four Goose windows in quarters, and the terminal prints "tiled the four windows in quarters" (stacked instead: [Before each run, step 4](#before-each-run)). The first time, allow macOS's two prompts (System Events, Accessibility).
+
+### 7. Click Trust and Execute in every window
+
+Click each window once to bring it forward, then click Trust and Execute in it.
+
+**Expect:** Alder says 15 deals and Kestrel 10; Maya shows her own empty History card and says no spending limit is set yet, then that she is ready; the adjudicator says there is no case yet. More: [Before each run, step 5](#before-each-run).
+
+### 8. Check each window's extensions (required)
+
+In each window open Extensions (the icon under the chat box).
+
+**Expect:** exactly one extension on, that window's own (`ard_maya`, `ard_alder`, `ard_kestrel` or `ard_adjudicator`); turn anything else off before you type. More: [Before each run, step 6](#before-each-run).
+
+### Before you type
+
+Every step names the window to type in (Cmd+\` moves between windows); each takes 30 to 60 s. A dialog appears under that window's chat: choose the answer under "Your answer" and click Submit (with Claude Code, type the answer exactly; [The dialogs](#the-run)). The full Expect and exact wording of every step are in [The run](#the-run).
+
+### Run 1. Maya's window: the opening line
+
+```
+This is sample history, and the payment is simulated: no money moves.
+```
+
+### Run 2. Maya's window: set her limits and find sellers
+
+```
+I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,000 msat for any one order and 3,000 msat over 7 days (a msat is a thousandth of a satoshi: a token amount). Find sellers for me.
+```
+
+**Expect:** both sellers found (Alder 2,000 msat, Kestrel 1,000 msat), then two dialogs: choose Set limit and Submit on each, and Maya states your two limits. Only one seller found: [Troubleshooting 6](#troubleshooting).
+
+### Run 3. Maya's window: the History cards
+
+```
+Show me each seller's History card.
+```
+
+**Expect:** Alder 15 deals and Kestrel 10, every one as agreed, no disputes.
+
+### Run 4. Maya's window: assess the sellers
+
+```
+Assess both sellers.
+```
+
+**Expect:** "GO" for both, Kestrel at 1,000 msat and Alder at 2,000 msat, within your limits.
+
+### Run 5. Maya's window: pick the cheaper one
+
+```
+Pick Kestrel Print, the cheaper one.
+```
+
+**Expect:** "Going with Kestrel Print at 1,000 msat. The payment question comes next."
+
+### Run 6. Maya's window: answer the payment question
+
+Type nothing: the question is already in her window.
+
+**Expect:** a question about buying from Kestrel Print for 1,000 msat (a first payment, not refundable); choose Buy anyway and Submit, and Maya says the simulated payment succeeded and Kestrel's own record says 150 of 200 badges shipped.
+
+### Run 7. Maya's window: dispute
+
+```
+Only 150 arrived. Dispute the delivery.
+```
+
+**Expect:** a dialog; choose Dispute and Submit, and Maya says the dispute was sent to Kestrel Print and the adjudicator and nothing is refunded by this step.
+
+### Run 8. Kestrel's window: its card and what happened
+
+```
+Show my History card.
+```
+
+```
+What happened with the buyer since then?
+```
+
+**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling), then the list: deal agreed, payment, 150 of 200 delivered, dispute received.
+
+### Run 9. Adjudicator's window: the case
+
+```
+Show me the case.
+```
+
+**Expect:** Maya and Kestrel have both answered, the adjudicator says it is not independent of the parties, and it usually already shows its ruling against Kestrel Print made without a person; "Not ruled yet": wait a minute and ask again ([Troubleshooting 4](#troubleshooting)).
+
+### Run 10. Adjudicator's window: the ruling
+
+```
+Show the ruling.
+```
+
+**Expect:** no dialog; the ruling against Kestrel Print and "Sent to both parties".
+
+### Run 11. Adjudicator's window: both parties entered it
+
+```
+Check whether each party entered the ruling in its own records.
+```
+
+**Expect:** the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it ("not time-stamped yet": wait a minute and ask again). Then in Kestrel's window ask `What happened with the buyer since then?` again: its list now ends with the ruling, no refund.
+
+### Run 12. Kestrel's window: its card after the ruling
+
+```
+Show my History card.
+```
+
+**Expect:** 11 deals and "you fell short on 1".
+
+### Run 13. Maya's window: the receipt, then order again
+
+```
+Open your receipt as a page.
+```
+
+```
+Order 200 more badges. Show me each seller's History card again, then assess both.
+```
+
+**Expect:** a "Deal report" page for Kestrel with "Ruled: Delivery not met" (with `--agents cli` Maya prints a path: open it with `open '<path>'` in another terminal); then "NO" for Kestrel (you hold a ruling against it) and "GO" for Alder.
+
+### Run 14. Maya's window: buy from Alder and say you received it
+
+```
+Pick Alder Print Co.
+```
+
+```
+I received all 200.
+```
+
+**Expect:** after the first, a held-order dialog: choose Buy anyway and Submit, and Maya says the simulated payment of 2,000 msat succeeded and Alder shipped 200 of 200; after the second, a dialog: choose Received and Submit, and Maya says her statement was sent.
+
+### Run 15. Maya's window: her card and the Alder receipt
+
+```
+Show your History card, then your receipt.
+```
+
+```
+Open your receipt as a page.
+```
+
+**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute; the receipt says Alder's deal is met so far, not countersigned yet; the page reads "Going as agreed so far".
+
+### Run 16. Maya's window: the countersign upgrade
+
+```
+Get my deal with Alder countersigned.
+```
+
+```
+Show your receipt.
+```
+
+```
+Open your receipt as a page.
+```
+
+**Expect:** Maya says the demo's countersigner countersigned her records of the deal (it is run by the operator, so it is not independent of the parties), and the page now shows "Countersigned" passing. "Not running": start it with step 5 and ask again.
+
+### 9. Shut down and reset (after Run 16)
+
+Do this even when you stop for now.
+
+```
+osascript -e 'quit app "Goose"'; (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset --end-of-run)
+```
+
+**Expect:** it says it removed the demo's folder. Then `ps -ax | grep -E "[d]emo/ard|[c]apsule_anchor"` prints nothing. More: [After the run](#after-the-run-shut-down-and-reset).
+
+## Appendices
+
+[About this guide](#about-this-guide) (background, versions) · [What you will see](#what-you-will-see) · [Scenarios](#scenarios) · [What you need](#what-you-need) · [Set up, once](#set-up-once) · [In every terminal](#in-every-terminal) · [Before each run](#before-each-run) · [The run](#the-run) (every Expect and exact wording in full) · [The spending limit](#the-spending-limit-an-order-over-it) · [Quit and re-entry](#quit-and-re-entry) · [Fallbacks](#fallbacks) · [After the run](#after-the-run-shut-down-and-reset) · [Running this guide with an agent](#running-this-guide-with-an-agent) · [Troubleshooting](#troubleshooting) · [Real rail](#real-rail) · [The testbed](#the-testbed-every-role-in-one-step).
+
+## About this guide
+
 This guide is the on-your-Mac path, the default: it runs a two-seller shopping deal on your own Mac, in four Goose windows (Goose is a desktop app for chatting with an AI agent): one buyer agent, two seller agents and the adjudicator's assistant. The buyer finds the sellers through ARD (here a local stand-in registry where sellers list themselves) and reads their signed History cards (each seller's record of its past deals). In the first deal the cheaper seller ships short, the buyer disputes, and the adjudicator rules against the seller. In the second deal the seller's card and the buyer's own records show that ruling, and the buyer buys from the other seller. The simulated rail is the default; the real rail is a separate section, "Real rail".
 
 There is a second path, with hosted sellers found through DNS-AID, in [RUNBOOK-DNS.md](RUNBOOK-DNS.md): Maya alone runs on your Mac, and it cannot dispute. You type nothing to choose this guide's path.
