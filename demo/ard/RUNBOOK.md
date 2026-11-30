@@ -188,7 +188,7 @@ Then, in Kestrel's window:
 What happened with the buyer since then?
 ```
 
-**Expect:** its list now ends with the ruling entered in its own records, no refund.
+**Expect:** the reply may only summarize (for example that nothing new has happened since the ruling); open the collapsed tool block (`ard_seller_activity`): its list now ends with the ruling entered in its own records, no refund.
 
 ### Run 12. Kestrel's window: its card after the ruling
 
