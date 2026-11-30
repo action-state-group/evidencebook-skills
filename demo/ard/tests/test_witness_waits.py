@@ -199,3 +199,19 @@ def test_the_runbook_steps_8_to_11_never_tell_the_presenter_to_ask_again():
         # "when you ask again" (the seller list does not update on its own) is how the window works, not a retry
         assert not re.search(r"wait a minute|ask the same question again|ask `Show my History card\.` again|"
                              r"ask again a minute later|and ask again", part), re.findall(r".{40}(?:wait a minute|and ask again).{20}", part)
+
+
+def test_no_runbook_line_promises_a_later_read_or_a_page_asked_for_again():
+    """Sherlock2 on PR 650: the passive form of the same promise, and step 15's page line, go too."""
+    text = (ROOT / "RUNBOOK.md").read_text()
+    for phrase in ("the next time it is read it counts it", "ask for the page again a minute later",
+                   "about 45 seconds", "wait and ask again"):
+        assert phrase not in text, phrase
+
+
+def test_the_seller_tool_has_one_bound_for_the_checkpoint_and_the_rulings_stamp():
+    """Sherlock2 on PR 650: the checkpoint wait (30 s) and the stamp wait are bounded together, by ENTRY_WAIT_S, which
+    is above the 46 s the witness took under load (#370)."""
+    assert ds.ENTRY_WAIT_S >= 60 > 46
+    import inspect
+    assert "_await_ruling_stamps(sel.party, stop)" in inspect.getsource(ds.ard_seller_activity)
