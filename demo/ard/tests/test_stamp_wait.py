@@ -107,3 +107,20 @@ def test_a_stamp_the_witness_has_not_taken_yet_is_cut_again_until_it_does(monkey
                           {"state": "ticked", "checkpoint": 2, "delivered": [2]}]
     p.stamp = lambda: ticks.pop(0)
     assert p.wait_checkpoint(pt.STAMP_WAIT_S)["delivered"] == [2] and not ticks
+
+
+def test_a_sellers_card_waits_for_the_stamp_too(monkeypatch):
+    p = Maya(lambda: {"state": "ticked"})
+    ds = _tool(monkeypatch, p, role="kestrel")
+    monkeypatch.setattr(ds.flow, "deals_made", lambda party: 0)
+    monkeypatch.setattr(ds, "_real", lambda: False)
+    out = ds.ard_show_card()
+    assert p.calls[0] == ("wait_checkpoint", pt.STAMP_WAIT_S) and out.startswith("Your own History card"), out
+
+
+def test_with_no_witness_the_wait_ends_at_the_cut_stamp(monkeypatch):
+    monkeypatch.setenv("ARD_WITNESS", "off")
+    p = pt.Party.__new__(pt.Party)
+    p.name, ticks = "x", [{"state": "ticked", "checkpoint": 1, "delivered": []}]
+    p.stamp = lambda: ticks.pop(0)  # a second call would raise IndexError: no 30 s of retries
+    assert p.wait_checkpoint(pt.STAMP_WAIT_S)["state"] == "ticked"
