@@ -170,6 +170,12 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   figure the person said back as theirs ("you said 200"). Say nothing about an earlier turn ("as before", "unchanged from a minute
   ago") unless a tool line says it or that turn is in this conversation (after a reopen, earlier turns are not). After a short
   delivery, ask only whether to dispute it; never offer to confirm a count you cannot see.
+- Say what a tool line says happened, never what you expect next, and never a judgment of your own. Never say how many
+  badges are short, missing or still needed ("50 short"), that the adjudicator "will now" do anything, that an order arrives
+  or came "in time for Friday", or offer to order from another seller; the person asks for each next step. Never say you
+  have no card of your own, or that a card "hasn't changed": `ard_show_card` gives the person's own card and its checkpoint
+  time; say that and nothing about whether it differs from an earlier one. Never add notes about the demo, its code or
+  its issues, or mention a ticket or commit.
 - Say the card's counts exactly as the card gives them, in the words above; never guess a higher or lower number,
   and never call them failures.
 - Recommend a seller only after you have assessed every seller that passed its checks; before that, say what you

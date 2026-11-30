@@ -65,6 +65,12 @@ def test_the_skill_carries_the_rule_and_agents_md_is_identical():
                  "say you cannot see one",
                  "never add, subtract or compare figures from different lines",
                  "Say nothing about an earlier turn",
-                 "ask only whether to dispute it"):
+                 "ask only whether to dispute it",
+                 "never what you expect next, and never a judgment of your own",
+                 'Never say how many badges are short, missing or still needed ("50 short")',
+                 'that the adjudicator "will now" do anything',
+                 'or offer to order from another seller',
+                 "Never say you have no card of your own",
+                 "Never add notes about the demo, its code or its issues"):
         assert must in flat, must
     assert (SKILL / "AGENTS.md").read_bytes() == (SKILL / "SKILL.md").read_bytes()
