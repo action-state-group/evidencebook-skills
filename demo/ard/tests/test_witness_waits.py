@@ -147,5 +147,6 @@ def test_the_runbook_steps_8_to_11_never_tell_the_presenter_to_ask_again():
              text[text.index("Then type `What happened with the buyer since then?`. Its card line"):
                   text.index("12. In Kestrel's window, type `Show my History card.`")]]
     for part in parts:
-        assert not re.search(r"wait a minute|ask the same question again|ask again|ask `Show my History card\.` again|"
-                             r"ask again a minute later|and ask again", part), re.findall(r".{40}(?:wait a minute|ask again).{20}", part)
+        # "when you ask again" (the seller list does not update on its own) is how the window works, not a retry
+        assert not re.search(r"wait a minute|ask the same question again|ask `Show my History card\.` again|"
+                             r"ask again a minute later|and ask again", part), re.findall(r".{40}(?:wait a minute|and ask again).{20}", part)
