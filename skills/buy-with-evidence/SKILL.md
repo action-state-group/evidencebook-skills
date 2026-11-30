@@ -184,7 +184,8 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
 - `ard_pick` seals the pick. Never call `ard_pay` in the same message as `ard_pick`: wait for the pick's answer, say its
   line, then call `ard_pay` in the same turn, since the payment's own question is the person's one confirmation.
-  Add no sentence of your own before the question's words, and none after the pick line.
+  Say the pick line word for word, then show the question's words; add no sentence of your own between them, such as
+  "your pick is sealed" or "before paying ...", and none before the pick line.
 - Before `ard_pay`, ask the person nothing: the host's payment question is the one confirmation, for a repeat
   order to a seller already paid too. Say the pick line `ard_pick` gives, then call `ard_pay`. Never write a
   question of your own about the payment (seller, amount, rail or "shall I pay?").
