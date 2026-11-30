@@ -102,7 +102,7 @@ Three runs to show, each typed by hand in the windows, step numbers as in "The r
    5. Open Kestrel's window again. The script refuses while Goose runs, so print the window's link and open it, then click Trust and Execute:
 
       ```
-      .venv/bin/python demo/ard/goose/open-windows.py --rail fake --only kestrel --print
+      (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/goose/open-windows.py --rail fake --only kestrel --print)
       open 'THE-LINK-IT-PRINTED'
       ```
 
@@ -134,7 +134,7 @@ Three runs to show, each typed by hand in the windows, step numbers as in "The r
 
 2. A model for the Goose windows. Choose in this order: a Claude Code subscription (Claude Code ACP: nothing to paste, nothing to pick in Settings); else a ChatGPT account (ChatGPT Codex: a ChatGPT sign-in and one model to choose in Settings); else an API key you paste (Google, OpenAI, Anthropic and others). Providers that run their own agent (Claude Code CLI, OpenAI Codex CLI, Cursor Agent, Gemini CLI and ACP agents other than Claude Code) are refused: their agent brings its own tools, so it could answer the Set limit, Pay, Received and Dispute dialogs instead of you. The set-up script asks which one, once (Set up, once, step 8).
 
-3. Only for the real rail (see "Real rail"): run the set-up script with `--real-rail`, which also installs Rust. A real payment also needs a small amount of bitcoin on Lightning.
+3. Only for the real rail (see ["Real rail"](#real-rail)): run the set-up script with `--real-rail`, which also installs Rust. A real payment also needs a small amount of bitcoin on Lightning.
 
 ## If you used this guide before 2026-11-19
 
@@ -170,7 +170,7 @@ On a Mac that already has `~/ard-demo/evidencebook-skills`:
 ~/ard-demo/evidencebook-skills/demo/ard/setup.sh --main
 ```
 
-**Expect:** the last lines say that set-up is done and which model provider you chose, then `Next: "Before each run" in the RUNBOOK.` If it stops with a message instead, the message says which step failed and where the details are: fix that and run the same line again (it skips what is already done, unless a newer release has been published since; it asks GitHub which release is the latest, so it needs the network).
+**Expect:** the last lines say that set-up is done and which model provider you chose, then `Next: "In every terminal" in the RUNBOOK.` If it stops with a message instead, the message says which step failed and where the details are: fix that and run the same line again (it skips what is already done, unless a newer release has been published since; it asks GitHub which release is the latest, so it needs the network).
 
 <details>
 <summary>Exact wording and details (optional)</summary>
@@ -227,172 +227,6 @@ What it does, in order (you do not type these):
 
 11. Checks that Action State's witness takes a real stamp, not only that its home page loads: it makes one test stamp on a new, empty log of its own (the witness receives only that log's hashes) and waits up to 60 seconds for the witness's receipt. If the witness refuses it or does not answer, the set-up stops with one line saying which. To check again just before a run: `ARD_EVIDENCEBOOK=~/ard-demo/evidencebook CAPSULECTL_DEAL=~/.local/lib/capsulectl/plugins/capsulectl-deal ~/ard-demo/evidencebook-skills/.venv/bin/python ~/ard-demo/evidencebook-skills/demo/ard/witness_check.py`.
 
-## Real rail
-
-The real rail is a separate path from "Before each run" and "The run" as written for the simulated rail: it moves real bitcoin on Lightning mainnet. Do a full run on the simulated rail first, then the real rail. Use new wallets and small amounts. Not yet run at these pins. Lexe's fees, from [docs.lexe.tech/pricing](https://docs.lexe.tech/pricing) (read 2026-11-18; the page says rates may change): receiving payments 0.5%, sending to other Lexe users 0.5% of the payment amount, and "Lightning sends and receives have a minimum fee of ₿0.1 (100 msat …). It only applies to payments under ₿20." At 2,000 msat, 0.5% is 10 msat, so the 100 msat minimum applies on both sides: the buyer needs 2,100 msat and the seller should receive about 1,900.
-
-**Once: install the wallet and fund it.**
-
-1. Install ln-pay-local. ln-pay-local is a small command-line wallet on Lexe's Lightning SDK. Run this block again after each upgrade of this guide: it moves ln-pay-local to the pin and reinstalls it.
-
-   ```
-   [ -d $HOME/ard-demo/ln-pay-local ] || git clone -q https://github.com/action-state-group/ln-pay-local $HOME/ard-demo/ln-pay-local; git -C $HOME/ard-demo/ln-pay-local fetch -q origin 4b936bb164d7dcea4db37075ad336d4a9f2ec102; git -C $HOME/ard-demo/ln-pay-local checkout -q 4b936bb164d7dcea4db37075ad336d4a9f2ec102
-   cargo install --path $HOME/ard-demo/ln-pay-local --locked
-   ln-pay-local --help
-   ```
-
-   **Expect:** the tool prints one line showing how to use it. If the shell says the command is not found, the install did not finish: run the block above again.
-
-   <details>
-   <summary>Exact wording and details (optional)</summary>
-
-   **Exact wording:** one usage line starting `{"error": "usage: ln-pay-local init`.
-
-   </details>
-
-2. Make a buyer and a seller wallet. **Each registers a wallet account with Lexe and writes its private seed into its folder, unencrypted: back the folder up, never print or share it.**
-
-   ```
-   ln-pay-local init --wallet $HOME/ard-wallets/buyer
-   ln-pay-local init --wallet $HOME/ard-wallets/seller
-   ```
-
-3. Fund the buyer: pay the printed invoice from another Lightning wallet. The seller needs no funding.
-
-   ```
-   ln-pay-local invoice 10000 --wallet $HOME/ard-wallets/buyer
-   ```
-
-   **Expect:** the terminal prints an invoice, which is a payment request; pay it from another Lightning wallet. About 9,900 of the 10,000 msat (about 0.6 US cents, real money on this rail) arrives (Lexe keeps a minimum fee of 100 msat), enough for about 3 runs: a run needs at least 3,200 msat. If the balance does not rise, the invoice was not paid.
-
-   <details>
-   <summary>Exact wording and details (optional)</summary>
-
-   **Exact wording:** `{"invoice": "lnbc…", "amount_msat": 10000}`. About 9,900 msat arrives after Lexe's 100 msat minimum receive fee: enough for about 3 runs when each payment's fee is the 100 msat minimum (a run needs at least 3,200 msat: 1,000 and 2,000 for the two payments, plus a fee on each).
-
-   </details>
-
-**Each real run: do these in order.** They stand in for "Before each run"; then follow "The run" steps 1 to 16 with the changes in step 8 below.
-
-1. In every terminal, do "In every terminal" step 1, then also set the wallets and the payment program:
-
-   ```
-   export ARD_WALLET_BUYER=$HOME/ard-wallets/buyer ARD_WALLET_SELLER=$HOME/ard-wallets/seller \
-     ARD_PAY_LOCAL=$(command -v ln-pay-local)
-   ```
-
-2. Quit Goose, reset, make the sample history and start the countersigner: "Before each run" steps 1 and 2, as written there.
-
-3. Read both balances.
-
-   ```
-   ln-pay-local balance --wallet "$ARD_WALLET_BUYER"; ln-pay-local balance --wallet "$ARD_WALLET_SELLER"
-   ```
-
-   **Expect:** the buyer's wallet has enough for both payments, at least 3,200 msat. If it has less, fund the buyer again (Once, step 3) before you go on.
-
-   <details>
-   <summary>Exact wording and details (optional)</summary>
-
-   **Exact wording:** the buyer's spendable balance (`spendable_msat`) is at least 3,200 (1,000 and 2,000 for the two deals, plus Lexe's 100 msat minimum send fee each). If it is lower, fund the buyer again (Once, step 3) before you go on.
-
-   </details>
-
-4. Open the four windows, tiled in quarters. It refuses while Goose runs, then starts the demo's own Goose. The first time, macOS asks to let your terminal control System Events and to turn it on under Accessibility: allow both.
-
-   ```
-   .venv/bin/python demo/ard/goose/open-windows.py --rail local
-   ```
-
-   **Expect:** four Goose windows open, arranged in quarters. If they come up stacked, tile them by hand as in "Before each run" step 4.
-
-5. Click Trust and Execute in every window that shows it, as in "Before each run" step 5, with one change. On the real rail Maya's window is the one that pays, and its prompt is your check of what it runs, so Maya's window must show it. If Maya's window opens with no prompt (whether or not the terminal names it), do not go on: quit Goose and do this list again from step 2. If Maya's window again opens with no prompt, stop and use the simulated rail instead ("Before each run"). If any other window shows no prompt and then nothing at all after a minute, quit Goose and do this list again from step 2. The terminal line says the same: do this "Real rail" list again from step 2.
-
-6. Check each window's extensions, as in "Before each run" step 6.
-
-7. Keep the screen awake and unlocked while the windows are open.
-
-8. Do the steps of "The run" in Maya's window and the other windows, with these changes. At step 1, say that the payments are real and small, not the simulated opening line. In a seller's window, the paid line reads "paid: the buyer says it paid … msat; your own wallet is not checked here" where the run says "(simulated rail: no money moved)", and Kestrel's card line reads "after them came the only deal made in this run (on the real Lightning rail)" where the run says "(simulated payment, no money moved)". At step 15 the receipt does not end with "Test money: this deal's payment was on a simulated rail. No real money moved.", because that line appears only on the simulated rail. At steps 6 and 14 the payments are real, 1,000 msat and then 2,000 msat over Lightning: the question says the payment is over Lightning and moves real money, where the run says "on the simulated rail: no money moves", and after you approve, Maya says the buyer's wallet paid it, where the run says "the simulated rail paid it (no money moved)".
-
-9. After step 16, read both balances again with the command of step 3. The buyer's balance has gone down by the two payments and their fees, at least 3,200 msat in all. A balance that did not move means that payment did not go through: look at what Maya said at steps 6 and 14.
-
-10. Shut down as in "After the run: shut down and reset". The wallets are not reset: a real payment stays paid, and both balances stay as they are.
-
-## The testbed: every role in one step
-
-The testbed (evidencebook-skills#382) brings up every role of the deal, each on its own screen, with one command: the four agents in their Goose windows as below, and four roles that run no agent, each in a window of the tmux session `ard-testbed` showing what the parties sent that role and got back: the witness (each hash a party's book sent it, never a record, and each time-stamp it signed: a line for each stamp a deal step asks for, and one line per party for its routine stamps, one a minute, at the bottom), the payment rail (each invoice and payment, who paid whom), the catalog stand-in (each seller's products and prices, and each time an agent reads one) and the countersigner (each deal a party asked it to countersign: its own records as digests with their seal times, and its own payments' details; never the other side's records; the demo's own, so not independent of the parties). Which roles, which witness, which rail and how the agents run (`agents: desktop`, the default, or `cli`) are in `demo/ard/testbed.yaml`. Step 1 also says how to run the four agents without Goose Desktop.
-
-1. Bring it up. It runs the set-up script first (which skips everything already done). If Goose is running, it asks before quitting it. Then it resets, starts the witness when `witness: local`, makes the sample history (about a minute), starts the demo's countersigner (`countersigner.py up`, "Before each run" step 2), opens the witness, rail, catalog and countersigner screens in tmux, and opens the four Goose windows as "Before each run" steps 3 and 4 do.
-
-   ```
-   ~/ard-demo/evidencebook-skills/demo/ard/testbed.sh
-   ```
-
-   **Expect:** the terminal says the sample history was made, then how to reach the testbed's tmux screens, and the four Goose windows open; the tmux session has four extra screens (the witness, the payment rail, the catalog and the countersigner) and no Terminal window opens. Carry on from "Before each run" step 4 (tile by hand if the windows are stacked), then step 5, wait two minutes after the sample history before your first message, and follow "The run". To show a screen, run `tmux -L ard-testbed attach -t ard-testbed` in a terminal of your own (Ctrl-b n moves to the next screen, Ctrl-b d detaches).
-
-   <details>
-   <summary>Exact wording and details (optional)</summary>
-
-   **Exact wording:** "Sample history made in … s. Each seller's card counts it from HH:MM:SS CST; a seller window opened before then waits until HH:MM:SS to publish its card.", "the screens are in tmux: tmux -L ard-testbed attach -t ard-testbed (Ctrl-b n for the next one)", then the four Goose windows. The tmux session has four windows, Witness (testbed), Rail (testbed), Catalog (testbed) and Countersigner (testbed, not independent); no Terminal window opens. Then carry on from "Before each run" step 4 (tiling by hand if they came up stacked), then step 5 (Trust and Execute), wait two minutes after the sample history before the first message, and follow "The run". To show a screen, attach to the session in a terminal of your own (`tmux -L ard-testbed attach -t ard-testbed`) and put that terminal on a second display, or beside the Goose windows, where the room can read it; Ctrl-b n moves to the next screen, Ctrl-b d detaches.
-
-   </details>
-
-   **Without Goose Desktop** (an agent with no screen, or a Mac nobody sits at): add `--agents cli`, or set `agents: cli` in `testbed.yaml`.
-
-   ```
-   ~/ard-demo/evidencebook-skills/demo/ard/testbed.sh --agents cli
-   ```
-
-   This variant needs a person once: the one-time set-up step that chooses the model opens Goose Desktop ("Set up, once" step 8; the set-up script skips it when it is done). After that, `up` starts no Goose Desktop, opens no window and asks nothing about Goose. It was run by hand with Claude Code ACP only.
-
-   **Expect:** the terminal says the sample history was made and prints "the screens are in tmux: tmux -L ard-testbed attach -t ard-testbed (Ctrl-b n for the next one)" and "the agents are goose sessions in tmux, one window each (tmux -L ard-testbed attach -t ard-testbed; Ctrl-b n moves to the next); Ctrl-C twice ends a session"; no window opens, and no page opens in a browser by itself (only Goose Desktop windows, or windows started with `ARD_OPEN_PAGES=1`, open pages; here Maya's agent writes each page and prints its path, and you open it, "The run" step 13). To use an agent, attach to the session, go to its window (Alder, Kestrel, Adjudicator or Maya, each marked "(agent)") and type your message there as you would in a Goose window. The testbed runs its own tmux server, so a plain `tmux attach` will not find it; the server is named `ard-testbed` for the default testbed folder, and with another `ARD_TESTBED` you use the attach line `up` prints. "Before each run" steps 4 to 6 (tiling, Trust and Execute, the Extensions icon) do not apply. Wait two minutes after the sample history, then follow "The run" in each agent's window. With Claude Code ACP, Goose's command line draws no dialog forms: Maya's agent prints each dialog's words with the exact reply, and you type it as your next message (for example "To answer Set limit, type exactly: Set limit"), as "The run" says for a Claude Code window.
-
-   <details>
-   <summary>Exact wording and details (optional)</summary>
-
-   Each agent is a goose command line session (`goose run --recipe … --interactive`, with the demo's recipes and locked Claude Code adapter, using the Goose command line that is part of Goose.app), one window each of the same tmux session as the screens. They use a Goose folder of their own (`~/ard-demo/testbed/agents/goose-root`: its settings are copied from the demo's Goose settings by every `up`, its chats are its own) with Goose's keychain closed, so they change neither Goose Desktop's settings nor its chats. Before it starts a session, `up` checks the copied settings the way the windows' start does (Claude Code ACP through the demo's locked adapter, or a provider with every Goose extension off; a provider that runs its own tools is refused), which is what "Before each run" step 6 guards, and refuses otherwise, saying why. If a session ends at start, `up` says which and prints its last lines, then stops everything it started; run it again. Reset still refuses while Goose Desktop is running, and says so.
-
-   </details>
-
-2. The witness. `witness: public` (the default) names Action State's hosted witness, the free default every agreement names. Before it changes anything, `up` measures it: one test stamp from each of four throwaway profiles at once, as a run's four parties would send, each given the 30 seconds a receipt page waits for its witness time (`tests/witness_probe.py`); when any is not taken in time, or it cannot be measured, it asks whether to bring the testbed up on the local test witness instead (Return says yes). `--no-probe` skips the measurement. `testbed.sh` leaves this check to the testbed, so the set-up's own witness stamp is skipped there. `--witness local` starts a witness on this Mac instead, the local test witness (capsule-anchor at the release the hosted one runs, under `~/ard-demo/testbed`; it needs Python 3.11 or later): for test runs, and as the fallback when the hosted one is slow on the day. It keeps nothing when stopped, so each `up` resets and makes the sample history again.
-
-   ```
-   ~/ard-demo/evidencebook-skills/demo/ard/testbed.sh --witness local
-   ```
-
-3. Quit and re-entry. Quit Goose (Cmd+Q), then open the windows again on the same home and the same witness, without reset:
-
-   ```
-   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py reopen)
-   ```
-
-   This needs the three paths of "In every terminal" exported. With the local witness it refuses once that witness has stopped (after a restart of the Mac, say): bring the testbed up again.
-
-   **With `--agents cli`:** end each session with Ctrl-C twice in its window (its window closes), then open them again on the same home, the same witness and the same Goose root, without reset:
-
-   ```
-   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py reopen --agents cli)
-   ```
-
-   It starts only the agents whose session is not running (all four after a full quit), and each opens on its own records: a seller's list of events is rebuilt from them ("window opened again"), Kestrel's card still counts a lost dispute, the adjudicator's case still shows its ruling, and nothing is paid twice. A session is a new chat: the earlier chat is not resumed.
-
-4. Shut down: quit Goose, then close the screens, reset and stop the local witness.
-
-   ```
-   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py down)
-   ```
-
-   With `--agents cli` there is no Goose to quit: add `--agents cli` to the command, which ends the four sessions itself first (their extensions hold the demo's home, which the reset clears) and asks nothing about Goose.
-
-   **Expect:** it says it removed the demo's folder (and stopped the local witness, if you used one), and the tmux screens close.
-
-   <details>
-   <summary>Exact wording and details (optional)</summary>
-
-   **Exact wording:** "removed …" and, with the local witness, "stopped the testbed's local witness (pid …)". The tmux session `ard-testbed` and its four screens close too (and, with `--agents cli`, the four agent windows).
-
-   </details>
-
 ## In every terminal
 
 1. Go to the checkout and set the three paths.
@@ -409,14 +243,14 @@ The testbed (evidencebook-skills#382) brings up every role of the deal, each on 
 2. Check which variables each command needs.
 
    ```
-   .venv/bin/python demo/ard/demo.py --help
+   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/demo.py --help)
    ```
 
    **Expect:** the commands (seed, run, reset) and an Environment section with an export line to copy. A command with a variable missing names it and stops before it runs.
 
 ## Before each run
 
-This list is the simulated rail: no money moves. For the real rail, use "Real rail" instead.
+This list is the simulated rail: no money moves. For the real rail, use ["Real rail"](#real-rail) instead.
 
 What this guide says each window shows after the tool's lines (the agent's reply) and step 2's two dialogs in a row come from goose command line hand runs; neither has been hand-run in Goose Desktop yet (evidencebook-skills#466).
 
@@ -424,7 +258,7 @@ What this guide says each window shows after the tool's lines (the agent's reply
 
    ```
    osascript -e 'quit app "Goose"'
-   (cd demo/ard && ../../.venv/bin/python demo.py reset)
+   (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset)
    ```
 
    **Expect:** the terminal says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes and removed the saved Maya recipe (the first time it says nothing about either, which is fine). If it refuses, it names what to stop: close that and run it again (Troubleshooting 1).
@@ -439,7 +273,7 @@ What this guide says each window shows after the tool's lines (the agent's reply
 2. Make the sample history. This is set-up: run it before anyone watches, at least two minutes before you open the windows. It takes about a minute: 15 sample deals for Alder and 10 for Kestrel, with contest windows of seconds, and one witness stamp per seller. The terminal then says "Sample history made in N s. Each seller's card counts it from HH:MM:SS CST; a seller window opened before then waits until HH:MM:SS to publish its card." That time is the first stamp after the sample deals' contest windows end, a minute or two ahead of the clock; a seller's window opened sooner waits for it (its agent log says so).
 
    ```
-   (cd demo/ard && ../../.venv/bin/python demo.py seed)
+   (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py seed)
    ```
 
    **Expect:** after about a minute it says the sample history was made, and from what time each seller's card counts it (the next whole minute after the sample deals' contest windows end, seed.py's `_floor_minute(window_end) + 60`: a card published sooner would not count the sample history as held yet). If it says a seller's sample deals were not stamped in time, see Troubleshooting 2.
@@ -454,7 +288,7 @@ What this guide says each window shows after the tool's lines (the agent's reply
    Then start the demo's countersigner for those parties (the first time on a new home it installs capsule-anchor, about 30 s):
 
    ```
-   (cd demo/ard && ../../.venv/bin/python countersigner.py up)
+   (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python countersigner.py up)
    ```
 
    **Expect:** it says the demo's countersigner is listening and which four parties it admits. It keeps running until you reset.
@@ -469,7 +303,7 @@ What this guide says each window shows after the tool's lines (the agent's reply
 3. Open the four windows (it refuses while Goose runs, then starts the demo's own Goose): the sellers, the adjudicator, then Maya, tiled in quarters. The first time, macOS asks to let your terminal control System Events and to turn it on under Accessibility: allow both.
 
    ```
-   .venv/bin/python demo/ard/goose/open-windows.py --rail fake
+   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/goose/open-windows.py --rail fake)
    ```
 
    **Expect:** four Goose windows open, arranged in quarters, and the terminal prints "tiled the four windows in quarters". If tiling fails while macOS asks, the script tries again every 10 s, twice; if the windows come up stacked, do step 4.
@@ -866,12 +700,12 @@ When the 7-day limit is the only reason, the question is Steven's limit question
 1. Quit Goose (Cmd+Q) and reopen on the same home, same rail, without reset.
 
    ```
-   .venv/bin/python demo/ard/goose/open-windows.py --rail fake
+   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/goose/open-windows.py --rail fake)
    ```
 
    On the real rail, use `--rail local` instead of `--rail fake`.
 
-   In goose command line sessions (the testbed's `--agents cli`, "The testbed" step 1): end each session with Ctrl-C twice in its window instead of Cmd+Q, then start the ones that are gone again with the testbed's `reopen`, which keeps the same home, witness and Goose root (the simulated rail only):
+   In goose command line sessions (the testbed's `--agents cli`, ["The testbed"](#the-testbed-every-role-in-one-step) step 1): end each session with Ctrl-C twice in its window instead of Cmd+Q, then start the ones that are gone again with the testbed's `reopen`, which keeps the same home, witness and Goose root (the simulated rail only):
 
    ```
    (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py reopen --agents cli)
@@ -892,13 +726,13 @@ When the 7-day limit is the only reason, the question is Steven's limit question
 
    ```
    osascript -e 'quit app "Goose"'
-   .venv/bin/python demo/ard/goose/open-windows.py --rail fake
+   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/goose/open-windows.py --rail fake)
    ```
 
 2. Without Goose: the same two deals and the countersign upgrade after deal 2 in one terminal (start the countersigner first, Before each run step 2). Enter moves on; each dialog is a yes or no at the prompt; Ctrl-C ends it.
 
    ```
-   (cd demo/ard && ../../.venv/bin/python demo.py run --rail fake)
+   (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py run --rail fake)
    ```
 
 ## After the run: shut down and reset
@@ -907,7 +741,7 @@ When the 7-day limit is the only reason, the question is Steven's limit question
 
    ```
    osascript -e 'quit app "Goose"'
-   (cd demo/ard && ../../.venv/bin/python demo.py reset --end-of-run)
+   (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset --end-of-run)
    ```
 
    **Expect:** the terminal says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes (if none was trusted it says nothing about trust, which is fine). It prints nothing about looking up or building dependencies, and `~/ard-demo/resolved.txt` is unchanged.
@@ -932,7 +766,7 @@ When the 7-day limit is the only reason, the question is Steven's limit question
 
 ## Running this guide with an agent
 
-An agent with a terminal can run the command blocks for you: the set-up script (Set up, once) up to its question in step 8, Real rail, In every terminal, Before each run steps 1 to 3 (reset, seed and its wait, opening the windows) and, for the real rail, the commands of "Real rail" (wallets, balances, opening the windows), and the shutdown. It must stop and hand over to you for:
+An agent with a terminal can run the command blocks for you: the set-up script (Set up, once) up to its question in step 8, [Real rail](#real-rail), In every terminal, Before each run steps 1 to 3 (reset, seed and its wait, opening the windows) and, for the real rail, the commands of "Real rail" (wallets, balances, opening the windows), and the shutdown. It must stop and hand over to you for:
 
 - anything that asks for your password or a sign-in: Homebrew's install, the Claude Code sign-in and the model choice, sign-in or key (all in the set-up script, Set up step 8), funding a real-rail wallet;
 - the safety step: checking each window's extensions (Before each run step 6). It is what keeps a window's agent to its own tools, so you do it, not the agent. (The set-up script turns every extension off itself, Set up step 9, and checks it.);
@@ -946,7 +780,7 @@ While the demo's windows are open, the agent that drives this guide must not hav
 1. **Reset refuses.** It names the process holding the demo home or the stage's ports. Close it (a terminal: `cd ~`), or stop the process it names, then reset again. A refusal at the first checks changes nothing; a refusal after reset stopped the demo's own processes says which it stopped, and keeps the home. An app with a folder of the demo home open counts too: the Claude app, for one, keeps a folder you connected to a session open (the demo's `pages` folder, say).
    - First choice: remove that folder from the Claude session (or quit the app), then reset again.
    - If you can't now, use a new home: add `export ARD_HOME=~/.config/ard-commerce-demo-2` to the export in "In every terminal", in every terminal, for this run and every later one (reset, seed, the windows, `demo.py run` and the cleanup all read it), then reset and seed. Don't connect the new home's `pages` folder to a Claude session, or the same refusal comes back.
-   - The old home keeps its files until you reset it once the app has let go: `(cd demo/ard && ARD_HOME=~/.config/ard-commerce-demo ../../.venv/bin/python demo.py reset)`.
+   - The old home keeps its files until you reset it once the app has let go: `(cd ~/ard-demo/evidencebook-skills/demo/ard && ARD_HOME=~/.config/ard-commerce-demo ../../.venv/bin/python demo.py reset)`.
    A `stage.py` left from an earlier run is stopped by reset itself.
 
 2. **Seed says a seller's sample deals were not stamped by the witness within their window.** The witness did not take the stamp in time (no network, or it answered slowly): check the network, or set `ARD_WITNESS=off`, then reset and seed.
@@ -964,3 +798,169 @@ While the demo's windows are open, the agent that drives this guide must not hav
 8. **A window says a step is "not done yet (the reason is in agent.log); trying again".** The window keeps trying on its own. The full error is in that party's log: `~/.config/ard-commerce-demo/<maya|alder|kestrel|adjudicator>/agent.log` (under `$ARD_HOME` if you set it).
 
 9. **The demo says the stage has no MCP endpoint on a port.** A stage from before the sellers had MCP endpoints is still running: reset stops it (Troubleshooting 1), then start the demo again.
+
+## Real rail
+
+The real rail is a separate path from "Before each run" and "The run" as written for the simulated rail: it moves real bitcoin on Lightning mainnet. Do a full run on the simulated rail first, then the real rail. Use new wallets and small amounts. Not yet run at these pins. Lexe's fees, from [docs.lexe.tech/pricing](https://docs.lexe.tech/pricing) (read 2026-11-18; the page says rates may change): receiving payments 0.5%, sending to other Lexe users 0.5% of the payment amount, and "Lightning sends and receives have a minimum fee of ₿0.1 (100 msat …). It only applies to payments under ₿20." At 2,000 msat, 0.5% is 10 msat, so the 100 msat minimum applies on both sides: the buyer needs 2,100 msat and the seller should receive about 1,900.
+
+**Once: install the wallet and fund it.**
+
+1. Install ln-pay-local. ln-pay-local is a small command-line wallet on Lexe's Lightning SDK. Run this block again after each upgrade of this guide: it moves ln-pay-local to the pin and reinstalls it.
+
+   ```
+   [ -d $HOME/ard-demo/ln-pay-local ] || git clone -q https://github.com/action-state-group/ln-pay-local $HOME/ard-demo/ln-pay-local; git -C $HOME/ard-demo/ln-pay-local fetch -q origin 4b936bb164d7dcea4db37075ad336d4a9f2ec102; git -C $HOME/ard-demo/ln-pay-local checkout -q 4b936bb164d7dcea4db37075ad336d4a9f2ec102
+   cargo install --path $HOME/ard-demo/ln-pay-local --locked
+   ln-pay-local --help
+   ```
+
+   **Expect:** the tool prints one line showing how to use it. If the shell says the command is not found, the install did not finish: run the block above again.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** one usage line starting `{"error": "usage: ln-pay-local init`.
+
+   </details>
+
+2. Make a buyer and a seller wallet. **Each registers a wallet account with Lexe and writes its private seed into its folder, unencrypted: back the folder up, never print or share it.**
+
+   ```
+   ln-pay-local init --wallet $HOME/ard-wallets/buyer
+   ln-pay-local init --wallet $HOME/ard-wallets/seller
+   ```
+
+3. Fund the buyer: pay the printed invoice from another Lightning wallet. The seller needs no funding.
+
+   ```
+   ln-pay-local invoice 10000 --wallet $HOME/ard-wallets/buyer
+   ```
+
+   **Expect:** the terminal prints an invoice, which is a payment request; pay it from another Lightning wallet. About 9,900 of the 10,000 msat (about 0.6 US cents, real money on this rail) arrives (Lexe keeps a minimum fee of 100 msat), enough for about 3 runs: a run needs at least 3,200 msat. If the balance does not rise, the invoice was not paid.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** `{"invoice": "lnbc…", "amount_msat": 10000}`. About 9,900 msat arrives after Lexe's 100 msat minimum receive fee: enough for about 3 runs when each payment's fee is the 100 msat minimum (a run needs at least 3,200 msat: 1,000 and 2,000 for the two payments, plus a fee on each).
+
+   </details>
+
+**Each real run: do these in order.** They stand in for "Before each run"; then follow "The run" steps 1 to 16 with the changes in step 8 below.
+
+1. In every terminal, do "In every terminal" step 1, then also set the wallets and the payment program:
+
+   ```
+   export ARD_WALLET_BUYER=$HOME/ard-wallets/buyer ARD_WALLET_SELLER=$HOME/ard-wallets/seller \
+     ARD_PAY_LOCAL=$(command -v ln-pay-local)
+   ```
+
+2. Quit Goose, reset, make the sample history and start the countersigner: "Before each run" steps 1 and 2, as written there.
+
+3. Read both balances.
+
+   ```
+   ln-pay-local balance --wallet "$ARD_WALLET_BUYER"; ln-pay-local balance --wallet "$ARD_WALLET_SELLER"
+   ```
+
+   **Expect:** the buyer's wallet has enough for both payments, at least 3,200 msat. If it has less, fund the buyer again (Once, step 3) before you go on.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** the buyer's spendable balance (`spendable_msat`) is at least 3,200 (1,000 and 2,000 for the two deals, plus Lexe's 100 msat minimum send fee each). If it is lower, fund the buyer again (Once, step 3) before you go on.
+
+   </details>
+
+4. Open the four windows, tiled in quarters. It refuses while Goose runs, then starts the demo's own Goose. The first time, macOS asks to let your terminal control System Events and to turn it on under Accessibility: allow both.
+
+   ```
+   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/goose/open-windows.py --rail local)
+   ```
+
+   **Expect:** four Goose windows open, arranged in quarters. If they come up stacked, tile them by hand as in "Before each run" step 4.
+
+5. Click Trust and Execute in every window that shows it, as in "Before each run" step 5, with one change. On the real rail Maya's window is the one that pays, and its prompt is your check of what it runs, so Maya's window must show it. If Maya's window opens with no prompt (whether or not the terminal names it), do not go on: quit Goose and do this list again from step 2. If Maya's window again opens with no prompt, stop and use the simulated rail instead ("Before each run"). If any other window shows no prompt and then nothing at all after a minute, quit Goose and do this list again from step 2. The terminal line says the same: do this "Real rail" list again from step 2.
+
+6. Check each window's extensions, as in "Before each run" step 6.
+
+7. Keep the screen awake and unlocked while the windows are open.
+
+8. Do the steps of "The run" in Maya's window and the other windows, with these changes. At step 1, say that the payments are real and small, not the simulated opening line. In a seller's window, the paid line reads "paid: the buyer says it paid … msat; your own wallet is not checked here" where the run says "(simulated rail: no money moved)", and Kestrel's card line reads "after them came the only deal made in this run (on the real Lightning rail)" where the run says "(simulated payment, no money moved)". At step 15 the receipt does not end with "Test money: this deal's payment was on a simulated rail. No real money moved.", because that line appears only on the simulated rail. At steps 6 and 14 the payments are real, 1,000 msat and then 2,000 msat over Lightning: the question says the payment is over Lightning and moves real money, where the run says "on the simulated rail: no money moves", and after you approve, Maya says the buyer's wallet paid it, where the run says "the simulated rail paid it (no money moved)".
+
+9. After step 16, read both balances again with the command of step 3. The buyer's balance has gone down by the two payments and their fees, at least 3,200 msat in all. A balance that did not move means that payment did not go through: look at what Maya said at steps 6 and 14.
+
+10. Shut down as in "After the run: shut down and reset". The wallets are not reset: a real payment stays paid, and both balances stay as they are.
+
+## The testbed: every role in one step
+
+The testbed (evidencebook-skills#382) brings up every role of the deal, each on its own screen, with one command: the four agents in their Goose windows as below, and four roles that run no agent, each in a window of the tmux session `ard-testbed` showing what the parties sent that role and got back: the witness (each hash a party's book sent it, never a record, and each time-stamp it signed: a line for each stamp a deal step asks for, and one line per party for its routine stamps, one a minute, at the bottom), the payment rail (each invoice and payment, who paid whom), the catalog stand-in (each seller's products and prices, and each time an agent reads one) and the countersigner (each deal a party asked it to countersign: its own records as digests with their seal times, and its own payments' details; never the other side's records; the demo's own, so not independent of the parties). Which roles, which witness, which rail and how the agents run (`agents: desktop`, the default, or `cli`) are in `demo/ard/testbed.yaml`. Step 1 also says how to run the four agents without Goose Desktop.
+
+1. Bring it up. It runs the set-up script first (which skips everything already done). If Goose is running, it asks before quitting it. Then it resets, starts the witness when `witness: local`, makes the sample history (about a minute), starts the demo's countersigner (`countersigner.py up`, "Before each run" step 2), opens the witness, rail, catalog and countersigner screens in tmux, and opens the four Goose windows as "Before each run" steps 3 and 4 do.
+
+   ```
+   ~/ard-demo/evidencebook-skills/demo/ard/testbed.sh
+   ```
+
+   **Expect:** the terminal says the sample history was made, then how to reach the testbed's tmux screens, and the four Goose windows open; the tmux session has four extra screens (the witness, the payment rail, the catalog and the countersigner) and no Terminal window opens. Carry on from "Before each run" step 4 (tile by hand if the windows are stacked), then step 5, wait two minutes after the sample history before your first message, and follow "The run". To show a screen, run `tmux -L ard-testbed attach -t ard-testbed` in a terminal of your own (Ctrl-b n moves to the next screen, Ctrl-b d detaches).
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** "Sample history made in … s. Each seller's card counts it from HH:MM:SS CST; a seller window opened before then waits until HH:MM:SS to publish its card.", "the screens are in tmux: tmux -L ard-testbed attach -t ard-testbed (Ctrl-b n for the next one)", then the four Goose windows. The tmux session has four windows, Witness (testbed), Rail (testbed), Catalog (testbed) and Countersigner (testbed, not independent); no Terminal window opens. Then carry on from "Before each run" step 4 (tiling by hand if they came up stacked), then step 5 (Trust and Execute), wait two minutes after the sample history before the first message, and follow "The run". To show a screen, attach to the session in a terminal of your own (`tmux -L ard-testbed attach -t ard-testbed`) and put that terminal on a second display, or beside the Goose windows, where the room can read it; Ctrl-b n moves to the next screen, Ctrl-b d detaches.
+
+   </details>
+
+   **Without Goose Desktop** (an agent with no screen, or a Mac nobody sits at): add `--agents cli`, or set `agents: cli` in `testbed.yaml`.
+
+   ```
+   ~/ard-demo/evidencebook-skills/demo/ard/testbed.sh --agents cli
+   ```
+
+   This variant needs a person once: the one-time set-up step that chooses the model opens Goose Desktop ("Set up, once" step 8; the set-up script skips it when it is done). After that, `up` starts no Goose Desktop, opens no window and asks nothing about Goose. It was run by hand with Claude Code ACP only.
+
+   **Expect:** the terminal says the sample history was made and prints "the screens are in tmux: tmux -L ard-testbed attach -t ard-testbed (Ctrl-b n for the next one)" and "the agents are goose sessions in tmux, one window each (tmux -L ard-testbed attach -t ard-testbed; Ctrl-b n moves to the next); Ctrl-C twice ends a session"; no window opens, and no page opens in a browser by itself (only Goose Desktop windows, or windows started with `ARD_OPEN_PAGES=1`, open pages; here Maya's agent writes each page and prints its path, and you open it, "The run" step 13). To use an agent, attach to the session, go to its window (Alder, Kestrel, Adjudicator or Maya, each marked "(agent)") and type your message there as you would in a Goose window. The testbed runs its own tmux server, so a plain `tmux attach` will not find it; the server is named `ard-testbed` for the default testbed folder, and with another `ARD_TESTBED` you use the attach line `up` prints. "Before each run" steps 4 to 6 (tiling, Trust and Execute, the Extensions icon) do not apply. Wait two minutes after the sample history, then follow "The run" in each agent's window. With Claude Code ACP, Goose's command line draws no dialog forms: Maya's agent prints each dialog's words with the exact reply, and you type it as your next message (for example "To answer Set limit, type exactly: Set limit"), as "The run" says for a Claude Code window.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   Each agent is a goose command line session (`goose run --recipe … --interactive`, with the demo's recipes and locked Claude Code adapter, using the Goose command line that is part of Goose.app), one window each of the same tmux session as the screens. They use a Goose folder of their own (`~/ard-demo/testbed/agents/goose-root`: its settings are copied from the demo's Goose settings by every `up`, its chats are its own) with Goose's keychain closed, so they change neither Goose Desktop's settings nor its chats. Before it starts a session, `up` checks the copied settings the way the windows' start does (Claude Code ACP through the demo's locked adapter, or a provider with every Goose extension off; a provider that runs its own tools is refused), which is what "Before each run" step 6 guards, and refuses otherwise, saying why. If a session ends at start, `up` says which and prints its last lines, then stops everything it started; run it again. Reset still refuses while Goose Desktop is running, and says so.
+
+   </details>
+
+2. The witness. `witness: public` (the default) names Action State's hosted witness, the free default every agreement names. Before it changes anything, `up` measures it: one test stamp from each of four throwaway profiles at once, as a run's four parties would send, each given the 30 seconds a receipt page waits for its witness time (`tests/witness_probe.py`); when any is not taken in time, or it cannot be measured, it asks whether to bring the testbed up on the local test witness instead (Return says yes). `--no-probe` skips the measurement. `testbed.sh` leaves this check to the testbed, so the set-up's own witness stamp is skipped there. `--witness local` starts a witness on this Mac instead, the local test witness (capsule-anchor at the release the hosted one runs, under `~/ard-demo/testbed`; it needs Python 3.11 or later): for test runs, and as the fallback when the hosted one is slow on the day. It keeps nothing when stopped, so each `up` resets and makes the sample history again.
+
+   ```
+   ~/ard-demo/evidencebook-skills/demo/ard/testbed.sh --witness local
+   ```
+
+3. Quit and re-entry. Quit Goose (Cmd+Q), then open the windows again on the same home and the same witness, without reset:
+
+   ```
+   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py reopen)
+   ```
+
+   This needs the three paths of "In every terminal" exported. With the local witness it refuses once that witness has stopped (after a restart of the Mac, say): bring the testbed up again.
+
+   **With `--agents cli`:** end each session with Ctrl-C twice in its window (its window closes), then open them again on the same home, the same witness and the same Goose root, without reset:
+
+   ```
+   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py reopen --agents cli)
+   ```
+
+   It starts only the agents whose session is not running (all four after a full quit), and each opens on its own records: a seller's list of events is rebuilt from them ("window opened again"), Kestrel's card still counts a lost dispute, the adjudicator's case still shows its ruling, and nothing is paid twice. A session is a new chat: the earlier chat is not resumed.
+
+4. Shut down: quit Goose, then close the screens, reset and stop the local witness.
+
+   ```
+   (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py down)
+   ```
+
+   With `--agents cli` there is no Goose to quit: add `--agents cli` to the command, which ends the four sessions itself first (their extensions hold the demo's home, which the reset clears) and asks nothing about Goose.
+
+   **Expect:** it says it removed the demo's folder (and stopped the local witness, if you used one), and the tmux screens close.
+
+   <details>
+   <summary>Exact wording and details (optional)</summary>
+
+   **Exact wording:** "removed …" and, with the local witness, "stopped the testbed's local witness (pid …)". The tmux session `ard-testbed` and its four screens close too (and, with `--agents cli`, the four agent windows).
+
+   </details>
