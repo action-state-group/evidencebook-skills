@@ -1337,10 +1337,9 @@ def _later(stamp: str, checkpoint: str) -> bool:
         return False
 
 
-def _await_ruling_stamps(p: pt.Party) -> dict:
+def _await_ruling_stamps(p: pt.Party, stop: float) -> dict:
     """The rulings this party entered with each one's stamp, once every stamp is in (the adjudicator sends the
-    stamped ruling on its own, after the party's checkpoint): waited for up to :data:`ENTRY_WAIT_S`, then as they are."""
-    stop = time.monotonic() + ENTRY_WAIT_S
+    stamped ruling on its own, after the party's checkpoint): waited for until ``stop``, then as they are."""
     while True:
         entered = flow.rulings_entered(p)
         if all(entered.values()) or time.monotonic() >= stop:
@@ -1354,11 +1353,12 @@ def ard_seller_activity() -> None:
     payment, their delivery, a dispute and a ruling, then each ruling entered as their records hold it now (the
     outcome, when Action State's witness stamped it, and any refund), and their own History card now."""
     sel = seller()
+    stop = time.monotonic() + ENTRY_WAIT_S  # one bound for the checkpoint and the ruling's stamp together
     try:  # the witness's stamp is taken before any line below is read, so none of them is a stamp behind (#630)
         sel.party.wait_checkpoint(pt.STAMP_WAIT_S)
     except pt.Refused as exc:  # what the card or a ruling cannot show yet says so below; the cause goes to the log
         sel.party.log(f"stamp for the activity: {exc!r}")
-    entered = _await_ruling_stamps(sel.party)
+    entered = _await_ruling_stamps(sel.party, stop)
     print("Your own profile, keys and records (this window only)")  # no shop name: the agent echoes a name it is handed (#456, u263)
     for line in list(sel.log):
         print("  " + line)
@@ -1495,7 +1495,7 @@ def _settled(case: dict) -> bool:
 
 #: How long ard_case_activity waits for a ruling, its stamp and both parties' stamped entries before it says what is
 #: still pending (the witness under load took 13 to 46 s, evidencebook-skills#370).
-ENTRY_WAIT_S = 45
+ENTRY_WAIT_S = 60
 ENTRY_EVERY_S = 2
 
 
@@ -1513,7 +1513,7 @@ def _entries(a: adj.Adjudicator, case: dict) -> list[dict] | None:
 def ard_case_activity() -> None:
     """Whether each party entered this adjudicator's ruling in its own records, read from the books they sent back:
     the ruling's own time-stamp, then each party's entry and whether it is time-stamped. It waits for them (up to
-    about 45 seconds); a line that still says something is pending is what is pending, and nothing needs asking again."""
+    about 60 seconds); a line that still says something is pending is what is pending, and nothing needs asking again."""
     a = _adjudicator()
     stop = time.monotonic() + ENTRY_WAIT_S
     while True:
