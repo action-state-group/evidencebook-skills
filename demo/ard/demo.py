@@ -82,8 +82,9 @@ class Script:
 
     def __init__(self, home: Path, rail: pay.Rail, auto: bool, real: bool, hosted: bool = False):
         self.home, self.rail, self.auto, self.real, self.hosted = home, rail, auto, real, hosted
-        # on the hosted path the sellers run elsewhere (Cloud Run): nothing of theirs is started on this Mac, no stage port is bound
-        self.stage = None if hosted else stage.Stage(home)
+        # on the hosted path the sellers run elsewhere (Cloud Run): no seller agent is started on this Mac. The stage stays: it serves the
+        # catalog stand-in that discovery checks each listing against, and the demo's adjudicator files.
+        self.stage = stage.Stage(home)
         self.agents = {} if hosted else {n: flow.SellerAgent(home, n) for n in SELLERS}
         self.maya = pt.Party(home, BUYER)
         finder.attach(home, self.maya)
@@ -113,8 +114,7 @@ class Script:
         finally:
             for a in self.agents.values():  # each seller takes a stamped ruling after its loop stops, not alongside it
                 a.stop(take_rulings=wait)
-            if self.stage is not None:
-                self.stage.close()
+            self.stage.close()
 
     def ask(self, question: str) -> bool:
         print(f"\n{question}")
@@ -279,6 +279,9 @@ def cmd_run(args) -> int:
         print("--auto answers every question yes, so it is refused on a rail that moves real money")
         return 2
     interrupted = False
+    if args.hosted and args.rail != "fake":
+        print("--hosted is the guest run: the hosted sellers take the simulated rail only (simulated rail only: no --rail other than fake)")
+        return 2
     if args.hosted:
         os.environ["ARD_SELLERS"] = "hosted"  # the same internal choice open-windows.py --hosted makes (dnsaid.sellers)
     s = Script(home, pay.from_env(args.rail), args.auto, real, hosted=args.hosted)

@@ -204,3 +204,32 @@ def test_demo_run_hosted_ends_at_the_completed_deal_without_a_traceback(monkeypa
     assert "The guest run does not include disputes: this is a demo seller. This run ends here." in out
     assert ("script", True) in calls and "confirm" in calls and calls[-1] == "closed"
     assert os.environ["ARD_SELLERS"] == "hosted"
+
+
+def test_demo_run_hosted_refuses_a_real_rail_before_anything_starts(monkeypatch, capsys, tmp_path):
+    import demo
+    monkeypatch.setattr(demo.packs, "engine", lambda: None)
+    monkeypatch.setattr(demo.packs, "skills_checkout", lambda: None)
+    monkeypatch.setattr(demo.pt, "Party", lambda home, name: SimpleNamespace(exists=True))
+    monkeypatch.setattr(demo, "Script", lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing starts")))
+    monkeypatch.setattr(demo.pay, "from_env", lambda rail: (_ for _ in ()).throw(AssertionError("no rail is built")))
+    for rail in ("local", "lightning"):
+        args = demo.parser().parse_args(["run", "--hosted", "--rail", rail, "--home", str(tmp_path)])
+        assert demo.cmd_run(args) == 2
+    assert "simulated rail only" in capsys.readouterr().out
+
+
+def test_a_hosted_script_keeps_the_stage_for_the_catalog_and_starts_no_seller(monkeypatch, tmp_path):
+    import demo
+    started = []
+    monkeypatch.setattr(demo.stage, "Stage", lambda home: started.append("stage") or SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(demo.flow, "SellerAgent", lambda home, n: started.append(("seller", n)))
+    monkeypatch.setattr(demo.pt, "Party", lambda home, name: SimpleNamespace())
+    monkeypatch.setattr(demo.finder, "attach", lambda home, maya: None)
+    monkeypatch.setattr(demo.adj, "Adjudicator", lambda home: None)
+    monkeypatch.setattr(demo.packs, "starting", lambda: None)
+    demo.Script(tmp_path, None, True, False, hosted=True)
+    assert started == ["stage"]
+    started.clear()
+    demo.Script(tmp_path, None, True, False)
+    assert started[0] == "stage" and len(started) == 3  # the on-your-Mac path still starts both sellers
