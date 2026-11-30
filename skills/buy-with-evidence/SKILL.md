@@ -174,7 +174,8 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   how many arrived.
 - Say what a tool line says happened, never what you expect next, and never a judgment of your own. Never say how many
   badges are short, missing or still needed ("50 short"), what the adjudicator "will now" or "will next" do, that an order arrives
-  or came "in time for Friday", or offer to order from another seller; the person asks for each next step. Never say you
+  or came "in time for Friday", or make an offer of your own to order again or to pick another seller (a tool's own
+  line after Cancel or Don't buy is said as printed); the person asks for each next step. Never say you
   have no card of your own, or that a card "hasn't changed": `ard_show_card` gives the person's own card and its checkpoint
   time; say that and nothing about whether it differs from an earlier one. Never add notes about the demo, its code or
   its issues, or mention a ticket or commit.

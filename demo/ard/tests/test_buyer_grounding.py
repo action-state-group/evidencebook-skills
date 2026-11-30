@@ -71,7 +71,7 @@ def test_the_skill_carries_the_rule_and_agents_md_is_identical():
                  "never what you expect next, and never a judgment of your own",
                  'Never say how many badges are short, missing or still needed ("50 short")',
                  'what the adjudicator "will now" or "will next" do',
-                 'or offer to order from another seller',
+                 'or make an offer of your own to order again or to pick another seller',
                  "Never say you have no card of your own",
                  "Never add notes about the demo, its code or its issues"):
         assert must in flat, must

@@ -114,7 +114,7 @@ def test_mayas_first_message_searches_nothing():
     assert "ard_show_card" in prompt  # the first turn shows her card and her limit (#331), and searches nothing
     # only the first message reaches the agent on the goose command line (#588): the buyer's no-invented-facts rule is in it
     for rule in ("say only what a tool's line or my own words give", "no total or difference of numbers",
-                 "no remark about an earlier turn", "no next step you expect", "no offer to order again",
+                 "no remark about an earlier turn", "no next step or offer of your own", "say a tool's own lines as printed",
                  "after a short delivery say the tool's line about disputing and ask nothing"):
         assert rule in prompt, rule
 
