@@ -48,14 +48,14 @@ def test_a_number_may_be_shorter_or_carry_the_deal_prefix_and_capitals(window):
 
 def test_an_unknown_number_shows_no_receipt_and_names_the_deals(window):
     out = ds.ard_show_receipt("deadbeef")
-    assert out == ("Maya: no deal is numbered deadbeef, so no receipt is shown; the deals here are 71ccc09d, "
-                   "71ccc0ff, c139be6c.")
+    assert out == ("Maya: no deal is numbered deadbeef, so no receipt is shown; her deals are 71ccc09d (Alder Print Co.), "
+                   "71ccc0ff (Kestrel Print), c139be6c (Alder Print Co.).")
     assert window == []
 
 
 def test_an_ambiguous_number_shows_no_receipt_and_names_the_deals(window):
     out = ds.ard_show_receipt("71ccc0")
-    assert out.startswith("Maya: more than one deal is numbered 71ccc0, so no receipt is shown; the deals here are 71ccc09d")
+    assert out.startswith("Maya: more than one deal's number starts with 71ccc0, so no receipt is shown; her deals are 71ccc09d (Alder Print Co.)")
     assert window == []
 
 
@@ -66,7 +66,7 @@ def test_a_blank_number_is_no_number(window):
 @pytest.mark.parametrize("number", ["deal-", "71ccc09d please", "the 71ccc09d deal", "zz"])
 def test_an_empty_or_wordy_number_names_no_deal_and_never_falls_back_to_another(window, number):
     out = ds.ard_show_receipt(number)
-    assert out.endswith("so no receipt is shown; the deals here are 71ccc09d, 71ccc0ff, c139be6c."), out
+    assert out.endswith("so no receipt is shown; her deals are 71ccc09d (Alder Print Co.), 71ccc0ff (Kestrel Print), c139be6c (Alder Print Co.)."), out
     assert window == []
 
 
@@ -78,7 +78,7 @@ def test_a_window_with_no_deal_says_so_for_a_number_and_for_none(window, monkeyp
     monkeypatch.setattr(ds, "_own_deal", lambda: (types.SimpleNamespace(), "Maya", None))
     monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(latest=lambda key=None: None, deals=[]))
     assert ds.ard_show_receipt() == "Maya: no deal yet, so no receipt"
-    assert ds.ard_show_receipt("71ccc09d") == "Maya: no deal is numbered 71ccc09d, so no receipt is shown; there is no deal yet."
+    assert ds.ard_show_receipt("71ccc09d") == "Maya: no deal yet, so no receipt"
 
 
 def test_a_seller_window_matches_only_its_live_deals(tmp_path, monkeypatch):
@@ -95,7 +95,7 @@ def test_a_seller_window_matches_only_its_live_deals(tmp_path, monkeypatch):
     monkeypatch.setattr(receipt, "receipt_text", lambda p, name, deal_id, **kw: shown.append(deal_id) or "receipt")
     assert ds.ard_show_receipt("aaaa1111") == "receipt" and shown == [live]
     out = ds.ard_show_receipt("aaaa2222")  # a deal in its records that it did not take part in: not its receipt
-    assert out == "Alder Print Co.: no deal is numbered aaaa2222, so no receipt is shown; the deals here are aaaa1111."
+    assert out == "Alder Print Co.: no deal is numbered aaaa2222, so no receipt is shown; your deals are aaaa1111."
     assert shown == [live]
 
 
@@ -114,3 +114,8 @@ def test_the_page_line_says_the_buyers_name_with_an_apostrophe_s_and_a_sellers_s
     monkeypatch.setattr(ds, "ROLE", "alder")
     monkeypatch.setattr(ds, "_own_deal", lambda: (p, "Alder Print Co.", FIRST.deal_id))
     assert ds.ard_open_receipt_page().startswith("Alder Print Co.: your receipt page written (not opened): ")
+
+
+def test_a_long_wordy_number_is_cut_in_the_refusal(window):
+    out = ds.ard_show_receipt("the deal with the seller I bought from first please")
+    assert "numbered the deal with the seller..., so no receipt" in out and "please" not in out, out

@@ -1546,7 +1546,8 @@ def ard_show_receipt(deal: str = "") -> None:
     """Show THIS window's own receipt for a deal of this run: capsulectl's report of the deal, each row's status, read
     from its own records. With no `deal` it is the latest deal; `deal` is the deal number the receipt prints (for
     example 71ccc09d), to read an earlier deal's receipt fresh. A number that matches none of this window's deals, or
-    more than one, shows no receipt and says which deals there are."""
+    more than one, shows no receipt and names the deals it has; pass only a number the person gave or a tool printed, never
+    a guess."""
     import receipt
 
     p, name, deal_id = _own_deal()
@@ -1577,10 +1578,14 @@ def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
     found = [m for m in mine if re.fullmatch(r"[0-9a-f]+", want) and m[0][5:].lower().startswith(want)]
     if len(found) == 1:
         return found[0]
-    have = ", ".join(i[5:13] for i, _ in mine)
-    what = "no deal" if not found else "more than one deal"
-    print(f"{name}: {what} is numbered {number.strip()}, so no receipt is shown; " +
-          (f"the deals here are {have}." if mine else "there is no deal yet."))
+    if not mine:
+        print(f"{name}: no deal yet, so no receipt")
+        return None, ""
+    have = ", ".join(i[5:13] + (f" ({who})" if who else "") for i, who in mine)  # a buyer's deals say whose they are
+    said = number.strip()
+    said = said if len(said) <= 24 else said[:24] + "..."
+    why = f"no deal is numbered {said}" if not found else f"more than one deal's number starts with {said}"
+    print(f"{name}: {why}, so no receipt is shown; {'your' if ROLE in SELLERS else 'her'} deals are {have}.")
     return None, ""
 
 
