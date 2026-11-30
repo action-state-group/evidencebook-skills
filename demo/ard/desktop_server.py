@@ -1550,7 +1550,6 @@ def ard_show_receipt(deal: str = "") -> None:
     import receipt
 
     p, name, deal_id = _own_deal()
-    other = "" if ROLE in SELLERS or deal_id is None else SELLERS[session().latest().seller]["label"]
     if deal.strip():
         deal_id, other = _deal_numbered(deal, name)
         if deal_id is None:
@@ -1558,6 +1557,8 @@ def ard_show_receipt(deal: str = "") -> None:
     elif deal_id is None:
         print(f"{name}: no deal yet, so no receipt")
         return
+    else:
+        other = "" if ROLE in SELLERS else SELLERS[session().latest().seller]["label"]
     print(receipt.receipt_text(p, name, deal_id, real=_real(), seller=ROLE in SELLERS, counterparty=other))
 
 
@@ -1572,7 +1573,7 @@ def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
     else:
         mine = [(d.deal_id, SELLERS[d.seller]["label"]) for d in session().deals]
     want = number.strip().lower().removeprefix("deal-")
-    # the deal id's first characters, as ard_confirm_received takes them; an empty string or other words name no deal
+    # the deal id's first characters (the sibling tools' wording, stricter here); an empty string or other words name no deal
     found = [m for m in mine if re.fullmatch(r"[0-9a-f]+", want) and m[0][5:].lower().startswith(want)]
     if len(found) == 1:
         return found[0]
