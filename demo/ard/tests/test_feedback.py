@@ -532,8 +532,7 @@ def test_the_chat_receipt_waits_as_the_page_does_and_verifies_its_copy_with_its_
     lines = receipt.proof_lines(P(), DEAL, "Maya")
     assert calls == [("wait", receipt.PAGE_WAIT_S), "bundle", ("proof", tmp_path / "copy.json"),
                      ("verify", tmp_path / "copy.json", tmp_path / "proof.json")]
-    assert lines == [expect, "  Not time-stamped yet: Action State's witness has not taken Maya's latest stamp; ask "
-                             "again in a minute."]
+    assert lines == [expect, "  Not time-stamped yet: Action State's witness has not taken Maya's latest stamp."]
 
 
 def test_a_receipt_not_ready_says_so_plainly_and_logs_why(tmp_path, monkeypatch):

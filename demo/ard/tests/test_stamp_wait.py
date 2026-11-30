@@ -50,6 +50,9 @@ class Maya:
     def log(self, line):
         self.logged.append(line)
 
+    def notes(self, record_type=""):
+        return []  # no spending limit sealed
+
 
 def test_the_card_is_read_after_the_witness_took_the_stamp(monkeypatch):
     p = Maya(lambda: {"state": "ticked"})
@@ -86,7 +89,8 @@ def test_the_card_page_waits_for_the_witness_then_draws_and_a_slow_witness_still
     assert waits == [pt.STAMP_WAIT_S] and path.exists() and "slow" in logged[0]
 
 
-def test_the_receipt_line_for_a_stamp_the_witness_has_not_taken_promises_no_retry():
+def test_the_receipt_line_for_a_stamp_the_witness_has_not_taken_promises_no_retry(monkeypatch):
+    monkeypatch.setenv("ARD_WITNESS", "public")
     line = receipt.witness_line({"status": "withheld", "reason": "no witness receipt is held for this checkpoint yet"},
                                 "Maya")
     assert "ask again" not in line and line.endswith("has not taken Maya's latest stamp.")

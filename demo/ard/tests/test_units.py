@@ -915,7 +915,7 @@ def test_the_history_page_is_written(monkeypatch, tmp_path):
         name = "alder"
         dir = tmp_path / "alder"  # its folder: no deal made in this run (flow.deals_made)
 
-        def stamp(self):
+        def wait_checkpoint(self, seconds=0, say=None):
             pass
 
         def deals(self):
