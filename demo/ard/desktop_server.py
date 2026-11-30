@@ -927,7 +927,7 @@ def _ask_limit(s: Session, limit: int, after_search: bool = False) -> None:
         if after_search:
             print(f"{busy}, so no spending limit was asked. {no_limit_yet(s)}")
             return
-        raise RuntimeError(f"{busy}, so no spending limit was set. Do not retry on your own; ask Maya.")
+        raise RuntimeError(f"{busy}, so no spending limit was set.")
     try:
         if after_search and limits.sealed(s.maya) is not None:  # set while this call waited for the lock
             return
@@ -937,7 +937,7 @@ def _ask_limit(s: Session, limit: int, after_search: bool = False) -> None:
             if after_search:
                 print(f"{why}, so no spending limit was set. {no_limit_yet(s)}")
                 return
-            raise RuntimeError(f"{why}, so no spending limit was set. Do not retry on your own; ask Maya.")
+            raise RuntimeError(f"{why}, so no spending limit was set.")
         limits.seal(s.maya, limit, dialog_text(f"{title}\n{text}") + typed_note() + f"\nAnswer: {screens.LIMIT_YES}")
     finally:
         s.pay_lock.release()
