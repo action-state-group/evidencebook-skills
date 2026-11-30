@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The buyer side of the hosted sellers (evidencebook-skills#526): finding them at https hosts, reading their card through the
 endpoint, the demo-seller wording, the refusal of a dispute, and the retry of a busy answer."""
+import json
 import os
 from types import SimpleNamespace
 
@@ -233,3 +234,43 @@ def test_a_hosted_script_keeps_the_stage_for_the_catalog_and_starts_no_seller(mo
     started.clear()
     demo.Script(tmp_path, None, True, False)
     assert started[0] == "stage" and len(started) == 3  # the on-your-Mac path still starts both sellers
+
+
+def test_a_hosted_listing_linking_the_default_stage_is_read_from_the_guests_own_stage(monkeypatch):
+    import ard
+    fetched = []
+    monkeypatch.setattr(ard, "_fetch", lambda url: fetched.append(url) or json.dumps(
+        {"seller": "alder", "product": "badges", "title": "badges", "price_msat": 2000}).encode())
+    offer = {"product": "badges", "item": "badges", "price_msat": 2000, "catalog": f"{ard.DEFAULT_CATALOG_ORIGIN}/catalog/alder/badges.json"}
+    own = "http://127.0.0.1:47881"
+    item = {"id": "alder", "checks": []}
+    assert ard._catalog_check(item, offer, own) is True
+    assert fetched == [f"{own}/catalog/alder/badges.json"]  # the entry is read from this buyer's stage, never from the address the listing names
+    for link in ("http://evil.example/catalog/alder/badges.json", "http://127.0.0.1:9999/catalog/alder/badges.json"):
+        item = {"id": "alder", "checks": []}
+        assert ard._catalog_check(item, {**offer, "catalog": link}, own) is False
+        assert item["problem"] == ard.CATALOG_UNLINKED
+
+
+def test_the_hosted_stage_starts_no_seller_endpoint_and_a_port_clash_is_a_plain_sentence(monkeypatch, capsys, tmp_path):
+    import demo
+    import seller_mcp
+    import stage
+    started = []
+    monkeypatch.setenv("ARD_SELLERS", "hosted")
+    monkeypatch.setattr(stage.wire, "transport", lambda: "mcp")
+    monkeypatch.setattr(seller_mcp, "SellerEndpoint", lambda *a, **k: started.append("endpoint") or SimpleNamespace(start=lambda: None, close=lambda: None))
+    monkeypatch.setattr("discovery.Discovery", lambda *a, **k: SimpleNamespace(registry=SimpleNamespace(url="x"), sellers={}, close=lambda: None))
+    monkeypatch.setattr(stage.adj, "Adjudicator", lambda home: SimpleNamespace(create=lambda: None))
+    stage.Stage(tmp_path)
+    assert started == []  # nothing of a seller starts on the hosted path
+    # a taken port ends the run in one sentence, not a traceback
+    monkeypatch.setattr(demo, "Script", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("alder's MCP endpoint did not start on port 47501")))
+    monkeypatch.setattr(demo.packs, "engine", lambda: None)
+    monkeypatch.setattr(demo.packs, "skills_checkout", lambda: None)
+    monkeypatch.setattr(demo.pt, "Party", lambda home, name: SimpleNamespace(exists=True))
+    monkeypatch.setattr(demo.pay, "from_env", lambda rail: None)
+    args = demo.parser().parse_args(["run", "--hosted", "--auto", "--home", str(tmp_path)])
+    assert demo.cmd_run(args) == 2
+    out = capsys.readouterr().out
+    assert "The demo's local stage could not start (alder's MCP endpoint did not start on port 47501)." in out and "Traceback" not in out
