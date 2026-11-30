@@ -1030,7 +1030,7 @@ def ard_pick(seller: str, said: str = "") -> None:
         return
     s.picked[key] = said
     # One line, one plain statement and no question: the payment's own dialog is the one confirmation, never a chat
-    # question first (evidencebook-skills#584; Sherlock2's words, which also merge the misspelling's "Going with X." of
+    # question first (evidencebook-skills#584; Sherlock2's what answer, buzz event 6b761ae6a5b6498665a7d5d49a2ba49bea1f32e1d2a7080774bab258353f1e4e, which also merge the misspelling's "Going with X." of
     # #572 into it). No tool name (#362) and no rail: that lives only in the dialog.
     print(f"Going with {SELLERS[key]['label']} at {screens.msat(a.price_msat)}. The payment question comes next.")
 
@@ -1042,7 +1042,7 @@ HELD_NOT_YES = {NO: "Maya chose Don't buy", NO_ANSWER: "Maya did not answer in t
 
 def declined_next(name: str) -> str:
     """What Maya's agent does after a payment dialog ended in Cancel or Don't buy: one statement, never a question (the
-    dialog of the next ard_pay call is the one confirmation: evidencebook-skills#584, Sherlock2's words, which narrow
+    dialog of the next ard_pay call is the one confirmation: evidencebook-skills#584, Sherlock2's what answer (buzz event 6b761ae6a5b6498665a7d5d49a2ba49bea1f32e1d2a7080774bab258353f1e4e), which narrow
     Steven's "Want me to order again?" of #414 to an offer that still lets her order again or choose another seller);
     never a higher limit."""
     return (f'Do not retry on your own. Tell Maya, in one statement and no question: "Nothing was paid. Say if you want to '

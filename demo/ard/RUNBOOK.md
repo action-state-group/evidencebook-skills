@@ -563,7 +563,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
    Pick Kestrel Print, the cheaper one.
    ```
 
-   **Expect:** Maya says your pick is saved before any payment, then "Going with Kestrel Print at 1,000 msat. The payment question comes next." She asks you nothing in chat: the payment question itself appears in her window, which is step 6. A pick that closely misspells a seller's name (for example "go with kestral") is taken as Kestrel Print and said the same way, with that one line; words close to no seller, or to both, are refused with the sellers' names. If she says to assess first, ask her to assess both sellers (step 4) and pick again.
+   **Expect:** the pick step answers "Going with Kestrel Print at 1,000 msat. The payment question comes next." (Maya says it too, or leaves it to the step's own output; she adds no other sentence). She asks you nothing in chat: the payment question itself appears in her window, which is step 6. A pick that closely misspells a seller's name (for example "go with kestral") is taken as Kestrel Print and said the same way, with that one line; words close to no seller, or to both, are refused with the sellers' names. If she says to assess first, ask her to assess both sellers (step 4) and pick again.
 
    <details>
    <summary>Exact wording and details (optional)</summary>

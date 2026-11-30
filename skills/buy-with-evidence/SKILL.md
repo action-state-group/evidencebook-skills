@@ -182,8 +182,8 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   presenter's screen, and that is all the page needs. Never copy, move or link the page's file.
 - To show the receipt as a page, call `ard_open_receipt_page` once there is a deal. It opens the page the
   same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
-- `ard_pick` seals the pick. Never call `ard_pay` in the same message as `ard_pick`: wait for the pick's answer, say its
-  line, then call `ard_pay` in the same turn, since the payment's own question is the person's one confirmation.
+- `ard_pick` seals the pick. Call `ard_pick` first, alone. When it answers, say its line, then call `ard_pay` in that
+  same turn, since the payment's own question is the person's one confirmation.
   Say the pick line word for word, then show the question's words; add no sentence of your own between them, such as
   "your pick is sealed" or "before paying ...", and none before the pick line.
 - Before `ard_pay`, ask the person nothing: the host's payment question is the one confirmation, for a repeat
