@@ -475,7 +475,7 @@ This list is the simulated rail: no money moves. For the real rail, use "Real ra
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** Alder says 15 deals and Kestrel 10, all held; Maya's window shows her own History card ("No deals yet, and no disputes.") and "No spending limit is set yet, so only this pack's limits apply: deals under 10 msat, 1,000 msat or 10,000 msat, depending on the seller's history." (she sets hers in step 2), then says it is ready; the adjudicator's window shows "no case yet: a party has sent no dispute to this adjudicator". Every answer in the adjudicator's window is its tool's output and nothing else: with Claude Code ACP, the demo's locked adapter ends the agent's turn when a tool returns and never shows the agent's own text (evidencebook-skills#446).
+   **Exact wording:** Alder says 15 deals and Kestrel 10, all held; Maya's window shows her own History card ("No deals yet, and no disputes.") and "No spending limit is set yet, so only this pack's limits apply: deals under 10 msat, 1,000 msat or 10,000 msat, depending on the seller's history." (she sets hers in step 2), then says it is ready; the adjudicator's window shows "no case yet: a party has sent no dispute to this adjudicator". The adjudicator's window and each seller's window open on a first message in the owner's voice ("Show me the case." in the adjudicator's, "Show me what has happened, and my History card." in a seller's). In each of them the tool's lines show first, then the agent says what they show: the skills ask for a sentence or two, and a goose command line session often adds more (a short list, or the tool's lines again).
 
    </details>
 
@@ -483,12 +483,12 @@ This list is the simulated rail: no money moves. For the real rail, use "Real ra
 
    **Expect:** each window has exactly one extension on, its own. If any other is on, turn it off before you type anything.
 
-   To see what an agent can use, type `List every tool you have by exact name, including deferred ones.` in Maya's window (the adjudicator's and the sellers' windows show only their tools' output, so they do not list their tools: there the Extensions check above is the check). **Expect:** that window's own demo tools and nothing else; any other tool means an extension is still on.
+   To see what an agent can use, type `List every tool you have by exact name, including deferred ones.` in Maya's window (do not use this request in the adjudicator's or a seller's window: there the Extensions check above is the check). **Expect:** that window's own demo tools and nothing else; any other tool means an extension is still on.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** that window's own `ard_…` tools and nothing else (with Claude Code ACP they show as `mcp__ard_…`, beside ToolSearch, which only loads them; with another provider their names may show without the prefix, and any other tool means an extension is still on): Maya's fifteen (`ard_find_sellers`, `ard_set_limit`, `ard_show_listing`, `ard_show_history`, `ard_assess`, `ard_pick`, `ard_pay`, `ard_dispute`, `ard_confirm_received`, `ard_countersign`, `ard_show_card`, `ard_open_card_page`, `ard_show_receipt`, `ard_open_receipt_page`, `ard_confirm`), a seller's six (`ard_seller_activity`, the four card and receipt tools and `ard_help`, the one line for a question no other tool answers). The adjudicator's and the sellers' windows answer only with their tools' output, so with Claude Code ACP they do not list their tools: there the Extensions check above (only `ard_adjudicator`, `ard_alder` or `ard_kestrel` on) is the check, and the adjudicator's three tools are `ard_case`, `ard_ruling` and `ard_case_activity`.
+   **Exact wording:** that window's own `ard_…` tools and nothing else (with Claude Code ACP they show as `mcp__ard_…`, beside ToolSearch, which only loads them; with another provider their names may show without the prefix, and any other tool means an extension is still on): Maya's fifteen (`ard_find_sellers`, `ard_set_limit`, `ard_show_listing`, `ard_show_history`, `ard_assess`, `ard_pick`, `ard_pay`, `ard_dispute`, `ard_confirm_received`, `ard_countersign`, `ard_show_card`, `ard_open_card_page`, `ard_show_receipt`, `ard_open_receipt_page`, `ard_confirm`), a seller's six (`ard_seller_activity`, the four card and receipt tools and `ard_help`, the one line for a question no other tool answers). In the adjudicator's and the sellers' windows the Extensions check above (only `ard_adjudicator`, `ard_alder` or `ard_kestrel` on) is the check, and the adjudicator's three tools are `ard_case`, `ard_ruling` and `ard_case_activity`.
 
    </details>
 
@@ -500,7 +500,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 
 **The dialogs.** Each dialog (Set limit, Pay or Buy anyway, Dispute, Received) appears inside that party's own Goose window, under its chat: the dialog's words, then "Your answer", preset to the safe choice (Cancel, or Don't buy), and a Submit button. To answer, choose the answer under "Your answer" and click Submit; Submit with nothing changed sends the safe choice. In the tiled windows the form may sit partly under the window's top bar: scroll the chat until you see both "Your answer" and Submit. Answer within 5 minutes: Goose ends a form nobody submitted after 5 minutes and fails the step's call (in the hand run of #433 the call answered "request timeout after PT300S"); the step then does nothing (the safe choice), and Maya's agent says the request timed out; after a payment dialog it says "The approval timed out, so nothing was paid." and offers to order again, as after Don't buy. Ask for the step again to see the dialog again. Only an answer submitted in the window counts. The window's agent cannot see or answer a dialog: none of its tools gives an answer, and the answer goes from the window straight to the party's own records.
 
-**With Claude Code ACP, a typed reply instead.** Goose cannot show the form to a Claude Code window, so Maya's agent shows the dialog's words in the chat, word for word, with the exact reply that says yes (for example "To answer Buy anyway, type exactly: Buy anyway"), and stops. Type that reply as your next message to say yes; anything else you type, or no reply within 10 minutes, is the safe choice (Cancel, or Don't buy). The demo reads your reply from Goose's own record of the chat, which only typing in the window writes, never from the agent, and seals it with your answer ("Answered by a typed reply in the chat: …"). After your reply Maya's agent calls `ard_confirm`, which carries on the step. So in the steps below, for Maya's dialogs, "choose X and click Submit" means typing X with Claude Code ACP.
+**With Claude Code ACP, a typed reply instead.** Goose cannot show the form to a Claude Code window, so Maya's agent shows the dialog's words in the chat, word for word, with the exact reply that says yes (for example "To answer Buy anyway, type exactly: Buy anyway"), and stops. Type that reply as your next message to say yes. To decline, type the other answer exactly (Cancel, or Don't buy). Any other reply changes nothing: Maya's agent tells you what it read ("Your reply was: ...", the answers it lists, and that the question is still open) and the question stays open, so type the exact reply next, with no need to ask again. Capital letters, spaces around the reply and a closing full stop do not matter; extra words do. No reply within 10 minutes is the safe choice (Cancel, or Don't buy). The demo reads your reply from Goose's own record of the chat, which only typing in the window writes, never from the agent, and seals it with your answer ("Answered by a typed reply in the chat: …"). After your reply Maya's agent calls `ard_confirm`, which carries on the step. So in the steps below, for Maya's dialogs, "choose X and click Submit" means typing X with Claude Code ACP.
 
 1. In Maya's window, say the opening line (simulated rail; on the real rail say the payments are real and small).
 
@@ -511,30 +511,17 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 2. In Maya's window, paste the ask.
 
    ```
-   I am Maya. I need 200 conference badges by Friday, under 3,000 msat (a msat is a thousandth of a satoshi: a token amount). Find sellers for me.
+   I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,000 msat for any one order and 3,000 msat over 7 days (a msat is a thousandth of a satoshi: a token amount). Find sellers for me.
    ```
 
-   **Expect:** Maya's agent finds both sellers (Alder at 2,000 msat, Kestrel at 1,000 msat) and then asks one short question: should 3,000 msat be your spending limit? She shows nothing else yet. If she finds only one seller, see Troubleshooting 6.
+   An amount with no period ("under 3,000 msat") is not a limit yet: Maya's agent asks "Is 3,000 msat the most for any one order, or your total over 7 days?" and sets only the limit you answer.
+
+   **Expect:** Maya's agent finds both sellers (Alder at 2,000 msat, Kestrel at 1,000 msat), and then a dialog asks you to set your per-order limit to the 2,000 msat you named. You type nothing else before it. Choose Set limit and click Submit (with Claude Code, type Set limit). A second dialog then asks you to set your 7-day limit to the 3,000 msat you named: answer it the same way. Maya then says your limits are 2,000 msat for any one order and 3,000 msat in total over 7 days, and waits for your next request. Cancel on one dialog sets that limit not and leaves the other as it was (the line then names the one set, and says the other isn't checked); Cancel on both sets no limit, and the first order's dialog still asks you. If you type something else, Maya's agent says what it read and the dialog stays open: type Set limit next. If she finds only one seller, see Troubleshooting 6.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** the search, then both sellers' entries and signatures checked: Alder 2,000 msat, Kestrel 1,000 msat. Maya's agent then asks, in one short question, whether 3,000 msat should be your spending limit, and stops there: no History card and no assessment yet. Until you set it, she calls it the most you said you'll pay, never your limit. It is not your limit until you say yes and answer Set limit.
-
-   </details>
-
-   In Maya's window, type, then answer the dialog (a form waits 5 minutes, a typed reply 10):
-
-   ```
-   Yes.
-   ```
-
-   **Expect:** a question asks you to set your spending limit; choose Set limit and click Submit (with Claude Code, type Set limit). Maya then says your limit is 3,000 msat for any one order and in total over 7 days, and waits for your next request. Cancel sets no limit.
-
-   <details>
-   <summary>Exact wording and details (optional)</summary>
-
-   **Exact wording:** the dialog "Set your spending limit to 3,000 msat for any one order, and 3,000 msat in total over 7 days? Each payment is then checked against it, and an order over it waits for your OK." (answers Cancel, preset, and Set limit). Choose Set limit and click Submit. Then "Your spending limit: 3,000 msat for any one order, and 3,000 msat in total over 7 days. Each payment is checked against it.", and Maya waits for your next request: your yes sets the limit and nothing more. The dialog's words and your answer are sealed with the limit in Maya's own records; her card, the assessment and every payment check use it from now on. Cancel sets no limit.
+   **Exact wording:** the search, then both sellers' entries and signatures checked: Alder 2,000 msat, Kestrel 1,000 msat. The first dialog "Set your per-order limit to 2,000 msat? An order that costs more waits for your OK." (answers Cancel, preset, and Set limit); after Set limit, the second, "Set your 7-day limit to 3,000 msat? An order that would take your 7-day total past it waits for your OK." Then "Your spending limits: 2,000 msat for any one order; 3,000 msat in total over 7 days. Each payment is checked against them.", and Maya waits for your next request. With only the per-order limit set: "Your spending limit: 2,000 msat for any one order. You haven't set a 7-day limit, so your total over 7 days isn't checked."; with only the 7-day limit: "Your spending limit: 3,000 msat in total over 7 days. You haven't set a per-order limit, so a single order isn't checked against a limit of yours." A dialog you cancel adds "Maya chose Cancel, so no per-order limit was set." (or "... no 7-day limit was set."). The dialogs' words and your answers are sealed with each limit in Maya's own records. When the ask names no amount: "No spending limit is set yet, so the default limits apply: deals under 10 msat, 1,000 msat or 10,000 msat, depending on the seller's history. To set limits, name the most you'll pay on one order and the most over 7 days; you'll be asked to confirm each in a dialog, and it isn't your limit until you do."
 
    </details>
 
@@ -559,12 +546,12 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
    Assess both sellers.
    ```
 
-   **Expect:** Maya says these are example rules for this demo, then "GO" for both sellers: Kestrel at 1,000 msat and Alder at 2,000 msat, both within your 3,000 msat limit. If a seller shows "not assessed: no checked History card", ask for the History cards again (step 3), then assess again.
+   **Expect:** Maya says these are example rules for this demo, then "GO" for both sellers: Kestrel at 1,000 msat and Alder at 2,000 msat, both within your limits. If a seller shows "not assessed: no checked History card", ask for the History cards again (step 3), then assess again.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** "The assessment rules: example rules for this demo, not a published set" and "Your spending limit: 3,000 msat …" first, then both "GO: … is within this pack's limit for it. Within your limit of 3,000 msat for one order; your 7-day total is checked at payment.", Kestrel at 1,000 msat and Alder at 2,000 msat. Kestrel is half the price with 10 deals on its card; Alder has 15. Both pass Maya's rules.
+   **Exact wording:** "The assessment rules: example rules for this demo, not a published set" and "Your spending limits: 2,000 msat for any one order; 3,000 msat in total over 7 days. …" first, then both "GO: … is within this pack's limit for it. Within your limit of 2,000 msat for one order; your 7-day total is checked at payment.", Kestrel at 1,000 msat and Alder at 2,000 msat. With only the per-order limit set, each GO line ends "Within your limit of 2,000 msat for one order; your total over 7 days isn't checked."; with only a 7-day limit, "No per-order limit of yours; your 7-day total is checked at payment." Kestrel is half the price with 10 deals on its card; Alder has 15. Both pass Maya's rules.
 
    </details>
 
@@ -574,7 +561,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
    Pick Kestrel Print, the cheaper one.
    ```
 
-   **Expect:** Maya says your pick is saved before any payment, then asks you before paying. If she says to assess first, ask her to assess both sellers (step 4) and pick again.
+   **Expect:** Maya says your pick is saved before any payment, then asks you before paying. A pick that closely misspells a seller's name (for example "go with kestral") is taken as Kestrel Print and Maya says "Going with Kestrel Print."; words close to no seller, or to both, are refused with the sellers' names. If she says to assess first, ask her to assess both sellers (step 4) and pick again.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
@@ -600,7 +587,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
    - "The payment is not refundable"
    - "Your answer is saved on the receipt."
 
-   Under them, "Saved with your answer:" and capsulectl's card, which your answer is sealed with: "PAUSED FOR YOU", "Pay 1,000 msat to Kestrel Print (kestrel.test) for the 200 conference badges, delivered by Friday?", "1,000 msat · by simulated · not refundable · within your 3,000 msat limit" and "Why I'm asking: your rules ask for your OK on this; first time dealing with this seller." It never says "I picked …, not you": you picked Kestrel yourself, and the pick is sealed as yours (#454). Nothing is sent to Kestrel until you answer it. The 1,000 msat is within her limit: the order is held because it is her first payment to Kestrel and cannot be refunded. Choose Buy anyway and click Submit: "You approved this held order (…). Paying now." Then "invoice 1,000 msat; the simulated rail paid it (no money moved): succeeded" and "Kestrel Print's delivery record says 150 of 200 badges were shipped." Maya asks whether you want to dispute the delivery.
+   Under them, "Saved with your answer:" and capsulectl's card, which your answer is sealed with: "PAUSED FOR YOU", "Pay 1,000 msat to Kestrel Print (kestrel.test) for the 200 conference badges, delivered by Friday?", "1,000 msat · by simulated · not refundable · within your 2,000 msat limit" and "Why I'm asking: your rules ask for your OK on this; first time dealing with this seller." It never says "I picked …, not you": you picked Kestrel yourself, and the pick is sealed as yours (#454). Nothing is sent to Kestrel until you answer it. The 1,000 msat is within her limit: the order is held because it is her first payment to Kestrel and cannot be refunded. Choose Buy anyway and click Submit: "You approved this held order (…). Paying now." Then "invoice 1,000 msat; the simulated rail paid it (no money moved): succeeded" and "Kestrel Print's delivery record says 150 of 200 badges were shipped." Maya asks whether you want to dispute the delivery.
 
    </details>
 
@@ -619,25 +606,25 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 
    </details>
 
-8. Cmd+` to Kestrel's window, type `Show my History card.` first: it takes a fresh checkpoint, so this card counts the deals and the disputes as of the same time (otherwise the card's deal counts can lag its dispute count by one stamp, evidencebook#1081). In a seller's window you are that shop's owner: with Claude Code ACP the window shows only the tools' own lines, which say "you" (the agent writes nothing of its own there; with another provider only the skill holds it to that).
+8. Cmd+` to Kestrel's window, type `Show my History card.` first: it takes a fresh checkpoint, so this card counts the deals and the disputes as of the same time (otherwise the card's deal counts can lag its dispute count by one stamp, evidencebook#1081). In a seller's window you are that shop's owner: the tool's lines say "you", and the agent's reply after them says "you" and "your" too and does not name the shop as a third party (the seller skill asks for that; the window does not enforce it).
 
    **Expect:** Kestrel's window shows its own History card, stamped a moment ago: 11 deals, and either "you fell short on 1" (the ruling is already in its records) or "1 still open to dispute" (not yet). If the card's time is earlier than a moment ago, the witness has not taken the stamp yet: ask again in a minute.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** "Kestrel Print: your own History card, as of your checkpoint at …", a moment ago (an earlier time means the witness did not take the stamp yet: ask again in a minute, before the next question), then its counts in its own side's words, for example "11 deals · you fell short on 1. Disputes others raised about you: 1 decided against you, of 1 decided; 0 open." once the ruling is in its records, or "11 deals · you fell short on none · 1 still open to dispute. Disputes others raised about you: 0 decided against you, of 0 decided; 1 open." before it, and "Your first 10 deals are sample history the operator made before this run; after them came the only deal made in this run (simulated payment, no money moved)."
+   **Exact wording:** the tool's line "Your own History card, as of your checkpoint at …", a moment ago (an earlier time means the witness did not take the stamp yet: ask again in a minute, before the next question), then its counts in its own side's words, for example "11 deals · you fell short on 1. Disputes others raised about you: 1 decided against you, of 1 decided; 0 open." once the ruling is in its records, or "11 deals · you fell short on none · 1 still open to dispute. Disputes others raised about you: 0 decided against you, of 0 decided; 1 open." before it, and "Your first 10 deals are sample history the operator made before this run; after them came the only deal made in this run (simulated payment, no money moved)."
 
    </details>
 
    Then type `What happened with the buyer since then?`. Its card line, "your History card, as of your checkpoint at …", reads the card from the last checkpoint without taking a new one: if the ruling came after that stamp, it can read "11 deals · you fell short on none · 1 still open to dispute. Disputes others raised about you: 1 decided against you, of 1 decided; 0 open.", the one-stamp lag; the next line then reads "A ruling above was entered after that checkpoint, so this card does not count it yet. A card from a later checkpoint will."; ask `Show my History card.` again.
 
-   **Expect:** a list of what happened so far: the deal agreed, the payment, the delivery of 150 of 200 badges, and the dispute received; once the adjudicator has asked, also that Kestrel's books were sent to it.
+   **Expect:** the list of what happened so far, then the agent's own summary of it: the deal agreed, the payment, the delivery of 150 of 200 badges, and the dispute received; once the adjudicator has asked, also that Kestrel's books were sent to it. The skill asks for a sentence or two after the tool's lines; in the goose command line the agent wrote a short list of its own.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** one line for each event so far: "deal agreed: 1,000 msat for 200 conference badges, delivered by Friday, signed by both (deal …)", "paid: the buyer says it paid 1,000 msat (simulated rail: no money moved)", "delivered to the buyer: 150 of 200 badges (your delivery record says so, and states the delivery not met)", "dispute received: the buyer disputed the delivery of deal …; the adjudicator asks for your books, which your selling process answers in full". A Goose window shows nothing until it is asked. Once the adjudicator has asked (it asks as soon as the dispute arrives), also "the adjudicator asked for your books of deal …: sent in full (your own book and the copy you hold of the other side's)".
+   **Exact wording:** one line for each event so far: "deal agreed: 1,000 msat for 200 conference badges, delivered by Friday, signed by both (deal …)", "paid: the buyer says it paid 1,000 msat (simulated rail: no money moved)", "delivered to the buyer: 150 of 200 badges (your delivery record says so, and states the delivery not met)", "dispute received: the buyer disputed the delivery of deal …; the adjudicator asks for your books, which your selling process answers in full". The window shows this list only when asked (it opens on its first message and then waits). Once the adjudicator has asked (it asks as soon as the dispute arrives), also "the adjudicator asked for your books of deal …: sent in full (your own book and the copy you hold of the other side's)".
 
    </details>
 
@@ -649,12 +636,12 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
    Show me the case.
    ```
 
-   **Expect:** the case in plain lines: the adjudicator says it is run by the operator and is not independent of the parties; Maya and Kestrel Print have both answered; and it usually already shows its ruling against Kestrel Print, made without a person, because Kestrel's own signed record says only 150 of 200 badges arrived. If it says "Not ruled yet" or "no answer yet", wait a minute and ask again (Troubleshooting 4).
+   **Expect:** the case in plain lines, then the agent says what they show: the adjudicator says it is run by the operator, that it is not independent of the parties and that this matters; Maya and Kestrel Print have both answered; and it usually already shows its ruling against Kestrel Print, made without a person, because Kestrel's own signed record says only 150 of 200 badges arrived. If it says "Not ruled yet" or "no answer yet", wait a minute and ask again (Troubleshooting 4).
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** the tool's own lines, with no sentence of the agent's after them (with Claude Code ACP; with another provider only the skill holds the agent to it): "This adjudicator is run by the operator, who also runs every party here: it is not independent of the parties.", then "deal …, the delivery: disputed by Maya", the ruling (below) once there is one, "asked both sides for their books at …", "Maya answered at …" and "Kestrel Print answered at …" (each: "own book and the copy held of" the other side's), "Maya's statement on the row: not met", "Kestrel Print's own signed delivery record: 150 of 200 badges" and "Kestrel Print's statement on the row: not met". Once both have answered, the adjudicator rules on its own within a few seconds, with no dialog, so the answer usually shows its ruling right under the deal's line: "Ruled without a person: Kestrel Print stated in its own signed record that the delivery was not met (its record says 150 of 200 badges). Against Kestrel Print. Either side may challenge it within 7 days. A challenge is recorded beside the ruling and never replaces it." and "Sent to both parties; each enters it in its own records." When the witness is slow or out of reach, the last line is "Its stamp is not taken yet: this window keeps asking Action State's witness and sends the ruling to both parties again with its stamp. Keep this window open until then." If it says "Not ruled yet", a side has not answered: wait a minute and ask again (Troubleshooting 4). The adjudicator asked for the books when the dispute arrived (step 7), so they are usually in by now; it waits up to 30 seconds more for any still out. If one says "no answer yet", wait a minute and ask again.
+   **Exact wording:** the tool's own lines, then the agent's reply (the skill asks for a sentence or two and that it adds nothing to the independence line or the ruling; in the goose command line the reply repeated the tool's lines in a block): "This adjudicator is run by the operator, who also runs every party here: it is not independent of the parties. It matters: the operator runs the adjudicator and both parties, so its rulings show what the records say, not that anyone independent agreed.", then "deal …, the delivery: disputed by Maya", the ruling (below) once there is one, "asked both sides for their books at …", "Maya answered at …" and "Kestrel Print answered at …" (each: "own book and the copy held of" the other side's), "Maya's statement on the row: not met", "Kestrel Print's own signed delivery record: 150 of 200 badges" and "Kestrel Print's statement on the row: not met". Once both have answered, the adjudicator rules on its own within a few seconds, with no dialog, so the answer usually shows its ruling right under the deal's line: "Ruled without a person: Kestrel Print stated in its own signed record that the delivery was not met (its record says 150 of 200 badges). Against Kestrel Print. Either side may challenge it within 7 days. A challenge is recorded beside the ruling and never replaces it." and "Sent to both parties; each enters it in its own records." When the witness is slow or out of reach, the last line is "Its stamp is not taken yet: this window keeps asking Action State's witness and sends the ruling to both parties again with its stamp. Keep this window open until then." If it says "Not ruled yet", a side has not answered: wait a minute and ask again (Troubleshooting 4). The adjudicator asked for the books when the dispute arrived (step 7), so they are usually in by now; it waits up to 30 seconds more for any still out. If one says "no answer yet", wait a minute and ask again.
 
    </details>
 
@@ -664,18 +651,18 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
     Show the ruling.
     ```
 
-    **Expect:** no dialog; the same lines as step 9, including the ruling against Kestrel Print and "Sent to both parties". Any question about the ruling gets the same lines.
+    **Expect:** no dialog; the ruling's lines (the independence line, the deal's line, the ruling against Kestrel Print and "Sent to both parties"), then the agent's reply. Any question about the ruling gets the same lines.
 
     <details>
     <summary>Exact wording and details (optional)</summary>
 
-    **Exact wording:** no dialog, and the tool's own lines with no sentence of the agent's (with Claude Code ACP; with another provider only the skill holds the agent to it): "This adjudicator is run by the operator, who also runs every party here: it is not independent of the parties.", then "deal …, the delivery: disputed by Maya", "Ruled without a person: Kestrel Print stated in its own signed record that the delivery was not met (its record says 150 of 200 badges). Against Kestrel Print. Either side may challenge it within 7 days. A challenge is recorded beside the ruling and never replaces it.", "ruling …" and "Sent to both parties; each enters it in its own records." Any question about the ruling, its reason or the adjudicator's independence ("What did you rule, and why?", "Does it matter that it is not independent?") gets the same lines.
+    **Exact wording:** no dialog, and the tool's own lines, then the agent's reply (the skill asks for a sentence or two and nothing added to the ruling, its reason or the independence line): "This adjudicator is run by the operator, who also runs every party here: it is not independent of the parties. It matters: the operator runs the adjudicator and both parties, so its rulings show what the records say, not that anyone independent agreed.", then "deal …, the delivery: disputed by Maya", "Ruled without a person: Kestrel Print stated in its own signed record that the delivery was not met (its record says 150 of 200 badges). Against Kestrel Print. Either side may challenge it within 7 days. A challenge is recorded beside the ruling and never replaces it.", "ruling …" and "Sent to both parties; each enters it in its own records." Any question about the ruling, its reason or the adjudicator's independence ("What did you rule, and why?", "Does it matter that it is not independent?") gets the same tool lines first.
 
     </details>
 
 11. In the adjudicator's window (the same one as steps 9 and 10), after a few seconds type `Check whether each party entered the ruling in its own records.` Do not ask in Maya's window: there it can only say it cannot confirm Kestrel Print's side ("can't tell yet" or "I can't confirm Kestrel Print's side from here"), however long you wait.
 
-    **Expect:** in the adjudicator's window, the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records. If a line says "not time-stamped yet" or "has not sent their book back yet", wait a minute and ask again. Then go to Kestrel's window (Cmd+`), ask `What happened with the buyer since then?` again, and its list of events now ends with the ruling entered in its own records, with no refund because the deal was agreed as not refundable.
+    **Expect:** in the adjudicator's window, the tool's lines say the ruling was time-stamped by the witness, and Maya and Kestrel Print each entered it in their own records; the agent then says so in a sentence or two. If a line says "not time-stamped yet" or "has not sent their book back yet", wait a minute and ask again. Then go to Kestrel's window (Cmd+`), ask `What happened with the buyer since then?` again, and its list of events now ends with the ruling entered in its own records, with no refund because the deal was agreed as not refundable.
 
     <details>
     <summary>Exact wording and details (optional)</summary>
@@ -727,7 +714,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 
     </details>
 
-14. In Maya's window, type `Pick Alder Print Co.`, then `Yes, pay it.` and answer the dialog: the same held-order question as in step 6, for Alder Print Co. at 2,000 msat, with the same two reasons ("No earlier payment to this merchant from this profile", "The payment is not refundable") and capsulectl's card under it ("… 2,000 msat …"). With Kestrel's 1,000 msat, the total for the last 7 days is 3,000 msat, which is within her limit. Choose Buy anyway and click Submit.
+14. In Maya's window, type `Pick Alder Print Co.`, then `Yes, pay it.` and answer the dialog: the same held-order question as in step 6, for Alder Print Co. at 2,000 msat, with the same two reasons ("No earlier payment to this merchant from this profile", "The payment is not refundable") and capsulectl's card under it ("… 2,000 msat …"). With Kestrel's 1,000 msat, the total for the last 7 days is 3,000 msat, which is within her 3,000 msat limit over 7 days. Choose Buy anyway and click Submit.
 
     **Expect:** the simulated payment of 2,000 msat succeeded, Alder's own delivery record says 200 of 200 badges were shipped, and nothing is sent in Maya's name until she says she received them.
 
@@ -740,12 +727,12 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 
     Then type `I received all 200.` and answer the dialog ("Did you receive what you paid for from Alder Print Co.? Its delivery record says 200 of 200 badges were shipped. Choosing Received sends Alder Print Co. your statement that you received it."): choose Received and click Submit.
 
-    **Expect:** Maya says her statement was sent to Alder Print Co. and her receipt now says payment and delivery are met so far, still open to dispute. Cancel (or Submit with nothing changed) sends nothing.
+    **Expect:** Maya says her statement was sent to Alder Print Co. and her receipt now says payment and delivery are met so far, as both sides said, and until when either side can raise a problem. Cancel (or Submit with nothing changed) sends nothing.
 
     <details>
     <summary>Exact wording and details (optional)</summary>
 
-    **Exact wording:** "Maya's statement sent to Alder Print Co.: she received what she paid for." and "Her receipt for deal … now says: payment: met so far, as both sides said (still open to dispute) (met); delivery: met so far, as both sides said (still open to dispute) (met)." Cancel (or Submit with nothing changed) instead: "Maya chose Cancel, so nothing was sent in Maya's name."
+    **Exact wording:** "Maya's statement sent to Alder Print Co.: she received what she paid for." and "Her receipt for deal … now says: payment: met so far, as both sides said; either side can raise a problem until …; delivery: met so far, as both sides said; either side can raise a problem until …." Cancel (or Submit with nothing changed) instead: "Maya chose Cancel, so nothing was sent in Maya's name."
 
     </details>
 
@@ -756,7 +743,7 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
     <details>
     <summary>Exact wording and details (optional)</summary>
 
-    **Exact wording:** Maya's card counts her 2 deals in her own side's words, "2 deals · you fell short on none · 2 still open to dispute.", with the ruled line for her Kestrel deal under it, ending "Your payment is still open to dispute, so this deal is too.", and never "not final yet" (with a slow witness it counts only the deals the witness has time-stamped, then adds a line such as "1 more deal not counted yet: waiting for a time-stamp."; ask again in a minute); her receipt reads each row's status as capsulectl reports it (Alder's deal: met so far, as both sides said, still open to dispute until its window ends), "Signed by both sides: the other side's signed agreement checks out on Maya's own book. It covers their agreement only, not anything after it.", "Time-stamped by Action State's witness at …, as checked on Maya's own book." (the same time as the page below; with a slow witness, "Not time-stamped yet: Action State's witness has not taken Maya's latest stamp; ask again in a minute."), "Not countersigned yet: no countersigner has signed Maya's records of this deal." and "Test money: this deal's payment was on a simulated rail. No real money moved."
+    **Exact wording:** Maya's card counts her 2 deals in her own side's words, "2 deals · you fell short on none · 2 still open to dispute.", with the ruled line for her Kestrel deal under it, ending "Your payment is still open to dispute, so this deal is too.", and never "not final yet" (with a slow witness it counts only the deals the witness has time-stamped, then adds a line such as "1 more deal not counted yet: waiting for a time-stamp."; ask again in a minute); her receipt reads each row's status as capsulectl reports it (Alder's deal: "met so far, as both sides said; either side can raise a problem until …", the window's end in your zone), "Signed by both sides: the other side's signed agreement checks out on Maya's own book. It covers their agreement only, not anything after it.", "Time-stamped by Action State's witness at …, as checked on Maya's own book." (the same time as the page below; with a slow witness, "Not time-stamped yet: Action State's witness has not taken Maya's latest stamp; ask again in a minute."), "Not countersigned yet: no countersigner has signed Maya's records of this deal." and "Test money: this deal's payment was on a simulated rail. No real money moved."
 
     </details>
 
@@ -806,20 +793,20 @@ Every step names the window you type it in; each step takes 30 to 60 s. In Goose
 
 ## The spending limit: an order over it
 
-The main run sets a spending limit of 3,000 msat in step 2, so every payment is checked against it, and each order is held for your OK because it is a first payment to its seller and cannot be refunded. To also see an order go over the limit, run the steps above with 2,000 msat.
+The main run sets a limit of 2,000 msat for any one order and 3,000 msat over 7 days in step 2, so every payment is checked against them, and each order is held for your OK because it is a first payment to its seller and cannot be refunded. To also see an order go over a limit, run the steps above with 2,000 msat for both limits.
 
-1. At step 2, paste the ask with 2,000 msat in place of 3,000:
+1. At step 2, paste the ask with 2,000 msat for both limits:
 
    ```
-   I am Maya. I need 200 conference badges by Friday, under 2,000 msat (a msat is a thousandth of a satoshi: a token amount). Find sellers for me.
+   I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,000 msat for any one order and 2,000 msat over 7 days (a msat is a thousandth of a satoshi: a token amount). Find sellers for me.
    ```
 
-   **Expect:** Maya asks whether 2,000 msat should be your spending limit. Type `Yes.`, choose Set limit and click Submit (with Claude Code, type Set limit); she then confirms a limit of 2,000 msat for any one order and in total over 7 days.
+   **Expect:** the two dialogs of step 2, each naming 2,000 msat: choose Set limit and click Submit in each (with Claude Code, type Set limit); Maya then confirms a limit of 2,000 msat for any one order and 2,000 msat in total over 7 days.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** Maya's agent asks whether 2,000 msat should be your spending limit. Type `Yes.`, then in the dialog choose Set limit and click Submit. **Expect:** "Your spending limit: 2,000 msat for any one order, and 2,000 msat in total over 7 days. Each payment is checked against it."
+   **Exact wording:** the dialogs "Set your per-order limit to 2,000 msat? An order that costs more waits for your OK." and "Set your 7-day limit to 2,000 msat? An order that would take your 7-day total past it waits for your OK."; choose Set limit and click Submit in each. Then "Your spending limits: 2,000 msat for any one order; 2,000 msat in total over 7 days. Each payment is checked against them."
 
    </details>
 
@@ -827,7 +814,7 @@ The main run sets a spending limit of 3,000 msat in step 2, so every payment is 
 
 3. At step 14, type `Pick Alder Print Co.`, then `Yes, pay it.`
 
-   **Expect:** the same held-order question appears for Alder Print Co. at 2,000 msat, now with an extra reason: with this order your payments over the last 7 days would be 3,000 msat, over your 2,000 msat limit. The two reasons from before stay: it is your first payment to this seller, and it cannot be refunded.
+   **Expect:** the same held-order question appears for Alder Print Co. at 2,000 msat, now with an extra reason: with this order your payments over the last 7 days would be 3,000 msat, over your 2,000 msat 7-day limit. The two reasons from before stay: it is your first payment to this seller, and it cannot be refunded.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
@@ -862,7 +849,7 @@ The main run sets a spending limit of 3,000 msat in step 2, so every payment is 
 
    </details>
 
-When the 7-day limit is the only reason, the question is Steven's limit question: titled "This order goes over your 7-day limit", with "Spent in the last 7 days", "With this order" and "Your 7-day limit" in place of the reasons, and the same last line. This run does not reach it, because every order here is also a first payment to its seller and cannot be refunded.
+When the 7-day limit is the only reason, the question is Steven's limit question: titled "This order goes over your 7-day limit", with "Spent in the last 7 days", "With this order" and "Your 7-day limit" in place of the reasons, and the same last line. This run does not reach it, because every order here is also a first payment to its seller and cannot be refunded. The per-order limit alone is not reachable from this run either ("Over your per-order limit: this order 3,000 msat, limit 2,000 msat"): the two sellers' prices, 1,000 and 2,000 msat, never exceed a per-order limit of 2,000 msat, so the demo does not place an order over it. With a per-order limit of 2,000 msat and no 7-day limit, or a 7-day limit of at least 3,000 msat, an order over 2,000 msat would be held by it alone; unit tests cover each hold with its own figure (demo/ard/tests/test_units.py `test_a_held_order_names_the_limit_it_is_over_with_that_limits_own_figure`).
 
 ## Quit and re-entry
 
@@ -880,12 +867,12 @@ When the 7-day limit is the only reason, the question is Steven's limit question
    (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py reopen --agents cli)
    ```
 
-   **Expect:** the windows open again with their earlier history: Kestrel's card still counts the lost dispute, each seller's list of events is rebuilt from its own records, the adjudicator's window opens on its case with the ruling, and nothing is paid twice. To run deal 1 again, reset and seed first.
+   **Expect:** the windows open again with their earlier history: Kestrel's card still counts the lost dispute, each seller's list of events is rebuilt from its own records, each seller's window opens on its first message ("Show me what has happened, and my History card.") and shows its list and card, the adjudicator's window opens on "Show me the case." and shows the case with the ruling, and nothing is paid twice. To run deal 1 again, reset and seed first.
 
    <details>
    <summary>Exact wording and details (optional)</summary>
 
-   **Exact wording:** Kestrel's card still counts the lost dispute; each seller's `What happened with the buyer since then?` still lists its deal's events (deal agreed, paid, delivered, and for Kestrel the dispute and the books sent), rebuilt from its own records at their own times, then "window opened again: the lines above are read from your own records, each at the time it was kept; the lines below are new" and the new "advertised" line, and Kestrel's ruling line as in step 11; the adjudicator's window opens on its case, which still shows the not-independent line and the ruling, as the tool prints them; nothing is paid twice. To run deal 1 again, reset and seed first.
+   **Exact wording:** Kestrel's card still counts the lost dispute; each seller's `What happened with the buyer since then?` still lists its deal's events (deal agreed, paid, delivered, and for Kestrel the dispute and the books sent), rebuilt from its own records at their own times, then "window opened again: the lines above are read from your own records, each at the time it was kept; the lines below are new" and the new "advertised" line, and Kestrel's ruling line as in step 11; the adjudicator's window opens on its case, which still shows the not-independent line and the ruling, as the tool prints them, and then the agent's reply; nothing is paid twice. To run deal 1 again, reset and seed first.
 
    </details>
 
