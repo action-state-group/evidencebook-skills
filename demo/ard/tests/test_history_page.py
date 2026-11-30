@@ -6,6 +6,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import shutil
 
 import pytest
 
@@ -416,8 +417,8 @@ def test_capsule_viewer_main_draws_the_countersign_the_history_row_says(tmp_path
     page = tmp_path / "h.html"
     page.write_text(pages.history_page(rows, "History"), encoding="utf-8")
     chrome = next((c for c in (os.environ.get("CHROME", ""), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-                               "google-chrome", "google-chrome-stable", "chromium") if c and (os.path.exists(c) or "/" not in c)),
-                  None)
+                               *(shutil.which(n) or "" for n in ("google-chrome", "google-chrome-stable", "chromium")))
+                   if c and os.path.exists(c)), None)
     if chrome is None:
         pytest.fail("NOT RUN: no Chrome to draw the History page (set CHROME)")
     dom = subprocess.run([chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic",
