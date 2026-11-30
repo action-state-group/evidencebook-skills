@@ -550,7 +550,7 @@ def test_a_held_order_names_the_limit_it_is_over_with_that_limits_own_figure():
     assert "limit 2,000 msat" in text and "limit 5,000 msat" in text
     # the weekly limit is not set: its finding carries the pack's default, which is not checked and not called hers
     held, (title, text) = hold(week, set_=limits.Limits(per_order=2000))
-    assert held.limits == {} and held.reasons == ["over the default 7-day limit: 6,000 msat with this order, limit 5,000 msat"]
+    assert held.limits == {} and held.reasons == ["over the demo's default 7-day limit: 6,000 msat with this order, limit 5,000 msat"]
     assert "your 7-day" not in text
     # a set limit whose caps finding carries another figure is refused, whichever period it is
     for bad in (_rules(limit=9000, weekly=5000), _rules(limit=2000, weekly=9000)):

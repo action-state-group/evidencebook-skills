@@ -189,7 +189,7 @@ def words(finding: dict, limits: Limits | None = None) -> str:
     limit, value = finding.get("limit"), finding.get("value")
     if isinstance(limit, int) and isinstance(value, int):
         period = CAPS_PERIODS.get(_period(finding), "")
-        yours = "your" if limits is None or limits.get(period) is not None else "the default"
+        yours = "your" if limits is None or limits.get(period) is not None else "the demo's default"
         if period == WEEKLY:
             return f"over {yours} 7-day limit: {value:,} msat with this order, limit {limit:,} msat"
         if period == PER_ORDER:

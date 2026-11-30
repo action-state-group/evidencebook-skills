@@ -21,11 +21,11 @@ def test_a_set_limit_is_shown_as_the_person_set_it():
         "against them.")
     # the two limits are separate amounts, and one not set says so (#562)
     assert screens.limit_line(limits.Limits(per_order=2000), [10, 1000]) == (
-        "Your spending limit: 2,000 msat for any one order. No 7-day limit of yours is set yet, so the default 7-day limit "
-        "still applies.")
+        "Your spending limit: 2,000 msat for any one order. You haven't set a 7-day limit, so the demo's default applies: an "
+        "order that would pass it waits for your OK, with its figure.")
     assert screens.limit_line(limits.Limits(weekly=3000), [10, 1000]) == (
-        "Your spending limit: 3,000 msat in total over 7 days. No per-order limit of yours is set yet, so the default "
-        "per-order limit still applies.")
+        "Your spending limit: 3,000 msat in total over 7 days. You haven't set a per-order limit, so the demo's default "
+        "applies: an order that would pass it waits for your OK, with its figure.")
 
 
 def test_no_limit_names_every_limit_of_the_pack_from_the_pack():
@@ -179,7 +179,7 @@ def test_a_go_seller_with_an_open_dispute_gets_the_line_under_it(monkeypatch):
 
 
 @pytest.mark.parametrize("limit,want", [(limits.Limits(2000, 4500), "Your spending limits: 2,000 msat for any one order; 4,500 msat in total over 7 days"),
-                                        (limits.Limits(per_order=2000), "Your spending limit: 2,000 msat for any one order. No 7-day limit of yours is set yet"),
+                                        (limits.Limits(per_order=2000), "Your spending limit: 2,000 msat for any one order. You haven't set a 7-day limit"),
                                         (limits.Limits(), "No spending limit is set yet, so only this pack's limits apply")])
 def test_the_buyers_card_shows_her_limit_even_when_the_witness_takes_no_stamp(monkeypatch, limit, want):
     """Codex's round 1: through the tool itself, with a buyer named outside the demo cast and a stamp that fails."""
@@ -303,8 +303,8 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     assert dialogs[1][1] == ("Set your 7-day limit to 4,800 msat? An order that would take your 7-day total past it "
                              "waits for your OK.")
     assert out == ("Maya chose Cancel, so no 7-day limit was set.\n"
-                   "Your spending limit: 4,500 msat for any one order. No 7-day limit of yours is set yet, so the default "
-                   "7-day limit still applies.\n" + ds.LIMIT_SET_THEN)
+                   "Your spending limit: 4,500 msat for any one order. You haven't set a 7-day limit, so the demo's default "
+                   "applies: an order that would pass it waits for your OK, with its figure.\n" + ds.LIMIT_SET_THEN)
     assert limits.sealed(rin) == limits.Limits(per_order=4500)
     # the search proposes only a limit that is not set: the per-order one is never asked again, and never changed
     dialogs.clear()
