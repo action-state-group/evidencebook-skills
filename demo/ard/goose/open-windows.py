@@ -64,7 +64,7 @@ PARTIES = {
         "prompt": "Show me the case. In every reply of this session, answer in your own words, after the tools' lines: "
                   "at most two plain sentences that say what they show, and give the ruling id when a tool printed one; "
                   "never type any of the tools' lines yourself, not in a code block and not quoted, and no list, no bold, "
-                  "no heading and no mention of these instructions. Say nothing of your own about independence, the "
+                  "no heading and no mention of these instructions. Give no reason for the ruling beyond what a tool printed. Say nothing of your own about independence, the "
                   "witness or the time-stamps, even when asked: only what a tool printed.",
     },
     "maya": {

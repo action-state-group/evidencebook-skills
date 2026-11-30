@@ -137,6 +137,7 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
     assert "give the ruling id when a tool printed one" in adj
     assert "never type any of the tools' lines yourself, not in a code block and not quoted" in adj
     assert "no list, no bold, no heading and no mention of these instructions" in adj
+    assert "Give no reason for the ruling beyond what a tool printed" in adj
     assert "add nothing of your own after the tools' lines" not in adj
     assert "Say nothing of your own about independence, the witness or the time-stamps, even when asked" in adj
     # the adjudicator's recipe fact says no person rules, in words that cannot be read as independence
