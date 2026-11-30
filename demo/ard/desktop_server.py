@@ -398,6 +398,7 @@ def _typed_answer(title: str, text: str, yes: str, no: str) -> str:
                 _log(f"dialog {title!r}: a typed reply that was not the exact answer: {reply!r}")
                 job.pause(title, text, yes, no, read=reply)
                 job.answered.set()  # ard_confirm collects it
+                end = time.monotonic() + DIALOG_GIVE_UP_S  # the question says ten minutes from now, so it gets them
                 continue
             _shutdown.wait(REPLY_POLL_S)
         if chat is None:
@@ -656,6 +657,7 @@ def _until_paused_or_done(job: _Job) -> str:
                 params=mt.ElicitRequestFormParams(message=message, requested_schema=schema))})
         if job.paused.is_set():
             job.paused.clear()
+            job.answered.clear()  # this question is collected: the next ard_confirm waits for a new reply (Codex, #572)
             _waiting[:] = [j for j in _waiting if not j.done.is_set() or j.shown < len(j.buf.getvalue())]
             if job not in _waiting:
                 _waiting.append(job)
@@ -736,12 +738,16 @@ def _flush(s: Session) -> None:
 # -- Maya ---------------------------------------------------------------------------------------------
 
 @_tool("maya")
-def ard_find_sellers(ask: str) -> None:
+def ard_find_sellers(ask: str, limit_msat: int | None = None) -> None:
     """Step 1-2: Maya's ask and ARD discovery. Lists the sellers found, each with its price and whether its listing
     checks out. Call this first. ``ask`` is what the person asked for, in their own words, word for word: each deal's
-    intent seals it."""
+    intent seals it. When the ask names the most they will pay, pass that amount in msat as ``limit_msat``: with no
+    spending limit set, the step then asks the person in a dialog whether it is their limit, and only their answer
+    sets it."""
     if not ask.strip():
         raise RuntimeError("pass the person's ask, in their own words")
+    if limit_msat is not None:
+        limits.check_amount(limit_msat)
     s = session()
     seen = finder.find(_home(), s.maya)
     found = seen.entries
@@ -762,14 +768,19 @@ def ard_find_sellers(ask: str) -> None:
         # the search's own checks are not shown in her chat (#332, Sherlock2)
     if len(s.entries) < len(SELLERS):
         print("only " + ", ".join(e["name"] for e in s.entries) + " answered: the other seller's window is not running")
-    if limits.sealed(s.maya) is None:  # Steven's hand runs of 2026-11-26: the question never came (#413)
-        print(f"\n{LIMIT_FIRST}")
+    if limits.sealed(s.maya) is None:
+        # The question is this step's own dialog, not an instruction in its output: Claude Code ACP refused the old
+        # "ask Maya whether ..." line as a prompt injection (Steven's run of 2026-11-29, evidencebook-skills#572).
+        if limit_msat is None:
+            print(f"\n{NO_LIMIT_YET}")
+        else:
+            print()
+            _ask_limit(s, limit_msat, after_search=True)
 
 
-#: What Maya's agent does after a search while she has no spending limit (evidencebook-skills#413).
-LIMIT_FIRST = ("No spending limit is set yet. Before anything else, ask Maya in one short question whether the most she "
-               "said she will pay should be her spending limit, and end your turn: show no History card and assess "
-               "nothing until she answers. Until she sets it, it is not her limit: never call it her limit.")
+#: What the search says when she has no spending limit and her ask named no amount (#572; Sherlock2).
+NO_LIMIT_YET = ("No spending limit is set yet. She sets one by naming the most she will pay: she is then asked to "
+                "confirm it in a dialog, and until she does it is not her limit.")
 #: For Maya's agent beside the assessment: the 7-day total is the payment check's to say (evidencebook-skills#415's
 #: hand run: "Your 7-day total only allows one of these", of 1,000 and 2,000 msat under a 3,000 msat limit).
 NO_SUMS = ("Never add up prices or payments against the limit yourself: say only what these lines and the payment check "
@@ -855,29 +866,47 @@ def ard_assess() -> None:
             print(f"  {'':18} {caution}")
 
 
-@_tool("maya")
-def ard_set_limit(limit_msat: int) -> None:
-    """Set the person's spending limit. Never before the search: take the ask, call ard_find_sellers and show the
-    sellers it found first. Only then, when the person named the most they will pay in their ask, propose it to them as their
-    spending limit in one short question ("<the amount> msat as your spending limit?") and end your turn; never set
-    it on your own reading of their words. Only after they say yes, call this with the amount in msat: it
-    asks them in a dialog in this window, and only their answer there sets it. You cannot answer the dialog. If the
-    step hands you a question to show, show it word for word, end your turn, and call ard_confirm after the person
-    replies. Once set, it is sealed in their records, and their card, the assessment and every payment check use it.
-    Never propose a new or higher limit yourself, after a held order included: change it only when the person asks for
-    that in their own words."""
-    limit = limits.check_amount(limit_msat)
-    s = session()
+def _ask_limit(s: Session, limit: int, after_search: bool = False) -> None:
+    """The Set limit dialog for ``limit``: only the person's own answer in it seals the limit. Asked by ard_set_limit
+    and, with no limit set, by ard_find_sellers (``after_search``: the search's results stay, so a no is a line and not
+    a refusal)."""
     title, text = screens.limit_question(limit)
-    with s.pay_lock:  # never while a payment is checked or waits for her answer under the limit it read (Codex on #361)
+    # never while a payment is checked or waits for her answer under the limit it read (Codex on #361); and never
+    # queued behind another step's unanswered dialog (Codex's plan review on #572): the agent would be stuck in this
+    # call and could not reach ard_confirm, which collects that dialog
+    if not s.pay_lock.acquire(blocking=False):
+        busy = "Another step is waiting for Maya's answer"
+        if after_search:
+            print(f"{busy}, so no spending limit was asked. {NO_LIMIT_YET}")
+            return
+        raise RuntimeError(f"{busy}, so no spending limit was set. Do not retry on your own; ask Maya.")
+    try:
+        if after_search and limits.sealed(s.maya) is not None:  # set while this call waited for the lock
+            return
         how = "yes" if gate_off() else dialog_answer(title, text, screens.LIMIT_YES)
         if how != "yes":
-            raise RuntimeError(f"{not_yes(how, RECEIVED_NOT_YES)}, so no spending limit was set. Do not retry on your own; ask "
-                               "Maya.")
+            why = not_yes(how, RECEIVED_NOT_YES)
+            if after_search:
+                print(f"{why}, so no spending limit was set. {NO_LIMIT_YET}")
+                return
+            raise RuntimeError(f"{why}, so no spending limit was set. Do not retry on your own; ask Maya.")
         limits.seal(s.maya, limit, dialog_text(f"{title}\n{text}") + typed_note() + f"\nAnswer: {screens.LIMIT_YES}")
+    finally:
+        s.pay_lock.release()
     print(screens.limit_line(limits.sealed(s.maya), _ceilings(s.pack or packs.starting())))
     print(LIMIT_SET_THEN)
 
+
+@_tool("maya")
+def ard_set_limit(limit_msat: int) -> None:
+    """Set or change the person's spending limit, only when they ask for it in their own words (the first limit is
+    asked by ard_find_sellers). Never before the search: take the ask, call ard_find_sellers and show the sellers it
+    found first. Call this with the amount in msat: it asks them in a dialog in this window, and only
+    their answer there sets it. You cannot answer the dialog. If the step hands you a question to show, show it word for
+    word, end your turn, and call ard_confirm after the person replies. Once set, it is sealed in their records, and
+    their card, the assessment and every payment check use it. Never propose a new or higher limit yourself, after a
+    held order included: change it only when the person asks for that in their own words."""
+    _ask_limit(session(), limits.check_amount(limit_msat))
 
 
 def _ceilings(p: packs.Pack) -> list[int]:
@@ -897,10 +926,14 @@ def ard_pick(seller: str, said: str = "") -> None:
     if key not in s.assessed:
         raise RuntimeError("call ard_assess first")
     said = said.strip()
-    if said and not buyer.names_only(said, key):
-        raise RuntimeError(f"Maya's words do not name {SELLERS[key]['label']} alone, so they are not her pick of it. Pass "
-                           "her words only when she named this seller; if she left the choice to you, call ard_pick "
-                           "without them.")
+    how_named = buyer.named_how(said, key) if said else 2
+    if said and not how_named:
+        sellers = " and ".join(v["label"] for v in SELLERS.values())
+        raise RuntimeError(f"Maya's words do not name {SELLERS[key]['label']} alone, so they are not her pick of it. The "
+                           f"sellers are {sellers}. Pass her words only when she named this seller; if she left the "
+                           "choice to you, call ard_pick without them.")
+    if said and how_named == 1:  # a misspelling taken as her pick of the one seller it is close to: say whom (#572)
+        print(f"Going with {SELLERS[key]['label']}.")
     a = s.assessed[key]
     buyer.seal_pick(s.maya, s.keys[key], a, [m for k, m in s.assessed.items() if k != key], said)
     print(f"pick sealed before any payment: {SELLERS[key]['label']} at {screens.msat(a.price_msat)}, citing every assessment")
@@ -1132,7 +1165,7 @@ def ard_confirm() -> None:
         if not _waiting:
             raise RuntimeError("no step is waiting for a typed reply")
         job = _waiting[0]
-        if not job.answered.wait(CONFIRM_WAIT_S):
+        if not (job.paused.is_set() or job.answered.wait(CONFIRM_WAIT_S)):
             print("No reply from the person yet. Show them the question exactly as the step gave it, then end your "
                   "turn.")
             return

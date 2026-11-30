@@ -235,7 +235,7 @@ def test_the_request_context_is_no_input_of_any_tool():
 #: answer (ard_confirm takes no input and only collects what the record says), so the agent has no button to press.
 #: A new tool fails this test until it is added here, after checking that it answers no dialog.
 TOOLS = {
-    "maya": {"ard_find_sellers": ["ask"], "ard_set_limit": ["limit_msat"], "ard_show_listing": ["seller"],
+    "maya": {"ard_find_sellers": ["ask", "limit_msat"], "ard_set_limit": ["limit_msat"], "ard_show_listing": ["seller"],
              "ard_show_history": [], "ard_assess": [], "ard_pick": ["said", "seller"], "ard_pay": ["seller"],
              "ard_confirm_received": ["seller", "deal"], "ard_countersign": ["seller", "deal"],
              "ard_dispute": ["seller", "deal"], "ard_show_card": [], "ard_open_card_page": [],
@@ -470,6 +470,31 @@ def test_a_reply_that_is_not_the_answer_is_quoted_back_and_the_dialog_stays_open
     record.typed("chat-1", "buy anyway.")  # typed next, with no reopening by the agent
     final = ds.ard_confirm()
     assert "answer: yes" in final and "Answered by a typed reply in the chat: buy anyway." in final
+
+
+def test_a_second_confirm_after_a_wrong_reply_waits_a_bounded_time_and_says_so(monkeypatch, record):
+    # Codex's plan review on #572: the collected non-answer left the job's answered flag set, so the next ard_confirm
+    # waited for the whole dialog
+    no_form(monkeypatch)
+    call_typed(monkeypatch, {"agent-session-id": "chat-1"})
+    record.typed("chat-1", "yes")
+    assert 'reply was: "yes"' in ds.ard_confirm()
+    start = __import__("time").monotonic()
+    assert "No reply from the person yet" in ds.ard_confirm()
+    assert __import__("time").monotonic() - start < 10
+    record.typed("chat-1", "Buy anyway")
+    assert "answer: yes" in ds.ard_confirm()
+
+
+def test_a_wrong_reply_typed_while_the_agent_collects_is_not_lost(monkeypatch, record):
+    no_form(monkeypatch)
+    call_typed(monkeypatch, {"agent-session-id": "chat-1"})
+    record.typed("chat-1", "first")
+    assert 'reply was: "first"' in ds.ard_confirm()
+    record.typed("chat-1", "second")
+    assert 'reply was: "second"' in ds.ard_confirm()  # a new reply is collected at once, not after the wait
+    record.typed("chat-1", "Buy anyway")
+    assert "answer: yes" in ds.ard_confirm()
 
 
 def test_several_wrong_replies_then_the_exact_one(monkeypatch, record):
