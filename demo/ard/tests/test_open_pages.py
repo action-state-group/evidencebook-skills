@@ -143,7 +143,7 @@ def test_a_seller_not_yet_fetched_or_not_known_is_refused_with_the_next_step(mon
     import desktop_server as ds
     monkeypatch.setattr(ds, "ROLE", "maya")
     monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(evidence={}, deals=[]))
-    assert "ard_assess" in ds.ard_open_card_page("alder") and ds.ard_open_card_page("alder").startswith("REFUSED")
+    assert "has not been fetched and checked yet" in ds.ard_open_card_page("alder") and ds.ard_open_card_page("alder").startswith("REFUSED")
     assert "unknown seller" in ds.ard_open_card_page("nobody")
 
 

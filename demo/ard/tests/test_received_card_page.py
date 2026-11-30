@@ -88,3 +88,21 @@ def test_the_browser_title_names_the_seller_only_when_the_heading_does(monkeypat
     plain = pages.received_card_page(maya, read, "alder", []).read_text()
     assert "<title>History · Alder Print Co.</title>" in named and "<title>History card</title>" in plain
     assert "Alder Print Co." not in plain
+
+
+@pytest.mark.parametrize("over, why", [
+    ({"verdict": "INVALID"}, "an INVALID card's key id is only what its file claims"),
+    ({"producer_signatures": {"status": "fail"}}, "its producer signature did not pass"),
+    ({"producer_signatures": None}, "capsulectl did not report the producer signature")])
+def test_a_card_capsulectl_did_not_find_valid_with_its_signature_passing_is_never_named(tmp_path, over, why):
+    f = tmp_path / "card.json"
+    f.write_text(json.dumps(BUNDLE))
+    got = pages.received_card_input(f, verified(BUNDLE, **over), seller="alder", deals=deals(), built_at="2026-11-30T19:00:00Z")
+    assert got["holder"] == {}, why
+
+
+def test_a_bundle_with_records_of_more_than_one_key_is_not_named(tmp_path):
+    two = {**BUNDLE, "records": [{"key_id": KEY}, {"key_id": "cd" * 32}]}
+    f = tmp_path / "card.json"
+    f.write_text(json.dumps(two))
+    assert pages.received_card_input(f, verified(two), seller="alder", deals=deals(), built_at="2026-11-30T19:00:00Z")["holder"] == {}

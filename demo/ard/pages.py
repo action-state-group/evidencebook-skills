@@ -421,7 +421,9 @@ def received_holder_name(signer: str, seller: str, deals: list) -> str | None:
 
 
 def _canonical(doc: dict) -> str:
-    """The bundle's canonical JSON text (RFC 8785: sorted members, no space, characters as they are)."""
+    """The bundle's canonical JSON text: sorted members, no space, characters as they are. That is RFC 8785 for the members a
+    card has (strings, integers, no floats); a bundle whose text differs from capsulectl's is refused by the digest check in
+    :func:`received_card_input` (safe: no page), never drawn."""
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
@@ -445,7 +447,11 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
     if reader == "pass":
         verify["witness"] = {"by": pt.WITNESS_NAME,
                              "at": doc["extensions"]["x-standard-history/v0"]["as_of"]["anchor_time"]}
-    name = received_holder_name(doc["records"][0]["key_id"], seller, deals)
+    # a name only for a card capsulectl found VALID with its producer signature passing, and with one signing key: an INVALID
+    # card's key id is only what its file claims, and a forged card must not be headed with a seller's name
+    keys = {r.get("key_id") for r in doc.get("records", [])}
+    ok = verify_out["verdict"] == "VALID" and checks.get("producer_signatures") == "pass" and len(keys) == 1
+    name = received_holder_name(keys.pop(), seller, deals) if ok else None
     holder = {"name": name} if name else {}
     return {"view": "history-view/v0", "kind": "deal", "surface": "neutral", "reader": "recipient", "holder": holder,
             "audience": {"kind": "shared"}, "built_at": built_at,

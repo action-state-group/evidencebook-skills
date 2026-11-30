@@ -1635,7 +1635,7 @@ def _open_card_page(seller: str) -> None:
         key = _seller_key(seller)
         ev = s.evidence.get(key)
         if ev is None or ev.read is None:
-            raise RuntimeError(f"{SELLERS[key]['label']}'s card has not been fetched and checked yet: call ard_assess first")
+            raise RuntimeError(f"{SELLERS[key]['label']}'s card has not been fetched and checked yet")
         path = pages.received_card_page(s.maya, ev.read, key, s.deals)
         opened = pages.open_page(path)
         print(f"{SELLERS[key]['label']}'s History card page " + ("opened in the browser." if opened else f"written (not opened): {path}"))
