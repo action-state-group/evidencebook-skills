@@ -106,3 +106,13 @@ def test_a_bundle_with_records_of_more_than_one_key_is_not_named(tmp_path):
     f = tmp_path / "card.json"
     f.write_text(json.dumps(two))
     assert pages.received_card_input(f, verified(two), seller="alder", deals=deals(), built_at="2026-11-30T19:00:00Z")["holder"] == {}
+
+
+def test_an_invalid_card_claiming_the_deals_key_gets_no_name_in_its_heading_or_its_browser_title(monkeypatch, tmp_path):
+    f = tmp_path / "card.json"
+    f.write_text(json.dumps(BUNDLE))
+    maya = types.SimpleNamespace(name="maya", verify=lambda *a, **k: verified(BUNDLE, verdict="INVALID", producer_signatures={"status": "fail"}))
+    monkeypatch.setattr(pages, "home", lambda: tmp_path)
+    monkeypatch.setattr(pages, "viewer_script", lambda: "")
+    text = pages.received_card_page(maya, types.SimpleNamespace(file=f, signer=KEY), "alder", deals()).read_text()
+    assert "<title>History card</title>" in text and "Alder Print Co." not in text
