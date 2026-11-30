@@ -319,6 +319,8 @@ def test_hosted_flag_opens_only_maya_and_hands_the_choice_to_her_recipe(calls, m
     env = {"CAPSULE_ENGINE": "x", "ARD_EVIDENCEBOOK": "y", "CAPSULECTL_DEAL": "z", "ARD_SELLERS": "hosted"}
     assert "ARD_SELLERS=hosted" in repr(real.recipe("maya", "fake", environ=env))
     assert sum(1 for c in calls if c[0] == "note") == 1  # one window: Maya's
-    monkeypatch.delenv("ARD_SELLERS")
+    monkeypatch.setenv("ARD_SELLERS", "hosted")  # one left in the shell never decides: without the flag the run is local
+    ow.main(["--rail", "fake", "--print"])
+    assert os.environ["ARD_SELLERS"] == "local"
     with pytest.raises(SystemExit):
         ow.main(["--rail", "fake", "--hosted", "--only", "alder"])

@@ -8,7 +8,7 @@ You choose this path with the `--hosted` option on the command that opens Maya's
 
 ## Set up
 
-Do "Set up, once" in [RUNBOOK.md](RUNBOOK.md) as written (it installs the `dns-aid` client too). Then "Before each run" step 1 only (quit Goose, reset). Steps 2 (the sample history) and the countersigner are for the sellers on your Mac and are not needed here.
+Do "Set up, once" in [RUNBOOK.md](RUNBOOK.md) as written (it installs the `dns-aid` client too). Then "Before each run" steps 1 and 2 of that guide: the reset, then the sample history (`demo.py seed`). Maya's window needs the profile the seed makes; the sellers' sample history it also makes on this Mac is not used on this path, so you need not wait the two minutes, and you skip the countersigner that step 2 ends with.
 
 ## Open Maya's window
 
