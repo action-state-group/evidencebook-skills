@@ -14,7 +14,7 @@ import party as pt
 import receipt
 
 DEAL = "deal-c139be6c00000000"
-FIRST = "Maya: its receipt for deal c139be6c"
+FIRST = "Maya's receipt for deal c139be6c"
 
 
 class _Party:
@@ -97,3 +97,15 @@ def test_a_copy_that_cannot_be_read_again_names_no_one(tmp_path):
     party.bundle = lambda deal_id: tmp_path / "gone.json"  # verify said VALID; the file is not there
     out = receipt.receipt_text(party, "Maya", DEAL, real=False, seller=False, counterparty="Alder Print Co.")
     assert out.splitlines()[0].startswith(f"{FIRST}, from its own records"), out
+
+
+def test_the_buyers_receipt_says_her_name_and_never_its(tmp_path):
+    """evidencebook-skills#581: "Maya's receipt for deal ...", not "Maya: its receipt ..."; a name with its own possessive
+    follows the same shape, and the line that cannot be read says it the same way."""
+    first = _first(tmp_path, _copy())
+    assert first.startswith("Maya's receipt for deal c139be6c") and "its receipt" not in first, first
+    assert _first(tmp_path, _copy(), name="Dana").startswith("Dana's receipt for deal c139be6c")
+    party = _Party(tmp_path, _copy())
+    party.report = lambda deal_id: (_ for _ in ()).throw(pt.Refused("no report"))
+    out = receipt.receipt_text(party, "Maya", DEAL, real=False, seller=False)
+    assert out.startswith("Maya's receipt for deal c139be6c could not be read"), out
