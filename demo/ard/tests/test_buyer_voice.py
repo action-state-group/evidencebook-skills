@@ -73,7 +73,7 @@ def test_the_words_the_tools_keep_in_one_place_say_neither_word():
     for table in (ds.NOT_YES, ds.RECEIVED_NOT_YES, ds.HELD_NOT_YES, ds.DISPUTE_NOT_YES):
         for how, text in table.items():
             assert not clean(text), (how, clean(text))
-    assert ds.NOT_YES[ds.NO] == "she declined it"
+    assert ds.NOT_YES[ds.NO] == "Maya chose Cancel"
     assert not clean(screens.ASSESSMENT_NOTE) and screens.ASSESSMENT_NOTE.startswith("the agent's assessment of each seller; your pick")
     # the module-level text of both files: the demo's own constants (comments are not text a tool says or reads)
     for file in ("desktop_server.py", "screens.py"):

@@ -114,7 +114,7 @@ def dialog_text(text: str) -> str:
 #: How a dialog ended other than yes (#239 finding 11: a dialog nobody answered is never called a decline).
 NO, NO_ANSWER, NOT_SHOWN = "no", "no_answer", "not_shown"
 #: What the person is told when the dialog did not end in yes (Sherlock2's words for no answer, #239 finding 11).
-NOT_YES = {NO: "she declined it",
+NOT_YES = {NO: "Maya chose Cancel",
            NO_ANSWER: "no answer in time",
            NOT_SHOWN: "the dialog could not be shown"}
 
