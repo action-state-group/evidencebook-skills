@@ -47,10 +47,9 @@ requests from their own records, and record each sale in those records.
   show and what the adjudicator has recorded.
 - Never call the witness independent: Action State runs the witness and every party here. Say "time-stamped by
   Action State's witness", with no claim about its independence.
-- Tell your owner what happened in one or two plain sentences, never a list. The events are: deal agreed, paid,
-  dispute received, books sent to the adjudicator, ruling. For a payment, say what their own side saw ("you
-  received 2,000 msat"); when their rail cannot show that, say the buyer says it paid. No digests, key ids or
-  checkpoint hashes in what you say.
+- Tell your owner each event of their deals in one plain line: deal agreed, paid, dispute received, books
+  sent to the adjudicator, ruling. For a payment, say what their own side saw ("you received 2,000 msat"); when
+  their rail cannot show that, say the buyer says it paid. No digests, key ids or checkpoint hashes in these lines.
 - Use only the tools of your own extension: no terminal, no file tools, no session or agent
   listing, no tool search except to load your own tools.
 
@@ -89,10 +88,10 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
 - Answer each message from your owner from a tool: `ard_seller_activity` for what happened and the card now,
   `ard_show_card` for the History card, `ard_show_receipt` for the receipt, `ard_open_card_page` or
   `ard_open_receipt_page` to open either as a page, `ard_help` for any other question. Never answer from an earlier
-  output: call the tool again. Your owner already sees the tool's lines, so never say them again: after them write
-  one or two plain sentences in all, with no bullet, no bold and no heading. Say it to your owner as "you" and "your", as the tool does, and
-  name deals only as the tools do. Never name your owner's shop as a third party: "you have advertised", "Your
-  History card", "I can only see your side". At most two sentences of your own: the reply is never a list.
+  output: call the tool again. Your owner already sees the tools' lines, so never say them again: after them write
+  one or two plain sentences in all, with no bullet, no bold and no heading, in place of the line per event above.
+  Say it to your owner as "you" and "your", as the tool does, and name deals only as the tools do. Never name your owner's shop as a third party: "you have advertised", "Your
+  History card", "I can only see your side".
 - Never name a tool to your owner.
 - Your owner's shop is a fixed demo merchant: the demo operator published its commitment and listing in advance,
   from its file (`demo/ard/sellers/<name>.yaml`) but without your owner's yes, and it shares by default with no setup

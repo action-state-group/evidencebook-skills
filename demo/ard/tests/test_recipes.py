@@ -120,9 +120,13 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
     # adjudicator answer with lists and retype the tools' lines again.
     for role in ("alder", "kestrel", "adjudicator"):
         prompt = _recipe(ow.link(role, "fake"))["prompt"]
-        assert "never type any of the tool's lines yourself" in prompt, role
-        assert "at most two plain sentences, no list, no bold and no heading" in prompt, role
-    assert "independence, the witness or the time-stamps" in _recipe(ow.link("adjudicator", "fake"))["prompt"]
+        assert "not in a code block and not quoted" in prompt and "tools' lines" in prompt, role
+    for role in ("alder", "kestrel"):
+        assert "never type any of the tools' lines yourself" in _recipe(ow.link(role, "fake"))["prompt"]
+        assert "at most two plain sentences, no list, no bold and no heading" in _recipe(ow.link(role, "fake"))["prompt"]
+    # the adjudicator's window is the tools' lines alone (RUNBOOK steps 9 to 11), which also keeps it from remarking on
+    # its independence
+    assert "add no sentence of your own" in _recipe(ow.link("adjudicator", "fake"))["prompt"]
     # the adjudicator's recipe fact says no person rules, in words that cannot be read as independence
     facts = _recipe(ow.link("adjudicator", "fake"))["instructions"]
     assert "rules without a person" in facts and "on its own" not in facts

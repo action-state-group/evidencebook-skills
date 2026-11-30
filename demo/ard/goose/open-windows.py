@@ -43,7 +43,7 @@ PARTIES = {
                  "The person typing to you is Alder Print Co.'s owner: say I for yourself and you for them. Name deals only "
                  "as your tools do: sample history, or made in this run.",
         "prompt": "Show me what has happened, and my History card. In every reply of this session, never type any of "
-                  "the tool's lines yourself, not in a code block and not quoted: write at most two plain sentences, no list, no bold "
+                  "the tools' lines yourself, not in a code block and not quoted: write at most two plain sentences, no list, no bold "
                   "and no heading.",
     },
     "kestrel": {
@@ -52,19 +52,17 @@ PARTIES = {
                  "The person typing to you is Kestrel Print's owner: say I for yourself and you for them. Name deals only "
                  "as your tools do: sample history, or made in this run.",
         "prompt": "Show me what has happened, and my History card. In every reply of this session, never type any of "
-                  "the tool's lines yourself, not in a code block and not quoted: write at most two plain sentences, no list, no bold "
+                  "the tools' lines yourself, not in a code block and not quoted: write at most two plain sentences, no list, no bold "
                   "and no heading.",
     },
     "adjudicator": {
         "title": "The adjudicator (run by the operator)", "skill": "adjudicate-deal",
         "facts": "You are the adjudicator's assistant. The operator runs this adjudicator and every party here, so it "
-                 "is not independent of them. The adjudicator rules without a person, from the record the side it "
-                 "would rule against signed, when that side has stated that the row was not met; you show the case and "
-                 "what it ruled, and you decide nothing.",
-        "prompt": "Show me the case. In every reply of this session, never type any of the tool's "
-                  "lines yourself, not in a code block and not quoted: write at most two plain sentences, no list, no bold and no heading. "
-                  "Say nothing of your own about "
-                  "independence, the witness or the time-stamps: only what a tool printed.",
+                 "is not independent of them. The adjudicator rules without a person when the side it would rule "
+                 "against has stated, in a record it signed, that the row was not met; you show the case and what it "
+                 "ruled, and you decide nothing.",
+        "prompt": "Show me the case. In every reply of this session, add no sentence of your own after the tools' lines "
+                  "and never type any of them yourself, not in a code block and not quoted.",
     },
     "maya": {
         "title": "Maya buys conference badges (buyer)", "skill": "buy-with-evidence",
