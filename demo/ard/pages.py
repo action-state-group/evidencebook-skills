@@ -206,9 +206,9 @@ def countersign_slot(stamp: dict | None) -> dict:
     also covers a type capsulectl does not check, so it is never drawn as failed from here."""
     if not isinstance(stamp, dict) or stamp.get("rung") not in ("countersigned", "countersigned_in_part"):
         return {"state": "none"}
-    slot = {"state": "passed"}
-    if stamp.get("signer") and stamp.get("recomputed_at"):
-        slot.update(by=stamp["signer"], at=stamp["recomputed_at"])
+    if not (stamp.get("signer") and stamp.get("recomputed_at")):  # a countersigned slot names who and when, never a bare pass
+        return {"state": "none"}
+    slot = {"state": "passed", "by": stamp["signer"], "at": stamp["recomputed_at"]}
     k, n = stamp.get("through_step"), stamp.get("steps")
     if type(k) is int and type(n) is int and 0 <= k <= n and n > 0:
         slot["through"] = {"k": k, "n": n}
@@ -217,7 +217,9 @@ def countersign_slot(stamp: dict | None) -> dict:
 
 def value_band(amount: dict) -> dict | None:
     """A /3 entry's amount as the viewer's raw ``value_band`` (``currency``, ``decade``): the power of ten of the band's floor
-    in the asset's own unit (a BTC amount of 1,000 sats is ``{"BTC", -5}``). None when the amount is not a positive number."""
+    in the asset's own unit (a BTC amount of 1,000 sats is ``{"BTC", -5}``). A /3 entry's ``amount`` is already the book's band
+    floor (:func:`_money`), so this is the book's own band, not a second derivation; the card entry carries no separate band
+    member. None when the amount is not a positive number."""
     code, scale = amount.get("assetCode", ""), amount.get("assetScale")
     try:
         value = Decimal(amount.get("value", "")).scaleb(-int(scale))

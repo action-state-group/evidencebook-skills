@@ -254,6 +254,17 @@ STAMP = {"rung": "countersigned", "signer": "the demo's countersigner", "recompu
          "through_step": 3, "steps": 3}
 
 
+@pytest.mark.parametrize("stamp", [{**STAMP, "signer": ""}, {**STAMP, "recomputed_at": None}, {"rung": "countersigned"}])
+def test_a_stamp_that_names_no_signer_or_time_is_not_a_pass(stamp):
+    assert pages.countersign_slot(stamp) == {"state": "none"}
+
+
+@pytest.mark.parametrize("sats, decade", [("1", -8), ("10", -7), ("100", -6)])
+def test_the_value_band_of_a_sat_floor_is_its_own_power_of_ten(sats, decade):
+    # a /3 entry's amount is the book's band floor (_money), so the demo's 1,000 msat prices (1 sat) are {BTC, -8}
+    assert pages.value_band({"value": sats, "assetCode": "BTC", "assetScale": 8}) == {"currency": "BTC", "decade": decade}
+
+
 def test_a_countersigned_deal_is_a_passed_second_signature_with_who_when_and_how_far():
     assert pages.countersign_slot(STAMP) == {"state": "passed", "by": "the demo's countersigner",
                                              "at": "2026-11-29T10:30:00Z", "through": {"k": 3, "n": 3}}
@@ -402,18 +413,10 @@ def test_the_other_side_is_said_only_from_its_own_agreed_statement(rows, said):
     assert pages._other_side(rows, "provided", "r") == said
 
 
-@pytest.mark.skipif(not os.environ.get("ARD_VIEWER_MAIN"), reason="only a main run builds the script (ARD_VIEWER_MAIN)")
-@pytest.mark.parametrize("stamps, countersigned_line", [
-    ([STAMP, {}], "Another key also signed these records ○ not checked here · 1 of 2"),
-    ([STAMP, STAMP], "Another key also signed these records ✓ passed · 2 of 2"),
-])
-def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, stamps, countersigned_line):
-    """The real script in headless Chrome: Maya's History after the countersign says it (#641), never 0 of 2."""
+def _drawn_text(rows, tmp_path) -> str:
+    """The page's text after its script has drawn it, in headless Chrome with a throwaway profile (no Chrome fails as NOT RUN)."""
     import re
     import subprocess
-    rows = view([deal(1, role="bought"), deal(2, role="bought")],
-                countersigns={deal(2, role="bought")["deal"]: stamps[0], deal(1, role="bought")["deal"]: stamps[1]},
-                v5={"site": None, "disputes": {"open": 0, "decided": 0}})
     page = tmp_path / "h.html"
     page.write_text(pages.history_page(rows, "History"), encoding="utf-8")
     chrome = next((c for c in (os.environ.get("CHROME", ""), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -424,6 +427,29 @@ def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, st
     dom = subprocess.run([chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic",
                           f"--user-data-dir={tmp_path / 'profile'}", "--dump-dom", page.as_uri()],
                          capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL).stdout
-    text = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<(style|script).*?</\1>", "", dom, flags=re.S))))
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<(style|script).*?</\1>", "", dom, flags=re.S))))
+
+
+def test_the_released_script_draws_a_countersigned_slot_with_its_coverage_and_refuses_nothing(monkeypatch, tmp_path):
+    """The slot's by, at and through are 0.29.0's own members, so a release set-up draws the page (it refuses unknown ones)."""
+    monkeypatch.delenv("ARD_VIEWER_MAIN", raising=False)
+    monkeypatch.setenv("ARD_DEMO_DIR", str(tmp_path / "none"))
+    part = {**STAMP, "rung": "countersigned_in_part", "through_step": 2}
+    rows = view([deal(1), deal(2)], countersigns={deal(1)["deal"]: part, deal(2)["deal"]: STAMP})
+    text = _drawn_text(rows, tmp_path)
+    assert "Another key also signed these records" in text and "2 of 2" in text and "refused" not in text.lower()
+
+
+@pytest.mark.skipif(not os.environ.get("ARD_VIEWER_MAIN"), reason="only a main run builds the script (ARD_VIEWER_MAIN)")
+@pytest.mark.parametrize("stamps, countersigned_line", [
+    ([STAMP, {}], "Another key also signed these records ○ not checked here · 1 of 2"),
+    ([STAMP, STAMP], "Another key also signed these records ✓ passed · 2 of 2"),
+])
+def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, stamps, countersigned_line):
+    """The real script in headless Chrome: Maya's History after the countersign says it (#641), never 0 of 2."""
+    rows = view([deal(1, role="bought"), deal(2, role="bought")],
+                countersigns={deal(2, role="bought")["deal"]: stamps[0], deal(1, role="bought")["deal"]: stamps[1]},
+                v5={"site": None, "disputes": {"open": 0, "decided": 0}})
+    text = _drawn_text(rows, tmp_path)
     assert countersigned_line in text and "Another key also signed these records ○ not checked here · 0 of 2" not in text
     assert "or more" not in text  # a 100 sat deal reads as its tier, never as "or more"
