@@ -617,13 +617,13 @@ def _question_text(job: _Job) -> str:
     # a reply that was not the answer is quoted back, so the agent says what was read and does not guess (#572)
     # facts only, no instruction to the agent: Claude Code ACP refuses instructions inside a tool result (#572; Sherlock2).
     # What the agent says about it is the skill's (buy-with-evidence step 1).
-    read = (f"The person's reply was: \"{dialog_text(job.read)}\". It is not one of the answers, so nothing was done and "
+    read = (f"Your reply was: \"{dialog_text(job.read)}\". It is not one of the answers, so nothing was done and "
             f"the question is still open. The answers are: {yes}, {no}.\n\n" if job.read is not None else "")
     return (read + "This step waits for the person's answer, which they give by typing in this chat. Show them the words "
             f"between the two lines of dashes exactly, without the dashes, then end your turn:\n{fence}\n"
             f"{shown}\n\nTo answer {yes}, type exactly: {yes}\n"
             f"To decline, type exactly: {no}\n"
-            f"Any other reply is shown back to them and the question stays open; no reply within {DIALOG_GIVE_UP_S // 60} "
+            f"Any other reply is shown back to you and the question stays open; no reply within {DIALOG_GIVE_UP_S // 60} "
             f"minutes means {no}.\n{fence}\n"
             "When they have replied, call ard_confirm. Never type or give the answer yourself: only their own typed reply "
             "counts.")
@@ -788,7 +788,9 @@ NO_LIMIT_TO_SET = (" To set one, name the most you'll pay; you'll be asked to co
 def no_limit_yet(s: Session) -> str:
     """The line for no limit set: the pack's own default (screens.limit_line, read from the pack, never typed) and how to
     set one (u251: before an amount is stated, "no spending limit is set yet" and the pack default)."""
-    return screens.limit_line(None, _ceilings(s.pack or packs.starting())) + NO_LIMIT_TO_SET
+    # "default": the person's word, not "pack" (Sherlock2, #572 round 2)
+    line = screens.limit_line(None, _ceilings(s.pack or packs.starting()))
+    return line.replace("so only this pack's limits apply", "so the default limits apply") + NO_LIMIT_TO_SET
 #: For Maya's agent beside the assessment: the 7-day total is the payment check's to say (evidencebook-skills#415's
 #: hand run: "Your 7-day total only allows one of these", of 1,000 and 2,000 msat under a 3,000 msat limit).
 NO_SUMS = ("Never add up prices or payments against the limit yourself: say only what these lines and the payment check "

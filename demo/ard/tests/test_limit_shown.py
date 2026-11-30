@@ -217,6 +217,7 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     # #572: with no amount passed, the search only says no limit is set (no question text in the tool result)
     found = ds.ard_find_sellers("Rin here: 30 lanyards by Monday, under 4,500 msat.")
     assert found.endswith("\n\n" + ds.no_limit_yet(s)) and "ask Maya" not in found
+    assert "so the default limits apply: deals under" in found and "pack" not in found.split("\n\n")[-1]  # Sherlock2
     unset = ds.ard_assess()
     assert "No spending limit is set yet" in unset and ds.NO_SUMS not in unset
     dialogs = []
