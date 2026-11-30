@@ -1092,11 +1092,9 @@ def ard_pay(seller: str) -> None:
             how = answer.get("how", NOT_SHOWN)
             if held is not None:  # the hold's own sentence first, whole, for Maya to read (#412)
                 raise Said(screens.rules_held(held.reasons) + f" {not_yes(how, HELD_NOT_YES)}, so nothing was sent to {screens.stop(name)} "
-                           + (declined_next(name) if how == NO else "Do not retry on your own; if Maya asks "
-                              "again, call ard_pay: its dialog asks her. Never say she declined it."))
+                           + declined_next(name) + ("" if how == NO else " Never say she declined it."))
             raise Said(f"{not_yes(how, NOT_YES)}, so the order was not placed: nothing was sent to the seller and nothing "
-                               "was paid. " + (declined_next(name) if how == NO else "Do not retry on your own; if Maya asks "
-                               "again, call ard_pay: its dialog asks her. Never say she declined it."))
+                               "was paid. " + declined_next(name) + ("" if how == NO else " Never say she declined it."))
         if held is not None:
             print(screens.rules_approved(held.reasons, held.over_limit))
         deal, payment = made

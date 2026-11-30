@@ -1128,7 +1128,8 @@ def test_the_buyer_skill_asks_nothing_before_the_payment_s_own_question():
         for line in ("Ask no question of your own before it, and never ask the person to say yes in chat first",
                      "Before `ard_pay`, ask the person nothing: the host's payment question is the one confirmation",
                      "Add no sentence of your own before the question's words",
-                     "If the person asks for the order again, call the payment step: its dialog is the one question"):
+                     "If the person asks for the order again, call the payment step: its dialog is the one question",
+                     "when `ard_pick` returns its pick line, say it and call `ard_pay` in the same turn"):
             assert line in flat, (name, line)
         for gone in ("ask the person to confirm in one sentence", "Want me to order again", "one question per order, never a second",
                      "Pay only after their yes in their next message"):

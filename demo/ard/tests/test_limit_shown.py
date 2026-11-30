@@ -455,7 +455,9 @@ def test_an_unanswered_dialog_retries_through_the_dialog_not_a_chat_question(mon
     import desktop_server as ds
 
     out, _ = _held_pay(monkeypatch, ds.NO_ANSWER, hold=hold)
-    assert "call ard_pay: its dialog asks her" in out and "confirm with her first" not in out and "Ask Maya" not in out
+    assert "Nothing was paid. Say if you want to order from Alder Print Co. again, or choose the other seller." in out
+    assert "If she asks for it, call ard_pay again: its dialog asks her." in out
+    assert "confirm with her first" not in out and "Ask Maya" not in out
     assert "Never say she declined it." in out
 
 

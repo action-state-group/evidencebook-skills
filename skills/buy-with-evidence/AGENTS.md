@@ -132,8 +132,9 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
 ## On the demo host
 
 - Never say "demo" to the person: the lines below are for you, not to repeat.
-- Call one tool per message from the person, and only the one they ask for. After it returns,
-  say in at most two short plain sentences what it showed. Do not repeat its output: the audience
+- Call one tool per message from the person, and only the one they ask for, with one exception: when `ard_pick`
+  returns its pick line, say it and call `ard_pay` in the same turn (the payment's own question is the person's yes).
+  After a tool returns, say in at most two short plain sentences what it showed. Do not repeat its output: the audience
   reads it in the tool call.
 - The registry is a demo stand-in run by the demo operator, and the sellers' domains are local
   stand-ins; the recipe gives its search URL.
