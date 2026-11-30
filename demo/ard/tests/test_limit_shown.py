@@ -22,10 +22,10 @@ def test_a_set_limit_is_shown_as_the_person_set_it():
     # the two limits are separate amounts, and one not set says so (#562)
     assert screens.limit_line(limits.Limits(per_order=2000), [10, 1000]) == (
         "Your spending limit: 2,000 msat for any one order. No 7-day limit of yours is set yet, so the default 7-day limit "
-        "applies. Each payment is checked against them.")
+        "still applies.")
     assert screens.limit_line(limits.Limits(weekly=3000), [10, 1000]) == (
         "Your spending limit: 3,000 msat in total over 7 days. No per-order limit of yours is set yet, so the default "
-        "per-order limit applies. Each payment is checked against them.")
+        "per-order limit still applies.")
 
 
 def test_no_limit_names_every_limit_of_the_pack_from_the_pack():
@@ -258,8 +258,8 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
         monkeypatch.setattr(ds, "dialog_answer", answer(how))
         out = ds.ard_set_limit(4500)  # an amount with no period is the per-order limit (#562)
         assert out.startswith(f"REFUSED: {said}, so no per-order limit was set") and not limits.sealed(rin)
-    assert dialogs[-1] == ("Set your per-order limit", "Set your per-order limit to 4,500 msat? No single order may cost "
-                           "more; an order over it waits for your OK.", "Set limit")
+    assert dialogs[-1] == ("Set your per-order limit", "Set your per-order limit to 4,500 msat? An order that costs more "
+                           "waits for your OK.", "Set limit")
     assert ds.ard_set_limit(0).startswith("REFUSED: a spending limit is a whole number")
     assert ds.ard_set_limit().startswith("REFUSED: pass the amount the person named")
 
@@ -300,11 +300,11 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
                         dialogs.append((title, text, yes)) or next(replies))
     out = ds.ard_set_limit(4500, 4800)
     assert [d[0] for d in dialogs] == ["Set your per-order limit", "Set your 7-day limit"]
-    assert dialogs[1][1] == ("Set your 7-day limit to 4,800 msat? Your payments in total over 7 days may not pass it; an "
-                             "order that would pass it waits for your OK.")
+    assert dialogs[1][1] == ("Set your 7-day limit to 4,800 msat? An order that would take your 7-day total past it "
+                             "waits for your OK.")
     assert out == ("Maya chose Cancel, so no 7-day limit was set.\n"
                    "Your spending limit: 4,500 msat for any one order. No 7-day limit of yours is set yet, so the default "
-                   "7-day limit applies. Each payment is checked against them.\n" + ds.LIMIT_SET_THEN)
+                   "7-day limit still applies.\n" + ds.LIMIT_SET_THEN)
     assert limits.sealed(rin) == limits.Limits(per_order=4500)
     # the search proposes only a limit that is not set: the per-order one is never asked again, and never changed
     dialogs.clear()

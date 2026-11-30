@@ -287,10 +287,10 @@ def limit_line(limits: Limits, pack_ceilings: list[int]) -> str:
                 "days. Each payment is checked against them.")
     if limits.per_order is not None:
         return (f"Your spending limit: {msat(limits.per_order)} for any one order. No 7-day limit of yours is set yet, so "
-                "the default 7-day limit applies. Each payment is checked against them.")
+                "the default 7-day limit still applies.")
     if limits.weekly is not None:
         return (f"Your spending limit: {msat(limits.weekly)} in total over 7 days. No per-order limit of yours is set yet, "
-                "so the default per-order limit applies. Each payment is checked against them.")
+                "so the default per-order limit still applies.")
     cs = [msat(c) for c in sorted(pack_ceilings)]
     under = cs[0] if len(cs) == 1 else ", ".join(cs[:-1]) + " or " + cs[-1]
     return (f"No spending limit is set yet, so only this pack's limits apply: deals under {under}, depending on the "
@@ -302,9 +302,8 @@ LIMIT_YES = "Set limit"
 
 #: What each limit is called in its dialog, and what it does.
 _LIMIT_WORDS = {
-    "per_order": ("per-order limit", "No single order may cost more; an order over it waits for your OK."),
-    "weekly": ("7-day limit", "Your payments in total over 7 days may not pass it; an order that would pass it waits for "
-                              "your OK."),
+    "per_order": ("per-order limit", "An order that costs more waits for your OK."),
+    "weekly": ("7-day limit", "An order that would take your 7-day total past it waits for your OK."),
 }
 
 

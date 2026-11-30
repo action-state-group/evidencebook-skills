@@ -34,8 +34,10 @@ changes a threshold; never "score", "rate" or "rank". A seller's history is show
 1. **Take the ask.** What, by when, and the most the person will pay. Search first (step 2) and show the sellers it found;
    never ask about a limit before the search has run. There are two limits, each its own amount: the most for one
    order and the most over 7 days. When the ask names an amount, pass it as the search's amount for the limit it names
-   (on the demo host, `ard_find_sellers` with `per_order_msat` or `weekly_msat`); an amount with no period is the
-   per-order amount only. Never copy one amount into the other limit, and never choose a period for the person. For
+   (on the demo host, `ard_find_sellers` with `per_order_msat` or `weekly_msat`). When the ask names an amount with no
+   period, never choose one for the person: search without it, show the sellers, then ask one question: "Is 3,000 msat
+   the most for any one order, or your total over 7 days?" (with their own amount), and set only the limit they
+   answer. Never copy one amount into the other limit. For
    each amount passed whose limit is not set, the host itself then asks them, in its own dialog, whether it is their
    limit, and their own answer there sets that limit and no other. Never ask about a limit in chat first,
    and never set one on your own reading of their words. If the step hands you the question to show, show it word for
