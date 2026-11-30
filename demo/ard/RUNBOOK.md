@@ -44,11 +44,11 @@ export ARD_EVIDENCEBOOK=$HOME/ard-demo/evidencebook CAPSULECTL_DEAL=$HOME/.local
 osascript -e 'quit app "Goose"'; (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset)
 ```
 
-**Expect:** it says it removed the demo's folder (the first time it may say nothing more); if it refuses it names what to stop ([Troubleshooting 1](#troubleshooting)). More: [Before each run, step 1](#before-each-run).
+**Expect:** it prints about 30 lines of dependency re-resolution, then says it removed the demo's folder (the first time it may say nothing more); if it refuses it names what to stop ([Troubleshooting 1](#troubleshooting)). More: [Before each run, step 1](#before-each-run).
 
 ### 4. Make the sample history
 
-Takes about a minute; open the windows (step 6) at least two minutes after it ends.
+Takes under a minute; open the windows (step 6) at least two minutes after it ends.
 
 ```
 (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py seed)
@@ -246,7 +246,7 @@ Do this even when you stop for now.
 osascript -e 'quit app "Goose"'; (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset --end-of-run)
 ```
 
-**Expect:** it says it removed the demo's folder. Then `ps -ax | grep -E "[d]emo/ard|[c]apsule_anchor"` prints nothing. More: [After the run](#after-the-run-shut-down-and-reset).
+**Expect:** it says it removed the demo's folder. Then `ps -ax | grep -E "[a]rd-demo/|[a]rd-commerce-demo"` prints nothing (it matches only the demo's own processes). More: [After the run](#after-the-run-shut-down-and-reset).
 
 ## Appendices
 
