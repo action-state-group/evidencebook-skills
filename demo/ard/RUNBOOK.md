@@ -14,6 +14,18 @@ Paste into a terminal (it asks you once to choose and check a model).
 f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/ard/setup.sh -o "$f" && /bin/bash "$f"
 ```
 
+Action State's own runs, on a new Mac:
+
+```
+f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/ard/setup.sh -o "$f" && /bin/bash "$f" --main
+```
+
+Action State's own runs, on a Mac that already has `~/ard-demo/evidencebook-skills`:
+
+```
+~/ard-demo/evidencebook-skills/demo/ard/setup.sh --main
+```
+
 **Expect:** the last lines say set-up is done and which provider you chose, then `Next: "In every terminal" in the RUNBOOK.` More: [Set up, once](#set-up-once).
 
 ### 2. In every terminal: set the three paths
