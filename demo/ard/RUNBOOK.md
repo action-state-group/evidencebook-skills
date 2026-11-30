@@ -44,7 +44,7 @@ export ARD_EVIDENCEBOOK=$HOME/ard-demo/evidencebook CAPSULECTL_DEAL=$HOME/.local
 osascript -e 'quit app "Goose"'; (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset)
 ```
 
-**Expect:** it prints about 30 lines of dependency re-resolution, then says it removed the demo's folder (the first time it may say nothing more); if it refuses it names what to stop ([Troubleshooting 1](#troubleshooting)). More: [Before each run, step 1](#before-each-run).
+**Expect:** it says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes (the first time it may say nothing more; with `--main` it first prints about 30 lines of dependency re-resolution); if it refuses it names what to stop ([Troubleshooting 1](#troubleshooting)). More: [Before each run, step 1](#before-each-run).
 
 ### 4. Make the sample history
 
@@ -82,7 +82,7 @@ Click each window once to bring it forward, then click Trust and Execute in it.
 
 In each window open Extensions (the icon under the chat box).
 
-**Expect:** exactly one extension on, that window's own (`ard_maya`, `ard_alder`, `ard_kestrel` or `ard_adjudicator`); turn anything else off before you type. More: [Before each run, step 6](#before-each-run).
+**Expect:** exactly one extension on, that window's own (`ard_maya`, `ard_alder`, `ard_kestrel` or `ard_adjudicator`); turn anything else off before you type. Keep the screen awake and unlocked while the windows are open. More: [Before each run, step 6](#before-each-run).
 
 ### Before you type
 
@@ -146,11 +146,15 @@ Only 150 arrived. Dispute the delivery.
 Show my History card.
 ```
 
+**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; the card waits up to about 30 seconds for the witness's stamp, so nothing to retype). In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
+
+Then, in the same window:
+
 ```
 What happened with the buyer since then?
 ```
 
-**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; the card waits up to about 30 seconds for the witness's stamp, so nothing to retype), then the list: deal agreed, payment, 150 of 200 delivered, dispute received. In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
+**Expect:** the list: deal agreed, payment, 150 of 200 delivered, dispute received.
 
 ### Run 9. Adjudicator's window: the case
 
@@ -176,7 +180,15 @@ Check whether each party entered the ruling in its own records.
 
 Ask in the adjudicator's window, not Maya's: there she can only say she cannot confirm Kestrel Print's side.
 
-**Expect:** the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it ("not time-stamped yet": wait a minute and ask again). Then in Kestrel's window ask `What happened with the buyer since then?` again: its list now ends with the ruling, no refund.
+**Expect:** the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it ("not time-stamped yet": wait a minute and ask again).
+
+Then, in Kestrel's window:
+
+```
+What happened with the buyer since then?
+```
+
+**Expect:** its list now ends with the ruling entered in its own records, no refund.
 
 ### Run 12. Kestrel's window: its card after the ruling
 
@@ -192,11 +204,15 @@ Show my History card.
 Open your receipt as a page.
 ```
 
+**Expect:** a "Deal report" page for Kestrel with "Ruled: Delivery not met" (with `--agents cli` Maya prints a path: open it with `open '<path>'` in another terminal).
+
+Then, in Maya's window:
+
 ```
 Order 200 more badges. Show me each seller's History card again, then assess both.
 ```
 
-**Expect:** a "Deal report" page for Kestrel with "Ruled: Delivery not met" (with `--agents cli` Maya prints a path: open it with `open '<path>'` in another terminal); then "NO" for Kestrel (you hold a ruling against it) and "GO" for Alder.
+**Expect:** "NO" for Kestrel (you hold a ruling against it) and "GO" for Alder.
 
 ### Run 14. Maya's window: buy from Alder and say you received it
 
@@ -204,11 +220,15 @@ Order 200 more badges. Show me each seller's History card again, then assess bot
 Pick Alder Print Co.
 ```
 
+**Expect:** a held-order dialog: choose Buy anyway and Submit (with Kestrel's 1,000 msat the 7-day total is 3,000 msat, within her limit), and Maya says the simulated payment of 2,000 msat succeeded and Alder shipped 200 of 200.
+
+Then, in the same window:
+
 ```
 I received all 200.
 ```
 
-**Expect:** after the first, a held-order dialog: choose Buy anyway and Submit (with Kestrel's 1,000 msat the 7-day total is 3,000 msat, within her limit), and Maya says the simulated payment of 2,000 msat succeeded and Alder shipped 200 of 200; after the second, a dialog: choose Received and Submit, and Maya says her statement was sent.
+**Expect:** a dialog: choose Received and Submit, and Maya says her statement was sent.
 
 ### Run 15. Maya's window: her card and the Alder receipt
 
@@ -216,11 +236,15 @@ I received all 200.
 Show your History card, then your receipt.
 ```
 
+**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute, never "not final yet"; the receipt says Alder's deal is met so far, not countersigned yet.
+
+Then, in the same window:
+
 ```
 Open your receipt as a page.
 ```
 
-**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute, never "not final yet"; the receipt says Alder's deal is met so far, not countersigned yet; the page reads "Going as agreed so far".
+**Expect:** the page reads "Going as agreed so far".
 
 ### Run 16. Maya's window: the countersign upgrade
 
@@ -228,15 +252,23 @@ Open your receipt as a page.
 Get my deal with Alder countersigned.
 ```
 
+**Expect:** Maya says the demo's countersigner countersigned her records of the deal (it is run by the operator, so it is not independent of the parties). "Not running": start it with step 5 and ask again.
+
+Then, in the same window:
+
 ```
 Show your receipt.
 ```
+
+**Expect:** the countersign line replaces "Not countersigned yet".
+
+Then:
 
 ```
 Open your receipt as a page.
 ```
 
-**Expect:** Maya says the demo's countersigner countersigned her records of the deal (it is run by the operator, so it is not independent of the parties), and the page now shows "Countersigned" passing. "Not running": start it with step 5 and ask again.
+**Expect:** the page now shows "Countersigned" passing.
 
 ### 9. Shut down and reset (after Run 16)
 
@@ -246,7 +278,15 @@ Do this even when you stop for now.
 osascript -e 'quit app "Goose"'; (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset --end-of-run)
 ```
 
-**Expect:** it says it removed the demo's folder. Then `ps -ax | grep -E "[a]rd-demo/|[a]rd-commerce-demo"` prints nothing (it matches only the demo's own processes). More: [After the run](#after-the-run-shut-down-and-reset).
+**Expect:** it says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes; it needs no network. More: [After the run](#after-the-run-shut-down-and-reset).
+
+Then check that nothing of the demo is left running (it matches only the demo's own processes):
+
+```
+ps -ax | grep -E "[a]rd-demo/|[a]rd-commerce-demo"
+```
+
+**Expect:** nothing printed.
 
 ## Appendices
 
