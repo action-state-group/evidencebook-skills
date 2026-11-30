@@ -299,6 +299,7 @@ def test_no_tool_of_the_agent_answers_a_dialog(role):
 # -- the typed reply, when the window cannot show a form (Claude Code ACP) --------------------------------------------
 
 import json as _json
+import threading
 import sqlite3 as _sqlite3
 
 
@@ -358,6 +359,44 @@ def call_typed(monkeypatch, meta):
     real = ds._run_job
     monkeypatch.setattr(ds, "_run_job", lambda job, fn, a, k, c, tok: real(job, fn, a, k, ctx, tok))
     return ard_test_typed()
+
+
+@ds._tool(ds.ROLE)
+def ard_test_search_limit() -> None:
+    """A tool shaped like ard_find_sellers' end: sellers listed, then the Set limit dialog for the amount the ask named,
+    for these tests only."""
+    import limits
+    s = types.SimpleNamespace(pay_lock=threading.Lock(), maya=object(), pack=None)
+    print("found: Seller Two   2,000 msat   listing checks out")
+    sealed = []
+    orig_seal, orig_sealed = limits.seal, limits.sealed
+    limits.seal = lambda maya, limit, said: sealed.append((limit, said))
+    limits.sealed = lambda maya: sealed[-1][0] if sealed else None
+    try:
+        ds._ask_limit(s, 3000, after_search=True)
+    finally:
+        limits.seal, limits.sealed = orig_seal, orig_sealed
+    print(f"sealed: {sealed!r}")
+
+
+def test_the_search_s_limit_dialog_by_typed_reply_returns_the_sellers_then_the_question_and_seals_on_the_exact_reply(
+        monkeypatch, record):
+    # Kimi's round 1 on #572: the search's yes path on the Claude Code route (results, then the question, then the
+    # outcome by ard_confirm with the typed reply sealed beside the dialog's words)
+    no_form(monkeypatch)
+    ctx = types.SimpleNamespace(request_context=types.SimpleNamespace(meta={"agent-session-id": "chat-1"}, session=None),
+                                request_id="1")
+    real = ds._run_job
+    monkeypatch.setattr(ds, "_run_job", lambda job, fn, a, k, c, tok: real(job, fn, a, k, ctx, tok))
+    first = ard_test_search_limit()
+    assert first.startswith("found: Seller Two") and "Set your spending limit to 3,000 msat" in first
+    assert "type exactly: Set limit" in first and "sealed:" not in first
+    record.typed("chat-1", "set limit to 3000")
+    assert 'Your reply was: "set limit to 3000"' in ds.ard_confirm()
+    record.typed("chat-1", "Set limit.")
+    out = ds.ard_confirm()
+    assert "Your spending limit: 3,000 msat for any one order" in out
+    assert "(3000, " in out and "Answered by a typed reply in the chat: Set limit." in out and "Answer: Set limit" in out
 
 
 def test_without_a_form_the_tool_returns_the_question_and_the_exact_reply(monkeypatch, record):

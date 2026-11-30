@@ -245,10 +245,19 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     assert ds.ard_find_sellers("x", 0).startswith("REFUSED: a spending limit is a whole number")
     # another step holds the lock (a payment, or an unanswered dialog): no question queues behind it (Codex, #572)
     monkeypatch.setattr(ds, "dialog_answer", lambda *a, **k: pytest.fail("asked while another step waits"))
+    monkeypatch.setattr(ds, "LIMIT_LOCK_WAIT_S", 0.1)
     with s.pay_lock:
         out = ds.ard_find_sellers("Rin here: 30 lanyards by Monday, under 4,500 msat.", 4500)
-        assert "Another step is waiting for Maya's answer, so no spending limit was asked." in out and "REFUSED" not in out
-        assert ds.ard_set_limit(4500).startswith("REFUSED: Another step is waiting for Maya's answer")
+        assert "Another step is still running or waiting for Maya's answer, so no spending limit was asked." in out
+        assert "REFUSED" not in out
+        assert ds.ard_set_limit(4500).startswith("REFUSED: Another step is still running or waiting for Maya's answer")
+    # a short step (the delivery loop) that lets go within the wait does not cost the person the question
+    import threading as _th
+    monkeypatch.setattr(ds, "LIMIT_LOCK_WAIT_S", 5.0)
+    s.pay_lock.acquire()
+    _th.Timer(0.3, s.pay_lock.release).start()
+    monkeypatch.setattr(ds, "dialog_answer", answer(ds.NO))
+    assert "Maya chose Cancel, so no spending limit was set" in ds.ard_find_sellers("Rin here: 30 lanyards by Monday, under 4,500 msat.", 4500)
 
     # her click: sealed with the words she saw, and every tool reads it; never while a payment holds the lock
     monkeypatch.setattr(ds, "dialog_answer", answer("yes"))

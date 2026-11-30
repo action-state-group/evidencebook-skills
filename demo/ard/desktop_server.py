@@ -908,6 +908,10 @@ def ard_assess() -> None:
             print(f"  {'':18} {caution}")
 
 
+#: How long the limit dialog waits for the lock of another, short step before it says another step is busy.
+LIMIT_LOCK_WAIT_S = 5.0
+
+
 def _ask_limit(s: Session, limit: int, after_search: bool = False) -> None:
     """The Set limit dialog for ``limit``: only the person's own answer in it seals the limit. Asked by ard_set_limit
     and, with no limit set, by ard_find_sellers (``after_search``: the search's results stay, so a no is a line and not
@@ -916,8 +920,10 @@ def _ask_limit(s: Session, limit: int, after_search: bool = False) -> None:
     # never while a payment is checked or waits for her answer under the limit it read (Codex on #361); and never
     # queued behind another step's unanswered dialog (Codex's plan review on #572): the agent would be stuck in this
     # call and could not reach ard_confirm, which collects that dialog
-    if not s.pay_lock.acquire(blocking=False):
-        busy = "Another step is waiting for Maya's answer"
+    # A step that only reads or pays (the delivery loop, ard_pay) lets go within seconds, so the lock is waited for that
+    # long; a step that waits for her answer holds it for minutes, and this call then says so (Kimi's review on #572).
+    if not s.pay_lock.acquire(timeout=LIMIT_LOCK_WAIT_S):
+        busy = "Another step is still running or waiting for Maya's answer"
         if after_search:
             print(f"{busy}, so no spending limit was asked. {no_limit_yet(s)}")
             return

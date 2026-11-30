@@ -92,7 +92,7 @@ def session(monkeypatch):
     maya = FakeMaya()
     s = types.SimpleNamespace(maya=maya, home=None, keys={"alder": "ka", "kestrel": "kk"}, ask="200 badges by Friday",
                               assessed={"alder": _assessment(), "kestrel": _assessment()}, picked={}, declined={},
-                              adjudicator=types.SimpleNamespace(named=dict), rail=None, pay_lock=threading.Lock(),
+                              adjudicator=types.SimpleNamespace(named=dict), rail=None, pay_lock=threading.Lock(), pack=None,
                               deals=[], log=[])
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(ds, "_session", None)
