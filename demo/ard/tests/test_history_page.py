@@ -449,15 +449,16 @@ def test_the_released_script_draws_a_countersigned_slot_with_its_coverage_and_re
 
 
 @pytest.mark.skipif(not os.environ.get("ARD_VIEWER_MAIN"), reason="only a main run builds the script (ARD_VIEWER_MAIN)")
-@pytest.mark.parametrize("stamps, countersigned_line", [
-    ([STAMP, {}], "Another key also signed these records ○ not checked here · 1 of 2"),
-    ([STAMP, STAMP], "Another key also signed these records ✓ passed · 2 of 2"),
-])
-def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, stamps, countersigned_line):
-    """The real script in headless Chrome: Maya's History after the countersign says it (#641), never 0 of 2."""
+@pytest.mark.parametrize("stamps, count", [([STAMP, {}], "1 of 2"), ([STAMP, STAMP], "2 of 2")])
+def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, stamps, count):
+    """The real script in headless Chrome: Maya's History after the countersign counts it (#641), never 0 of 2. The words around
+    the count are the viewer's and change with it (a partly countersigned book read "not checked here" before capsule-viewer
+    #690), so only the countersign line and its count are pinned."""
+    import re
     rows = view([deal(1, role="bought"), deal(2, role="bought")],
                 countersigns={deal(2, role="bought")["deal"]: stamps[0], deal(1, role="bought")["deal"]: stamps[1]},
                 v5={"site": None, "disputes": {"open": 0, "decided": 0}})
     text = _drawn_text(rows, tmp_path)
-    assert countersigned_line in text and "Another key also signed these records ○ not checked here · 0 of 2" not in text
+    line = text[text.index("Another key also signed"):]
+    assert count in line.split("Each deal's own report")[0] and "0 of 2" not in line.split("Each deal's own report")[0]
     assert "or more" not in text  # a 100 sat deal reads as its tier, never as "or more"
