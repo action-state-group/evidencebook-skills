@@ -318,14 +318,16 @@ def limit_question(period: str, limit_msat: int) -> tuple[str, str]:
     return (f"Set your {name}", f"Set your {name} to {msat(limit_msat)}? {what}")
 
 
-def within_limit(price_msat: int, limit_msat: int | None) -> str:
-    """Whether a price fits the person's per-order limit (the per-order caps finding fails only over it); the 7-day total
-    is checked at payment, against the deals she has paid by then. "" with no per-order limit set."""
-    if limit_msat is None:
-        return ""
-    if price_msat <= limit_msat:
-        return f" Within your limit of {msat(limit_msat)} for one order; your 7-day total is checked at payment."
-    return f" Over your limit of {msat(limit_msat)} for one order: the order would wait for your OK at payment."
+def within_limit(price_msat: int, limits: Limits) -> str:
+    """What the assessment says of a price against the person's limits (Sherlock2, #562), by which she set. The per-order
+    caps finding fails only over the per-order limit; the 7-day total is checked at payment, against the deals she has
+    paid by then, only when she set a 7-day limit. "" with no limit set (the pack's tiers speak then)."""
+    if limits.per_order is None:
+        return " No per-order limit of yours; your 7-day total is checked at payment." if limits.weekly is not None else ""
+    if price_msat > limits.per_order:
+        return f" Over your limit of {msat(limits.per_order)} for one order: the order would wait for your OK at payment."
+    week = "your 7-day total is checked at payment." if limits.weekly is not None else "your total over 7 days isn't checked."
+    return f" Within your limit of {msat(limits.per_order)} for one order; {week}"
 
 
 #: A hosted seller is a demo seller run by Action State (the twin's wording, DESIGN.md 3d; the real Sherlock2's review is owed after the

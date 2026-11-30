@@ -775,10 +775,10 @@ def ard_find_sellers(ask: str, per_order_msat: int | None = None, weekly_msat: i
     """Step 1-2: Maya's ask and ARD discovery. Lists the sellers found, each with its price and whether its listing
     checks out. Call this first. ``ask`` is what the person asked for, in their own words, word for word: each deal's
     intent seals it. When the ask names the most they will pay on one order, pass that amount in msat as
-    ``per_order_msat``; when it names the most over the week, as ``weekly_msat``. Pass only the amounts the ask names, each
+    ``per_order_msat``; when it names the most over 7 days, as ``weekly_msat``. Pass only the amounts the ask names, each
     for the limit it names: never copy one amount into the other. When the ask names an amount with no period, pass
     nothing for it: search, show the sellers, then ask the person one question, whether it is the most for any one order
-    or their total over the week, and set the limit they answer with ard_set_limit. For each amount passed whose limit is
+    or their total over 7 days, and set the limit they answer with ard_set_limit. For each amount passed whose limit is
     not yet set, the step asks the person in a dialog whether it is their limit, and only their answer sets it."""
     if not ask.strip():
         raise RuntimeError("pass the person's ask, in their own words")
@@ -911,7 +911,7 @@ def ard_assess() -> None:
         s.assessed[e["id"]] = a
         ceiling = p.ceiling_msat(a.tier) if a.tier else None
         # the limit words only for a seller that can be paid: a pick that is not GO pays nothing (ard_pick)
-        fits = screens.within_limit(a.price_msat, limit.per_order) if a.verdict == "GO" else ""
+        fits = screens.within_limit(a.price_msat, limit) if a.verdict == "GO" else ""
         print(f"  {e['name']:18} {screens.decision_line(a, ev, ceiling)}{'.' if fits else ''}{fits}")
         caution = screens.open_disputes_line(e["name"], ev.card) if a.verdict == "GO" else ""
         if caution:
@@ -981,7 +981,7 @@ def ard_set_limit(per_order_msat: int | None = None, weekly_msat: int | None = N
     """Set or change the person's spending limits, only when they ask for them in their own words (the first limits are
     asked by ard_find_sellers). Never before the search: take the ask, call ard_find_sellers and show the sellers it
     found first. Call this with the amounts the person named in msat, ``per_order_msat`` for the most on one order and
-    ``weekly_msat`` for the most over the week: pass only what they named, each for the limit it names. An amount with
+    ``weekly_msat`` for the most over 7 days: pass only what they named, each for the limit it names. An amount with
     no period is never guessed: ask the person which limit it is, and call this for their answer. It asks them in a dialog in this window for each amount, and only
     their answer there sets that limit. You cannot answer the dialog. If the step hands you a question to show, show it
     word for word, end your turn, and call ard_confirm after the person replies. Once set, it is sealed in their
