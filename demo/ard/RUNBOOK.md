@@ -117,12 +117,12 @@ Three runs to show, each typed by hand in the windows, step numbers as in "The r
 
    6. In Kestrel's window, type `Show my History card.`
 
-      **Expect:** Kestrel's card reads 11 deals and you fell short on 1. If it still says you fell short on none, ask again after a minute.
+      **Expect:** Kestrel's card reads 11 deals and you fell short on 1. Step 5 showed the ruling entered in Kestrel's records, and the card waits (about 30 seconds at most) for the witness to take its fresh stamp, so it counts it.
 
       <details>
       <summary>Exact wording and details (optional)</summary>
 
-      **Exact wording:** "11 deals · you fell short on 1. Disputes others raised about you: 1 decided against you, of 1 decided; 0 open." If it still says "you fell short on none", ask again after a minute.
+      **Exact wording:** "11 deals · you fell short on 1. Disputes others raised about you: 1 decided against you, of 1 decided; 0 open." The ruling is in Kestrel's records by step 5, and the card waits for the witness's fresh stamp.
 
       </details>
 
