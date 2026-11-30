@@ -350,7 +350,7 @@ def test_a_page_for_the_released_viewer_sends_none_of_the_members_it_refuses(may
     assert all("by" not in c and "at" not in c for c in got["checks"])
 
 
-def test_a_page_for_capsule_viewer_main_sends_the_raw_members_and_no_words(maya_page):
+def test_a_page_for_the_main_viewer_sends_the_raw_members_and_no_words(maya_page):
     _, got = maya_page({"deal-0000000000000001": STAMP, "deal-0000000000000002": STAMP}, main=True)
     assert got["disputes"] == {"open": 2, "decided": 4}  # received and raised: no ruling yet / a ruling of any outcome
     assert got["holder"] == {"name": "Maya"}  # a buyer has no site
@@ -407,7 +407,7 @@ def test_the_other_side_is_said_only_from_its_own_agreed_statement(rows, said):
     ([STAMP, {}], "Another key also signed these records ○ not checked here · 1 of 2"),
     ([STAMP, STAMP], "Another key also signed these records ✓ passed · 2 of 2"),
 ])
-def test_capsule_viewer_main_draws_the_countersign_the_history_row_says(tmp_path, stamps, countersigned_line):
+def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, stamps, countersigned_line):
     """The real script in headless Chrome: Maya's History after the countersign says it (#641), never 0 of 2."""
     import re
     import subprocess
