@@ -92,7 +92,7 @@ def test_an_amount_is_a_plain_lower_bound_with_no_band_jargon(amount, said):
 
 
 def rows_of(status, value=None):
-    return [{"owed_by": "counterparty", "status": "ruled", "value": "met"},
+    return [{"owed_by": "counterparty", "status": "agreed", "value": "met"},
             {"owed_by": "holder", "status": status, **({"value": value} if value else {})}]
 
 
@@ -139,13 +139,23 @@ def test_a_ruling_on_the_other_partys_term_is_ruled_for_the_holder_and_said_in_i
     assert (row["result"], row["outcome"]) == ("ruled_for_holder", said)
 
 
+@pytest.mark.parametrize("role, said", [("bought", "Delivery ruled met"), ("provided", "Payment ruled met")])
+def test_a_ruling_that_the_other_partys_term_was_met_settles_the_deal_as_met_in_its_own_words(role, said):
+    # Maya disputed, and the adjudicator ruled the seller's delivery met: her page must not say "waiting" (Sherlock2, #681)
+    rows = [{"owed_by": "counterparty", "status": "ruled", "value": "met"},
+            {"owed_by": "holder", "status": "waiting", "value": "met"}]
+    row = view([deal(1, role=role, rows=rows)])["rows"][0]
+    assert (row["result"], row["outcome"]) == ("met", said)
+
+
 @pytest.mark.parametrize("other, own, result", [
-    ({"status": "ruled", "value": "met"}, {"status": "waiting", "value": "met"}, "open"),  # ruled for the other side
     ({"status": "ruled", "value": "not_met"}, {"status": "ruled", "value": "not_met"}, "ruled_not_met"),  # both failed
+    ({"status": "ruled", "value": "met"}, {"status": "ruled", "value": "met"}, "met"),  # both ruled met: own row decides
     ({"status": "waiting", "value": "met"}, {"status": "waiting", "value": "met"}, "open"),
+    ({"status": "ruled"}, {"status": "waiting", "value": "met"}, "open"),  # a ruling with no value says nothing
     ({"status": "agreed", "value": "not_met"}, {"status": "agreed", "value": "met"}, "met"),  # agreed, no ruling
 ])
-def test_a_ruling_for_the_holder_needs_a_ruling_on_the_other_partys_term_and_none_on_its_own(other, own, result):
+def test_no_ruling_on_the_other_partys_term_or_a_ruling_on_the_holders_own_keeps_the_own_row_result(other, own, result):
     rows = [{"owed_by": "counterparty", **other}, {"owed_by": "holder", **own}]
     assert view([deal(1, role="bought", rows=rows)])["rows"][0]["result"] == result
 

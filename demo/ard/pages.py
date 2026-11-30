@@ -107,13 +107,15 @@ def _own_row(rows: list[dict]) -> dict | None:
     return next((r for r in rows if r.get("owed_by") == "holder"), None)
 
 
-def _ruled_for_holder(rows: list[dict]) -> bool:
-    """The other party's term was ruled not met (the adjudicator's final record, held by both) and this party's own was
-    not ruled: the ruling went this party's way (Sherlock2, #681: the page may say it, as ``ruled_for_holder``)."""
+def _other_ruling(rows: list[dict]) -> str:
+    """The ruling on the other party's term ("met" or "not_met") when this party's own term is not ruled, else "".
+    A ruling is the adjudicator's final record, held by both parties, so this party's page says it (Sherlock2, #681):
+    "not_met" went this party's way (``ruled_for_holder``); "met" settles the deal as met."""
     other = next((r for r in rows if r.get("owed_by") != "holder"), None)
     own = _own_row(rows) or {}
-    return bool(other) and other.get("status") == "ruled" and other.get("value") == "not_met" \
-        and own.get("status") != "ruled"
+    if other and other.get("status") == "ruled" and own.get("status") != "ruled":
+        return other.get("value") if other.get("value") in ("met", "not_met") else ""
+    return ""
 
 
 def _outcome(rows: list[dict], role: str = "") -> str:
@@ -123,8 +125,8 @@ def _outcome(rows: list[dict], role: str = "") -> str:
         return "No term recorded"
     term = TERM.get(role, "Term")
     status, value = row.get("status", ""), row.get("value") or ""
-    if status != "ruled" and _ruled_for_holder(rows):  # a ruling on the other party's term is a final record (#681)
-        return f"{OTHER_TERM.get(role, 'Term')} ruled not met"
+    if _other_ruling(rows):  # a ruling on the other party's term is a final record (#681)
+        return f"{OTHER_TERM.get(role, 'Term')} ruled {_other_ruling(rows).replace('_', ' ')}"
     if status == "ruled":
         return f"{term} ruled " + {"met": "met", "not_met": "not met"}.get(value, "")
     if status in ("agreed", "uncontested") and value == "not_met":
@@ -138,8 +140,8 @@ def _result(rows: list[dict]) -> str:
     if row is None:
         return "not_evaluable"
     status, value = row.get("status", ""), row.get("value") or ""
-    if status != "ruled" and _ruled_for_holder(rows):
-        return "ruled_for_holder"
+    if _other_ruling(rows):
+        return {"met": "met", "not_met": "ruled_for_holder"}[_other_ruling(rows)]
     if status == "ruled":
         return {"met": "met", "not_met": "ruled_not_met"}.get(value, "not_evaluable")
     if status in ("agreed", "uncontested"):
