@@ -209,9 +209,25 @@ def test_no_runbook_line_promises_a_later_read_or_a_page_asked_for_again():
         assert phrase not in text, phrase
 
 
-def test_the_seller_tool_has_one_bound_for_the_checkpoint_and_the_rulings_stamp():
-    """Sherlock2 on PR 650: the checkpoint wait (30 s) and the stamp wait are bounded together, by ENTRY_WAIT_S, which
-    is above the 46 s the witness took under load (#370)."""
-    assert ds.ENTRY_WAIT_S >= 60 > 46
-    import inspect
-    assert "_await_ruling_stamps(sel.party, stop)" in inspect.getsource(ds.ard_seller_activity)
+def test_the_seller_tool_has_one_bound_for_the_checkpoint_and_the_rulings_stamp(monkeypatch):
+    """Sherlock2 on PR 650: the checkpoint wait and the stamp wait share ENTRY_WAIT_S, so a ruling whose stamp never
+    comes ends the whole tool at the bound, not a bound after the checkpoint wait."""
+    import threading
+    from types import SimpleNamespace
+    assert ds.ENTRY_WAIT_S >= 60 > 46  # above the 46 s the witness took under load (#370)
+    clock = SimpleNamespace(now=0.0)
+    sel = flow.SellerAgent.__new__(flow.SellerAgent)
+    sel.log, sel._lock, sel.label, sel.name, sel.home = [], threading.Lock(), "Kestrel Print", "kestrel", Path("/x")
+    sel.party = SellerParty()
+    sel.party.wait_checkpoint = lambda seconds=0, say=None: clock.__setattr__("now", clock.now + 30) or {}
+    monkeypatch.setattr(ds, "time", SimpleNamespace(monotonic=lambda: clock.now,
+                                                    sleep=lambda s: clock.__setattr__("now", clock.now + max(s, 1))))
+    monkeypatch.setattr(ds, "seller", lambda: sel)
+    monkeypatch.setattr(flow, "rulings_entered", lambda p: {"deal-fedcba9876543210": ""})
+    monkeypatch.setattr(receipt, "read_report", lambda p, d: {"report": {"rows": []}})
+    monkeypatch.setattr(screens, "ruled_for_seller", lambda rep, stamped, rec: ["ruled"])
+    monkeypatch.setattr(flow, "delivery_record", lambda p, d: None)
+    monkeypatch.setattr(flow, "read_card", lambda b: (
+        {"outcomes": {"of": 10, "held": 10, "did_not_hold": 0, "undecided": 0}}, {"anchor_time": AT}, None))
+    ds.ard_seller_activity()
+    assert clock.now <= ds.ENTRY_WAIT_S + 1, clock.now
