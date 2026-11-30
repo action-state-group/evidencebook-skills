@@ -786,7 +786,9 @@ def ard_find_sellers(ask: str, per_order_msat: int | None = None, weekly_msat: i
     for the limit it names: never copy one amount into the other. When the ask names an amount with no period, pass
     nothing for it: search, show the sellers, then ask the person one question, whether it is the most for any one order
     or their total over 7 days, and set the limit they answer with ard_set_limit. For each amount passed whose limit is
-    not yet set, the step asks the person in a dialog whether it is their limit, and only their answer sets it."""
+    not yet set, the step asks the person in a dialog whether it is their limit, and only their answer sets it. After a
+    limit is set here, tell the person what the limit is now and end your turn: one yes sets one limit and nothing
+    more, so wait for their next request."""
     if not ask.strip():
         raise RuntimeError("pass the person's ask, in their own words")
     proposed = _proposed(per_order_msat, weekly_msat)

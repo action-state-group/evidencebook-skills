@@ -328,7 +328,9 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     assert out.endswith("Your spending limits: 4,500 msat for any one order; 4,800 msat in total over 7 days. Each payment "
                         "is checked against them.")
     # one yes sets one limit and nothing more (#413): said in the tool's description, never in its result (#642)
-    assert "wait for their next request" in " ".join(ds.ard_set_limit.__doc__.split()) and "wait for her next request" not in out
+    for tool in (ds.ard_set_limit, ds.ard_find_sellers):  # both ask the limit dialog
+        assert "wait for their next request" in " ".join(tool.__doc__.split())
+    assert "wait for her next request" not in out
     assert ds.NO_LIMIT_TO_SET not in ds.ard_find_sellers(s.ask)  # set: no question again
     before = len(dialogs)
     ds.ard_find_sellers(s.ask, 9000, 9500)  # both are set: the search never asks again, and never changes them
