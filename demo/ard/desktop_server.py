@@ -1106,6 +1106,9 @@ def ard_pay(seller: str) -> None:
                                "was paid. " + declined_next(name) + ("" if how == NO else " Never say she declined it."))
         if held is not None:
             print(screens.rules_approved(held.reasons, held.over_limit))
+            # the skill asks for the reasons after an approval too, and without this line the agent left them out (#591)
+            print("Tell Maya, before the rest, every reason the Everyday Rules gave, each on its own line, in these words:\n"
+                  + "\n".join(screens.reason_lines(held.reasons)))
         deal, payment = made
         s.deals.append(deal)
         who = ("the simulated rail paid it (no money moved)" if not _real() else "the buyer's wallet paid it")

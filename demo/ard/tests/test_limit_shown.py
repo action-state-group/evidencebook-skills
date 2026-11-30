@@ -380,7 +380,7 @@ def test_a_scripted_payment_reads_the_confirmed_limit_too(monkeypatch):
     assert pinned == [limits.Limits(750, 750)]
 
 
-def _held_pay(monkeypatch, how, hold=True):
+def _held_pay(monkeypatch, how, hold=True, approved=False):
     """ard_pay on an order the Everyday Rules hold, its question answered ``how``: the over-limit run of the RUNBOOK's
     spending-limit section (three reasons), as Steven's hand run of 2026-11-26 reached it. With ``hold=False``, the same
     order's plain payment question, no rule holding it. ``ds.session().asked`` lists every dialog opened."""
@@ -407,9 +407,28 @@ def _held_pay(monkeypatch, how, hold=True):
             ask(buyer.Question(screens.HELD_TITLE, "text", "Buy anyway", "Don't buy", held))
         else:
             ask(buyer.Question("Approve this payment", "text", "Pay", "Cancel"))
+        if approved:  # the person approved: the deal is made and paid; its delivery is then refused, which ends the call early
+            return (types.SimpleNamespace(seller="alder"), types.SimpleNamespace(invoice_msat=2000, status="paid", fee_msat=0))
         return None
+
+    def await_delivery(*a):
+        raise ds.pt.Refused("no delivery in this test")
     monkeypatch.setattr(buyer, "open_and_pay", open_and_pay)
+    monkeypatch.setattr(buyer, "await_delivery", await_delivery)
+    s.deals = []
     return ds.ard_pay("alder"), held
+
+
+def test_buy_anyway_on_a_held_order_has_maya_tell_every_reason_too(monkeypatch):
+    """#591: the skill asks for the reasons after an approval as well, and the approved answer carried them only inside one
+    sentence, so the agent left them out: the answer now has the reason lines, in order, each on its own line."""
+    import desktop_server as ds
+
+    out, held = _held_pay(monkeypatch, "yes", approved=True)
+    assert screens.rules_approved(held.reasons, held.over_limit) in out
+    assert ("Tell Maya, before the rest, every reason the Everyday Rules gave, each on its own line, in these words:\n"
+            + "\n".join(screens.reason_lines(held.reasons))) in out
+    assert "REFUSED" not in out.split("Tell Maya, before")[0]
 
 
 def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch):
