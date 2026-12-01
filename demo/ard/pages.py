@@ -310,7 +310,10 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
         if v5.get("disputes") is not None:
             out["disputes"] = v5["disputes"]
         for c in checks:  # who ran a check and when is said only for a check that passed
-            if c["status"] == "pass":
+            # The witness check stays unnamed, so the page draws it "reported, not checked here" as the receipt does: the
+            # receipt page cannot check a witness receipt (it is in the book, not the copy), so a page saying "passed" for the
+            # same stamp made a person read the two as opposite findings (evidencebook-skills#656).
+            if c["status"] == "pass" and c["id"] != "witness":
                 # card_page verifies the card it has just cut and reads each deal's report in this build, so built_at is when
                 # those ran; the countersign check says the stamp's own time (the latest of the rows')
                 at = max((r["second_signature"].get("at", "") for r in rows), default="") if c["id"] == "second_signature" else ""
