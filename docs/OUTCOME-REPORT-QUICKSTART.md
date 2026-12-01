@@ -101,14 +101,14 @@ A person who wants different criteria edits
 `packs/airline-support-outcomes/pack-source.yaml` (tier, wording, the
 `not_applicable_verdict` / `within_fare_rules_recomputed` /
 `done_in_full_refusal_aware` switches, the report template) and recompiles it.
-`--out` names the `demo/<pack>` directory the compiler writes into:
+`--out` names the directory the compiler writes into, beside the pack's source:
 
 ```console
 $ python3 scripts/pack_compile.py compile packs/airline-support-outcomes/pack-source.yaml \
     --out packs/airline-support-outcomes/compiled
 ```
 
-Recompiling the unmodified pack source reproduces the committed `demo/` files
+Recompiling the unmodified pack source reproduces the committed `compiled/` files
 byte for byte. That is the whole edit-and-rerun loop.
 
 ## 3. Set the Jev key (real runs only)

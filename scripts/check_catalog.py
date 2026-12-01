@@ -67,8 +67,8 @@ def _scope(source):
     return scope.get("kind") if isinstance(scope, dict) and scope.get("kind") else DEFAULT_SCOPE
 
 
-def _rel(path):
-    return path.relative_to(ROOT).as_posix()
+def _rel(path, root=ROOT):
+    return path.relative_to(root).as_posix()
 
 
 def _derive_from_source(root, directory, problems):
@@ -78,9 +78,9 @@ def _derive_from_source(root, directory, problems):
     source = pack_compile.load_source(text)
     issues = pack_compile.validate_source(source, directory)
     if issues:
-        problems.append(f"{_rel(source_path)} does not validate: {issues}")
+        problems.append(f"{_rel(source_path, root)} does not validate: {issues}")
         return None
-    out_rel = f"{_rel(directory)}/compiled"
+    out_rel = f"{_rel(directory, root)}/compiled"
     committed = directory / "compiled"
     with tempfile.TemporaryDirectory() as tmp:
         out = pathlib.Path(tmp) / "compiled"
@@ -92,31 +92,34 @@ def _derive_from_source(root, directory, problems):
         for name in sorted(fresh.keys() & have.keys()):
             if fresh[name] != have[name]:
                 problems.append(f"{out_rel}/{name} is not what `scripts/pack_compile.py compile "
-                                f"{_rel(source_path)} --out {out_rel}` writes")
+                                f"{_rel(source_path, root)} --out {out_rel}` writes")
         if "pack-definition.json" in fresh and source.get("scope", {}).get("kind") == "live":
             digest = json.loads(fresh["pack-definition.json"])["definition_digest"]
         else:
             digest = summary.get("definition_digest") or summary.get("pack_source_digest")
     return {
-        "path": _rel(directory), "id": source["pack_id"], "version": str(source["pack_version"]),
+        "path": _rel(directory, root), "id": source["pack_id"], "version": str(source["pack_version"]),
         "scope": _scope(source), "definition_digest": digest,
-        "source": _rel(source_path), "compiled": out_rel,
+        "source": _rel(source_path, root), "compiled": out_rel,
     }
 
 
-def derive(root=ROOT):
-    """Every pack's derived facts, and the problems found while deriving them."""
+def derive(root=ROOT, names=None):
+    """Every pack's derived facts, and the problems found while deriving them. `names` limits it to
+    those pack directories (a test points `root` at a copy of one pack)."""
     problems, facts = [], []
     for directory in sorted(p for p in (root / "packs").iterdir() if p.is_dir()):
         name = directory.name
+        if names is not None and name not in names:
+            continue
         if (directory / "pack-source.yaml").is_file():
             entry = _derive_from_source(root, directory, problems)
         elif name in COMPILED_ONLY:
             compiled = directory / "compiled" / "compiled.json"
             spec = json.loads(compiled.read_text())
-            entry = {"path": _rel(directory), "id": spec["contract"], "version": str(spec.get("contract_version") or "1"),
+            entry = {"path": _rel(directory, root), "id": spec["contract"], "version": str(spec.get("contract_version") or "1"),
                      "scope": DEFAULT_SCOPE, "definition_digest": sha256_file(compiled),
-                     "source": None, "compiled": _rel(directory / "compiled")}
+                     "source": None, "compiled": _rel(directory / "compiled", root)}
         elif name in PACK_DOCUMENT:
             document = directory / PACK_DOCUMENT[name]
             pack = json.loads(document.read_text())
@@ -124,20 +127,20 @@ def derive(root=ROOT):
                 scope, digest = "admission", sha256_file(document)
             else:
                 scope, digest = "report", _canonical_digest(pack)
-            entry = {"path": _rel(directory), "id": pack["pack_id"], "version": str(pack["pack_version"]),
+            entry = {"path": _rel(directory, root), "id": pack["pack_id"], "version": str(pack["pack_version"]),
                      "scope": scope, "definition_digest": digest,
-                     "source": None, "compiled": _rel(document)}
+                     "source": None, "compiled": _rel(document, root)}
         else:
             problems.append(f"packs/{name} is a pack directory this check does not know how to read: it has "
                             "no pack-source.yaml and is not listed in COMPILED_ONLY or PACK_DOCUMENT")
             continue
         if entry:
             facts.append(entry)
-    for name in packs_module.SPEC_PACKS:
+    for name in (packs_module.SPEC_PACKS if names is None else ()):
         path = root / "scripts" / "specs" / f"{name}.yaml"
         spec = yaml.safe_load(path.read_text())
-        facts.append({"path": _rel(path), "id": spec["id"], "version": str(spec["version"]), "scope": "report-spec",
-                      "definition_digest": sha256_file(path), "source": _rel(path), "compiled": None})
+        facts.append({"path": _rel(path, root), "id": spec["id"], "version": str(spec["version"]), "scope": "report-spec",
+                      "definition_digest": sha256_file(path), "source": _rel(path, root), "compiled": None})
     return facts, problems
 
 

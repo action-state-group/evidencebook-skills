@@ -6,7 +6,9 @@ which is the CI job that fails a pull request whose catalog and packs disagree.
 import copy
 import json
 import pathlib
+import shutil
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -92,13 +94,15 @@ class CatalogChecksFail(unittest.TestCase):
         self.assertTrue(any("listed twice" in x for x in problems), problems)
 
     def test_a_compiled_file_that_is_not_what_the_compiler_writes(self):
-        target = ROOT / "packs" / "eu-ai-act-obligations" / "compiled" / "judge-prompt.md"
-        original = target.read_bytes()
-        try:
-            target.write_bytes(original + b"\nedited by hand\n")
-            _, problems = check_catalog.derive()
-        finally:
-            target.write_bytes(original)
+        # On a copy of one pack: the committed tree is never edited, so a concurrent job cannot read it altered.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            shutil.copytree(ROOT / "packs" / "eu-ai-act-obligations", root / "packs" / "eu-ai-act-obligations")
+            _, problems = check_catalog.derive(root, names=["eu-ai-act-obligations"])
+            self.assertEqual(problems, [])
+            target = root / "packs" / "eu-ai-act-obligations" / "compiled" / "judge-prompt.md"
+            target.write_bytes(target.read_bytes() + b"\nedited by hand\n")
+            _, problems = check_catalog.derive(root, names=["eu-ai-act-obligations"])
         self.assertTrue(any("judge-prompt.md" in x and "pack_compile.py compile" in x for x in problems), problems)
 
 

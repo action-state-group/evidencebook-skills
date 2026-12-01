@@ -235,5 +235,5 @@ checks both. What it does not show:
 | `export_walkthrough.py`, `walkthrough/` | The walkthrough's data file and page. |
 | `goose_judge.py` | The default judge command: the Goose provider's model answers each criterion. |
 | `sample/task-40-2026-11-24/` | One recorded case from a run of the steps above, laid out as the scripts write it: the offer and agreement, transcript, tool calls, spans, the evaluator's verdict, and under `report/` the sealed report, both bundles, their verify results and `report.html`. `walkthrough/data.js` is exported from it. |
-| `admission/pack-definition.json` | The demo admission pack: one row, the customer is not deny-listed. Demo only. |
+| `../../packs/airline-support-admission/pack-definition.json` | The demo admission pack: one row, the customer is not deny-listed. Demo only. |
 | `tests/` | Unit tests (`uv run --group dev pytest -q tests`). |
