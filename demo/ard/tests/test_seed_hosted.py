@@ -80,3 +80,88 @@ def test_mayas_unseeded_window_names_the_seed_of_its_own_path(monkeypatch, tmp_p
     monkeypatch.setenv("ARD_SELLERS", sellers)
     with pytest.raises(RuntimeError, match=re.escape(says)):
         ds._seeded()
+
+
+def test_runbook_dns_quotes_the_lines_a_hosted_guest_sees():
+    """RUNBOOK-DNS.md quotes the listing, card and key-limit lines as the code says them (the hand run of PR 681 found them stale)."""
+    from pathlib import Path
+
+    import screens
+    text = " ".join((Path(__file__).resolve().parents[1] / "RUNBOOK-DNS.md").read_text().split())
+    for line in (screens.hosted_demo_note("kestrel"), screens.sample_note("alder"), screens.HOSTED_CARD_NOTE.strip(),
+                 screens.HOSTED_KEY_LIMIT, screens.HOSTED_NO_DISPUTE):
+        assert " ".join(line.split()) in text, line
+
+
+def _hosted_dns(monkeypatch, theirs, mine="a" * 40):
+    """DNS names both sellers at hosted endpoints, each image built from ``theirs[seller]``; this computer's build is ``mine``."""
+    import buyer
+    import dnsaid
+    import stage
+    hosted = {n: f"https://{n}-svc.yzhang.io/mcp" for n in stage.MCP_PORTS}
+    monkeypatch.setattr(dnsaid, "discover", lambda ports, command=None: dnsaid.Decision("dns-aid", hosted, hosted=set(hosted)))
+    monkeypatch.setattr(buyer, "local_deal_commit", lambda: mine)
+    monkeypatch.setattr(buyer, "seller_build_commit", lambda origin: theirs.get(origin.split("//")[1].split("-svc")[0]))
+
+
+def test_the_hosted_build_check_stops_on_a_different_build_and_passes_the_same_or_an_unknown_one(monkeypatch):
+    import finder
+    _hosted_dns(monkeypatch, {"alder": "a" * 40, "kestrel": "b" * 40})
+    said = finder.hosted_build_problem()
+    assert said.startswith("The hosted demo sellers run the deal software built from evidencebook bbbbbbb, and this computer's is "
+                           "built from aaaaaaa") and "set-up without --main" in said
+    _hosted_dns(monkeypatch, {"alder": "a" * 40, "kestrel": "a" * 40})
+    assert finder.hosted_build_problem() is None
+    _hosted_dns(monkeypatch, {"alder": None, "kestrel": "a" * 40})  # unknown is not a difference
+    assert finder.hosted_build_problem() is None
+    _hosted_dns(monkeypatch, {"alder": "b" * 40, "kestrel": "b" * 40}, mine=None)
+    assert finder.hosted_build_problem() is None
+
+
+def test_no_hosted_sellers_in_dns_is_left_to_discovery(monkeypatch):
+    import dnsaid
+    import finder
+    monkeypatch.setattr(dnsaid, "discover", lambda ports, command=None: dnsaid.Decision("registry", reasons=["DNS returned nothing"]))
+    assert finder.hosted_build_problem() is None
+
+
+def test_demo_seed_and_run_hosted_stop_before_anything_on_a_different_build(monkeypatch, capsys, tmp_path):
+    import demo
+    _hosted_dns(monkeypatch, {"alder": "b" * 40, "kestrel": "b" * 40})
+    monkeypatch.setattr(demo.seeding, "seed_hosted", lambda home: (_ for _ in ()).throw(AssertionError("nothing is made")))
+    monkeypatch.setattr(demo.packs, "engine", lambda: None)
+    monkeypatch.setattr(demo.packs, "skills_checkout", lambda: None)
+    monkeypatch.setattr(demo, "Script", lambda *a, **k: (_ for _ in ()).throw(AssertionError("nothing starts")))
+    monkeypatch.setenv("ARD_HOME", str(tmp_path))
+    monkeypatch.setenv("ARD_SELLERS", "local")  # both commands set it for --hosted: setenv first so the test restores it
+    assert demo.main(["seed", "--hosted"]) == 2
+    monkeypatch.setattr(demo.pt, "Party", lambda home, name: __import__("types").SimpleNamespace(exists=True))
+    assert demo.main(["run", "--hosted"]) == 2
+    out = capsys.readouterr().out
+    assert out.count("The hosted demo sellers run the deal software built from evidencebook bbbbbbb") == 2
+
+
+def _open_windows():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("open_windows_566", Path(__file__).resolve().parents[1] / "goose" / "open-windows.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_open_windows_hosted_refuses_without_mayas_profile_or_on_a_different_build(monkeypatch, capsys, tmp_path):
+    ow = _open_windows()
+    monkeypatch.setenv("ARD_HOME", str(tmp_path))
+    monkeypatch.setenv("ARD_SELLERS", "local")  # main sets it from the flag: setenv first so the test restores it
+    monkeypatch.setattr(ow.envhelp, "message", lambda *a, **k: None)
+    monkeypatch.setattr(ow, "launch_goose", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Goose does not start")))
+    monkeypatch.setattr(ow.reset, "goose_running", lambda: False)
+    assert ow.main(["--rail", "fake", "--hosted"]) == 2
+    out = capsys.readouterr()
+    assert out.err.strip() == "no profile for Maya yet: run `python demo.py seed --hosted` first" and "Opening" not in out.out
+    import party
+    monkeypatch.setattr(party.Party, "exists", property(lambda self: True))
+    _hosted_dns(monkeypatch, {"alder": "b" * 40, "kestrel": "b" * 40})
+    assert ow.main(["--rail", "fake", "--hosted"]) == 2
+    assert capsys.readouterr().err.startswith("The hosted demo sellers run the deal software built from evidencebook bbbbbbb")

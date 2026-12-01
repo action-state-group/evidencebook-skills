@@ -321,6 +321,7 @@ def test_hosted_flag_opens_only_maya_and_hands_the_choice_to_her_recipe(calls, m
     import os
     monkeypatch.setenv("ARD_SELLERS", "local")  # registers the restore: main() sets the variable in this process
     monkeypatch.delenv("ARD_SELLERS")
+    monkeypatch.setattr(ow, "hosted_problem", lambda home: None)  # Maya's profile and the build: test_seed_hosted.py (#566)
     assert ow.main(["--rail", "fake", "--hosted"]) == 0
     assert os.environ["ARD_SELLERS"] == "hosted"
     real = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location(

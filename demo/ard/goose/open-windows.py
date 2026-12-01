@@ -590,6 +590,20 @@ RUNNING = ("Goose Desktop is running: quit it first (osascript -e 'quit app \"Go
            "open-windows.py starts its own Goose on {root}, so the demo never changes your own Goose settings.")
 
 
+def hosted_problem(home: Path) -> str | None:
+    """What stops Maya's window for the hosted sellers before Goose starts, as ``demo.py run --hosted`` says it: no profile for
+    her yet (``demo.py seed --hosted`` makes it), or a build of the deal software the hosted sellers would refuse
+    (finder.hosted_build_problem, evidencebook-skills#566)."""
+    import _paths
+    _paths.setup()
+    import finder
+    import party
+    from cast import BUYER
+    if not party.Party(home, BUYER).exists:
+        return "no profile for Maya yet: run `python demo.py seed --hosted` first"
+    return finder.hosted_build_problem()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="open-windows.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=envhelp.help_text({"windows": "open-windows.py"}))
@@ -608,8 +622,6 @@ def main(argv: list[str] | None = None) -> int:
         if args.only not in (None, "maya"):
             ap.error("--hosted opens Maya's window only: the hosted sellers run elsewhere")
         args.only = "maya"
-        print("Opening Maya's window for the hosted sellers: she finds Alder Print Co. and Kestrel Print through DNS-AID (yzhang.io), "
-              "buys one deal on the simulated rail (no money moves), and there are no disputes in this run.")
     root = goose_root()
     home = Path(os.environ.get("ARD_HOME", reset.DEFAULT_HOME)).expanduser()
     if root.resolve() == home.resolve() or home.resolve() in root.resolve().parents:
@@ -627,9 +639,15 @@ def main(argv: list[str] | None = None) -> int:
     if gap := envhelp.message("open-windows.py", "fake" if args.show else args.rail, as_command="windows"):
         print(gap + "\n(open-windows.py --help lists every variable.)", file=sys.stderr)
         return 2
+    if args.hosted and not args.show and (problem := hosted_problem(home)):  # before Goose starts: nothing is opened (#566)
+        print(problem, file=sys.stderr)
+        return 2
     if not args.show and reset.goose_running():
         print(RUNNING.format(root=root), file=sys.stderr)
         return 2
+    if args.hosted:  # once nothing stops it: never "Opening" and then a refusal
+        print("Opening Maya's window for the hosted sellers: she finds Alder Print Co. and Kestrel Print through DNS-AID (yzhang.io), "
+              "buys one deal on the simulated rail (no money moves), and there are no disputes in this run.")
     roles = [args.only] if args.only else ["alder", "kestrel", "adjudicator", "maya"]  # Maya last: hers is the front window
     if args.show:
         for role in roles:

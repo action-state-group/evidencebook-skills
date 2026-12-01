@@ -347,6 +347,15 @@ def hosted_demo_note(seller: str) -> str:
             f"{HOSTED_GUEST_DEAL_LIMIT} guest deals it is replaced by a new demo seller with fresh records, so a deal made here may no longer be on its card.")
 
 
+def hosted_build_mismatch(mine: str, theirs: str) -> str:
+    """Before anything starts on the hosted path: this computer's deal software is another build than the hosted sellers' (a set-up
+    with --main, or a release the sellers are not on yet), so they would refuse its payment (evidencebook-skills#566)."""
+    return (f"The hosted demo sellers run the deal software built from evidencebook {theirs[:7]}, and this computer's is built from "
+            f"{mine[:7]}, so they would refuse your payment. Nothing was started. The hosted path needs the release set-up: run the "
+            "set-up without --main, then this command again. If you already have the latest release, the demo sellers are being "
+            "updated: try again later.")
+
+
 #: After a guest's deal with a hosted seller: where it stands, and what this demo cannot show.
 HOSTED_AFTER_DEAL = ("Your deal is on this seller's card within about a minute, counted as still open to dispute for 7 days. If nobody "
                      "disputes it, it counts as final after that; this demo cannot show you that, and the seller may be replaced "

@@ -3,8 +3,9 @@
 """The ARD two-seller demo: Maya buys 200 conference badges twice from sellers found through ARD.
 
     python demo.py seed            # once, before anyone watches: the sample history (15 + 10 deals), under a minute
-    python demo.py seed --hosted   # the hosted-sellers path (RUNBOOK-DNS.md): Maya's profile only, in about a second
+    python demo.py seed --hosted   # the hosted-sellers path (RUNBOOK-DNS.md, release set-up only): Maya's profile only
     python demo.py run [--rail lightning]
+    python demo.py run --hosted    # the hosted-sellers path in this terminal: one deal on the simulated rail, no dispute
     python demo.py reset           # stop the demo's processes, forget the home, clear Goose's recipe trust
 
 Deal 1: Maya picks Kestrel Print, the cheaper seller; Kestrel's own delivery record says 150 of 200 badges; Maya
@@ -267,6 +268,11 @@ class Script:
 
 def cmd_seed(args) -> int:
     home = Path(os.environ.get("ARD_HOME", args.home)).expanduser()
+    if args.hosted:
+        os.environ["ARD_SELLERS"] = "hosted"  # as cmd_run: the build check looks the hosted sellers up (dnsaid.sellers)
+        if problem := finder.hosted_build_problem():  # before anything is made: a payment would be refused (#566)
+            print(problem)
+            return 2
     (seeding.seed_hosted if args.hosted else seeding.seed)(home)
     return 0
 
@@ -288,6 +294,9 @@ def cmd_run(args) -> int:
         return 2
     if args.hosted:
         os.environ["ARD_SELLERS"] = "hosted"  # the same internal choice open-windows.py --hosted makes (dnsaid.sellers)
+        if problem := finder.hosted_build_problem():  # before the stage starts: its payment would be refused (#566)
+            print(problem)
+            return 2
     try:
         s = Script(home, pay.from_env(args.rail), args.auto, real, hosted=args.hosted)
     except (RuntimeError, OSError) as exc:  # a port the stage needs is taken (another demo on this Mac), not a bug to read a traceback for
