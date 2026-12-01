@@ -205,10 +205,16 @@ mkdir -p "$DEMO/keys"
 PUB=$(capsulectl key generate --output "$DEMO/keys/airline.ed25519" \
       | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
 
+CKEY="$DEMO/keys/airline-checkpoint.ed25519"   # the book signs checkpoints with a second key
+CPUB=$(capsulectl key generate --output "$CKEY" \
+       | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
 capsulectl profile create --name airlinedemo --type jsonl --jsonl-path "$DEMO/store" \
   --namespace tau2 --log-id tau2-airline-20260910 --log book --operator tau2-demo \
-  --signing-key-file "$DEMO/keys/airline.ed25519" --trusted-key "$PUB"
-capsulectl store init --profile airlinedemo
+  --signing-key-file "$DEMO/keys/airline.ed25519" --trusted-key "$PUB" \
+  --checkpoint-signing-key-file "$CKEY" --checkpoint-trusted-key "$CPUB"
+# one book over the store's whole history (a `store init` alone splits a new store by month)
+capsulectl book window init --profile airlinedemo --period none
+capsulectl store init --profile airlinedemo   # generates + pins store_id into the profile
 
 # what got stored (safe to show: identity + backend + key-file PATHS, not the seed)
 cat "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
@@ -235,7 +241,7 @@ python3 "$EC/demo/quickstart/tau2_reader.py" cases --plan "$DEMO/tau2" \
 for f in "$DEMO"/tau2/requests/*.json; do capsulectl publish --profile airlinedemo --request "$f" >/dev/null; done
 
 capsulectl cll list --profile airlinedemo --after 0 --limit 1000 \
-  | python3 -c 'import sys,json;print("CLL entries:",len([e for e in json.load(sys.stdin)["entries"] if e["record_type"]=="published_capsule"]))'
+  | python3 -c 'import sys,json;print("CLL entries:",len(json.load(sys.stdin)["entries"]))'
 ```
 
 Expected: `CLL entries: 50`, each case carrying `provenance_mode: backfilled` and the pass's `import_batch`.
@@ -246,8 +252,8 @@ Capsule IDs are content-addressed, and now include the pass's `imported_at`, so 
 ## Demo B · read one back — signed & verifiable  *(live)*
 
 ```sh
-# the first published Capsule id (task 0)
-ID=$(capsulectl cll list --profile airlinedemo --after 0 --through 1 \
+# the first published Capsule id (task 0; the import record is sequence 1)
+ID=$(capsulectl cll list --profile airlinedemo --after 0 --limit 1 \
      | python3 -c 'import sys,json;print(json.load(sys.stdin)["entries"][0]["capsule_id"])')
 
 capsulectl get    --profile airlinedemo --capsule-id "$ID" --raw --output rec.json
@@ -276,9 +282,9 @@ Compilation is a short **dialog** (full script in `DEMO.md`):
 2. **Run the generated skill** — `selection=(1,2]` → verifies the seq-2 Capsule
    (task 1), reads the **declared** desired outcome by `task_id`,
    extracts the **agent** outcome from the transcript in a separate context, judges
-   the axes, and **publishes a `case-evaluation/v1` Capsule at seq 51**.
+   the axes, and **publishes a `case-evaluation/v1` Capsule at seq 52**.
 
-Only *after* B3 has run does seq 51 exist; then read the report back like any Capsule:
+Only *after* B3 has run does seq 52 exist; then read the report back like any Capsule:
 
 ```sh
 capsulectl cll list --profile airlinedemo --after 50 --through 51
@@ -345,20 +351,14 @@ reports are selected by type + axes digest + cohort, not a fixed seq window.)
 ## Checkpoint the CLL  *(live, offline — no witness)*
 
 ```sh
-CKEY="$DEMO/keys/airline-checkpoint.ed25519"
-CPUB=$(capsulectl key generate --output "$CKEY" \
-       | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
-
-capsulectl profile update --profile airlinedemo \
-  --checkpoint-signing-key-file "$CKEY" --checkpoint-trusted-key "$CPUB"
-
+# (the profile already holds the checkpoint key B1 gave it)
 # NO-WITNESS path: create is LOCAL only (no endpoint configured). To WITNESS the same
 # MMR size instead, SKIP this create — the next slide sets the endpoint FIRST, because a
 # delivery is enqueued only by the first create at a size after the endpoint is set.
 capsulectl cll checkpoint create --profile airlinedemo
-# with the 50 backfilled entries: {"checkpoint":97,"indexed_sequence":50,"statement":"<COSE>"}
-# `checkpoint` is the MMR size (2*n - popcount(n)), not the entry count; if B3 has
-# appended seq 51 it is 98/51.
+# with the import record and the 50 entries: {"checkpoint":102,"indexed_sequence":53,"statement":"<COSE>"}
+# `checkpoint` is the MMR size (2*n - popcount(n)) over the log's leaves, not the entry count;
+# it grows when B3 appends.
 ```
 
 *Offline vs witnessed are alternative paths for a given MMR size — don't create the same size twice.*
@@ -391,7 +391,7 @@ run here; `publish` above would append the airline checkpoint to the **live** pu
 log — a permanent record, so run it deliberately. (The retail log *was* delivered live:
 `state=verified`, countersigned at witness `tree_size 1062→1063` — a pinned run in git
 history.) A delivery is enqueued only by the **first `create` at a size after the
-endpoint is set**, so target a fresh size (run B3 → seq 51 → MMR 98) or append an entry.
+endpoint is set**, so target a fresh size (run B3, which appends seq 52) or append an entry.
 
 ---
 
@@ -430,8 +430,8 @@ Content-addressed + **bound** payload → offline verify. Recomputing digests ag
 recomputed too), or confirming **who** signed it, needs the pinned trusted key.
 
 ```sh
-# re-select the seq-1 Capsule (independent of whether B3 ran)
-ID=$(capsulectl cll list --profile airlinedemo --after 0 --through 1 \
+# re-select the first Capsule (task 0) (independent of whether B3 ran)
+ID=$(capsulectl cll list --profile airlinedemo --after 0 --limit 1 \
      | python3 -c 'import sys,json;print(json.load(sys.stdin)["entries"][0]["capsule_id"])')
 capsulectl get    --profile airlinedemo --capsule-id "$ID" --raw --output rec.json
 capsulectl verify --profile airlinedemo --capsule rec.json          # exit 0

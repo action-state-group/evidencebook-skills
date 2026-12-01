@@ -103,18 +103,25 @@ mkdir -p "$DEMO/keys"
 # generate the producer signing key (CLI writes the seed file 0600; prints the public key)
 PUB=$(capsulectl key generate --output "$DEMO/keys/airline.ed25519" \
       | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
+# the book signs its checkpoints with a second key, distinct from the producer key
+CKEY="$DEMO/keys/airline-checkpoint.ed25519"
+CPUB=$(capsulectl key generate --output "$CKEY" \
+       | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
 
 # a JSONL profile: `capsulectl book backfill run` (B2) commits its import records to the profile's book
 capsulectl profile create --name airlinedemo --type jsonl --jsonl-path "$DEMO/store" \
   --namespace tau2 --log-id tau2-airline-20260910 --log book --operator tau2-demo \
-  --signing-key-file "$DEMO/keys/airline.ed25519" --trusted-key "$PUB"
+  --signing-key-file "$DEMO/keys/airline.ed25519" --trusted-key "$PUB" \
+  --checkpoint-signing-key-file "$CKEY" --checkpoint-trusted-key "$CPUB"
+# one book over the store's whole history (a `store init` alone splits a new store by month)
+capsulectl book window init --profile airlinedemo --period none
 capsulectl store init --profile airlinedemo   # generates + pins store_id into the profile
 
 # inspect what the profile stored (safe to print: identity, backend, key-file PATHS)
 cat "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
 # name/type/log_id/namespace, connection.database (the store folder),
 # signing.file (path to the 0600 seed — NOT the secret itself),
-# trusted_keys (producer public key), checkpoint.* (added later in C1/C2)
+# trusted_keys (producer public key), checkpoint.* (the checkpoint key; the witness endpoint is added in C2)
 ```
 
 The JSONL store keeps the artifacts, the CLL log and the evidence book (where the
@@ -152,10 +159,10 @@ python3 "$EC/demo/quickstart/tau2_reader.py" cases --plan "$DEMO/tau2" \
 # publish every imported interaction (one per task) as one CLL entry
 for f in "$DEMO"/tau2/requests/*.json; do capsulectl publish --profile airlinedemo --request "$f" >/dev/null; done
 capsulectl cll list --profile airlinedemo --after 0 --limit 1000 \
-  | python3 -c 'import sys,json;print("CLL entries:",len([e for e in json.load(sys.stdin)["entries"] if e["record_type"]=="published_capsule"]))'
+  | python3 -c 'import sys,json;print("CLL entries:",len(json.load(sys.stdin)["entries"]))'
 ```
 
-The airline file imports **50 tasks** → 50 CLL entries. A Capsule's ID is
+The airline file imports **50 tasks** → 50 CLL entries (sequence 2 to 51: the pass's import record is sequence 1 and is listed only with `--all`). A Capsule's ID is
 content-addressed (JCS over the metadata and payload digest), and its metadata now
 carries the pass's `import_batch` and `imported_at`, so the IDs belong to this
 import: another pass makes other IDs for the same simulations. CLL sequence follows
@@ -227,20 +234,20 @@ is independent of B1/B2; the CLL that the run step below reads is the one B1/B2 
 
 > **You:** Run the generated tau2-airline evaluation skill from
 > `~/.local/share/evaluation-bundles/airline-investigation/`. Inputs:
-> `profile=airlinedemo`, `selection=(1,2]`,
+> `profile=airlinedemo`, `selection=(2,3]`,
 > `dataset_path=~/GitHub/tau2-bench/data/tau2/domains/airline/tasks.json`,
 > `run_dir=~/.local/share/evaluation-runs/tau2-airline-eval/run`.
 
-It enumerates the CLL, `get --raw` + `verify`s the seq-2 Capsule (task 1),
+It enumerates the CLL, `get --raw` + `verify`s the seq-3 Capsule (task 1),
 reads the declared desired outcome by `payload.case.task_id` in one isolated context,
 extracts the agent outcome from the transcript in another, judges the axes, publishes
-the `case-evaluation/v1` Capsule at **seq 51**, and reads it back.
+the `case-evaluation/v1` Capsule at **seq 52**, and reads it back.
 
 Read the published report back like any capsule:
 
 ```sh
-capsulectl cll list --profile airlinedemo --after 50 --through 51
-ID=$(capsulectl cll list --profile airlinedemo --after 50 --through 51 | python3 -c 'import sys,json;e=json.load(sys.stdin)["entries"];print(e[-1]["capsule_id"] if e else "")')
+capsulectl cll list --profile airlinedemo --after 51 --through 52
+ID=$(capsulectl cll list --profile airlinedemo --after 51 --through 52 | python3 -c 'import sys,json;e=json.load(sys.stdin)["entries"];print(e[-1]["capsule_id"] if e else "")')
 capsulectl get --profile airlinedemo --capsule-id "$ID"
 ```
 
@@ -274,14 +281,14 @@ itself signed, checkpointable and witnessable.
 > **You:** Now run that aggregation skill: `profile=airlinedemo`, over this run's
 > `case-evaluation/v1` Capsules. Select them by **type + shared axes digest +
 > cohort**, not by a fixed sequence window — a full 50-case run appends its reports
-> after the 50 backfilled entries, but any earlier one-case B3 report shifts those
+> after the 50 imported entries, but any earlier one-case B3 report shifts those
 > positions. Reduce the axis judgments across cases under one cohort with unique
 > case/trial dedup, and publish one `evaluation-summary/v1` Capsule.
 
 ```sh
 # the appended evaluation reports — filter to case-evaluation/v1 with this bundle's
-# axes digest; don't assume a fixed seq window (seq 51+ only if nothing else appended)
-capsulectl cll list --profile airlinedemo --after 50 --limit 1000
+# axes digest; don't assume a fixed seq window (seq 52+ only if nothing else appended)
+capsulectl cll list --profile airlinedemo --after 51 --limit 1000
 ```
 
 Aggregating all 50 airline tasks means 50 per-case judge runs first (paid). The
@@ -293,28 +300,23 @@ long as its contributing set (cohort + unique case/trial keys) is recorded.
 ## Checkpointing and witnessing the CLL
 
 `publish`/`cll append` only append entries — they do not witness or checkpoint.
-Anchoring the log is a separate, explicit `cll checkpoint` step. This applies to
+Anchoring the log is a separate, explicit `cll checkpoint` step. (The sizes and sequence numbers quoted from
+C2 on are from the earlier run of this demo on a SQLite CLL, 50 entries and MMR size 97; the same steps on the
+JSONL CLL of B1 give the sizes C1 prints.) This applies to
 any CLL (JSONL `airlinedemo` here, or the MySQL `investigations` profile).
 
 ### C1. Local checkpoint (offline, no witness)
 
 A checkpoint needs a *checkpoint* signing key (distinct from the producer signing
-key), and that key must be trusted:
+key), and that key must be trusted. B1 gave the profile one; for another profile,
+generate it and add it with `capsulectl profile update --profile NAME
+--checkpoint-signing-key-file KEY --checkpoint-trusted-key PUBLIC`.
 
 ```sh
-umask 077
-CKEY=~/.local/share/evaluation-runs/tau2-airline-eval/keys/airline-checkpoint.ed25519
-mkdir -p "$(dirname "$CKEY")"
-CPUB=$(capsulectl key generate --output "$CKEY" \
-       | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
-
-capsulectl profile update --profile airlinedemo \
-  --checkpoint-signing-key-file "$CKEY" --checkpoint-trusted-key "$CPUB"
-
 CP=$(capsulectl cll checkpoint create --profile airlinedemo); echo "$CP"
-# after B1+B2 (50 entries): {"checkpoint":97,"indexed_sequence":50,"statement":"<base64 COSE>", ...}
-# checkpoint is the MMR size (2*n - popcount(n)), not the entry count; running B3
-# appends sequence 51 and makes it 98 / 51.
+# after B1+B2 (the import record and 50 entries): {"checkpoint":102,"indexed_sequence":53,"statement":"<base64 COSE>", ...}
+# checkpoint is the MMR size (2*n - popcount(n)) over the log's leaves (the 50 entries, the import
+# record and the index roots), not the entry count; running B3 appends more and makes it larger.
 ```
 
 With no endpoint configured, `create` is fully local: it builds and COSE-signs the
@@ -467,7 +469,7 @@ signature regardless. Uses the airline CLL from B1/B2.
 ### D1. Positive — a genuine Capsule verifies
 
 ```sh
-ID=$(capsulectl cll list --profile airlinedemo --after 0 --through 1 \
+ID=$(capsulectl cll list --profile airlinedemo --after 0 --limit 1 \
      | python3 -c 'import sys,json;print(json.load(sys.stdin)["entries"][0]["capsule_id"])')
 capsulectl get    --profile airlinedemo --capsule-id "$ID" --raw --output rec.json
 capsulectl verify --profile airlinedemo --capsule rec.json ; echo "exit=$?"
