@@ -4,8 +4,6 @@ Run a two-seller shopping deal on your own Mac, in four Goose windows: Maya (the
 
 You need a Mac on Apple silicon with an internet connection and its password, and a model for the agents (a Claude Code subscription, else a ChatGPT account, else an API key). Do the steps in order; each is one command or line to paste and what to expect. If a screen differs from an Expect line, stop at that step and note which one.
 
-This guide runs evidencebook-skills main. The other repositories are not pinned here: for a person outside Action State the set-up installs the latest published capsulectl release when it runs, with its evidencebook checkout and the latest capsule-engine, and records what it resolved in `~/ard-demo/resolved.txt`. The page descriptions below are for capsule-viewer main, the build `--main` installs; the release set-up's pages word and lay out the same facts differently. Versions the guide was checked at: capsule-anchor e117b23 (the demo's countersigner), Goose Desktop 1.59.2, Claude Code ACP adapter 0.108.0 (Claude Code ACP only), real rail: ln-pay-local 4b936bb.
-
 ## The steps
 
 ### 1. Set up, once
@@ -92,7 +90,13 @@ In each window open Extensions (the icon under the chat box).
 
 ### Before you type
 
-Every step names the window to type in (Cmd+\` moves between windows); each takes 30 to 60 s. A dialog appears under that window's chat: choose the answer under "Your answer" and click Submit (in the tiled windows the form may sit partly under the window's top bar: scroll the chat until you see both "Your answer" and Submit; with Claude Code ACP the window cannot show the form: Maya shows the dialog's words with the exact reply that says yes, for example "To answer Buy anyway, type exactly: Buy anyway"; type it as your next message, or the other answer exactly, Cancel or Don't buy. Any other reply changes nothing and the question stays open; capitals, spaces and a closing full stop do not matter). A form waits 5 minutes and a typed reply 10; after that the safe choice stands and Maya says nothing was paid: ask for the step again. Only an answer given in the window counts: the window's agent cannot see or answer a dialog. Run these steps yourself: an agent with screen control could answer a dialog itself.
+Every step names the window to type in (Cmd+` moves between windows). A step can take up to a minute while the witness stamps: wait for the answer.
+
+- A dialog appears under that window's chat: choose the answer under "Your answer" and click Submit. In the tiled windows the form may sit partly under the window's top bar: scroll the chat until you see both "Your answer" and Submit.
+- With Claude Code ACP the window cannot show the form. Maya shows the dialog's words and the exact reply that says yes (for example "To answer Buy anyway, type exactly: Buy anyway"): type it as your next message, or the other answer exactly (Cancel or Don't buy). Any other reply changes nothing and the question stays open; capitals, spaces and a closing full stop do not matter.
+- A form waits 5 minutes and a typed reply 10; after that the safe choice stands and Maya says nothing was paid: ask for the step again.
+- Only an answer given in the window counts, and the window's agent cannot see or answer a dialog. Run these steps yourself: an agent with screen control could answer a dialog itself.
+- A receipt or card page opens in your browser. If Maya prints a file path instead ("written (not opened): <path>"), open that path in your browser.
 
 ### Run 1. Maya's window: the opening line
 
@@ -152,7 +156,7 @@ Only 150 arrived. Dispute the delivery.
 Show my History card.
 ```
 
-**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; the card waits up to about 30 seconds for the witness's stamp, so nothing to retype; with a slower witness it counts only the stamped deals and says how many wait). In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
+**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; with a slow witness the card counts only the stamped deals and says how many wait). In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
 
 Then, in the same window:
 
@@ -168,7 +172,7 @@ What happened with the buyer since then?
 Show me the case.
 ```
 
-**Expect:** Maya and Kestrel have both answered, the case lines say the adjudicator is not independent of the parties, the agent answers in its own words (at most two sentences, with the ruling id), and it already shows its ruling against Kestrel Print made without a person (the tool waits for it, up to about 30 seconds; see [Troubleshooting 3](#troubleshooting) if it still says "Not ruled yet" or "no answer yet").
+**Expect:** Maya and Kestrel have both answered, the case lines say the adjudicator is not independent of the parties, the agent answers in its own words (at most two sentences, with the ruling id), and it already shows its ruling against Kestrel Print made without a person (if it still says "Not ruled yet" or "no answer yet": [Troubleshooting 3](#troubleshooting)).
 
 ### Run 10. Adjudicator's window: the ruling
 
@@ -186,7 +190,7 @@ Check whether each party entered the ruling in its own records.
 
 Ask in the adjudicator's window, not Maya's: there she can only say she cannot confirm Kestrel Print's side.
 
-**Expect:** the tool's lines say the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it; the agent says in at most two sentences of its own whether each party entered it (the time-stamp and the witness stay in the tool's lines) (the tool waits for the stamps, up to about 60 seconds; a line that still says "not time-stamped yet" or "has not sent their book back yet" is what is pending, and is the answer).
+**Expect:** the tool's lines say the ruling was time-stamped by the witness and Maya and Kestrel Print each entered it; the agent says in at most two sentences of its own whether each party entered it (the time-stamp and the witness stay in the tool's lines). A line that still says "not time-stamped yet" or "has not sent their book back yet" is what is pending, and is the answer.
 
 Then, in Kestrel's window:
 
@@ -242,7 +246,7 @@ I received all 200.
 Show your History card, then your receipt.
 ```
 
-**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute, never "not final yet"; the receipt says Alder's deal is met so far and still open to dispute, signed by both sides, time-stamped by the witness, not countersigned yet, and paid on a simulated rail with no real money. With a witness slower than about 30 seconds the card counts only the deals the witness has time-stamped and says how many wait ("1 more deal not counted yet: waiting for a time-stamp."): that is what is pending, not a failure.
+**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute, never "not final yet"; the receipt says Alder's deal is met so far and still open to dispute, signed by both sides, time-stamped by the witness, not countersigned yet, and paid on a simulated rail with no real money. With a slow witness the card counts only the stamped deals and says how many wait ("1 more deal not counted yet: waiting for a time-stamp."): that is what is pending, not a failure.
 
 Then, in the same window:
 
@@ -322,6 +326,12 @@ Shows that a seller cannot stall a dispute by going silent: the buyer already ho
 5. **A window says a step is "not done yet (the reason is in agent.log); trying again", or shows an error.** It keeps trying on its own. The error is in `~/.config/ard-commerce-demo/<maya|alder|kestrel|adjudicator>/agent.log` (under `$ARD_HOME` if you set it).
 6. **A window shows nothing new.** Bring it to the front (Cmd+`).
 7. **Quit Goose and come back without a reset.** Run the command of step 6 again: the windows open with their earlier history and nothing is paid twice. To run deal 1 again, reset (step 3) and seed (step 4) first.
+8. **Goose or the model misbehaves and you still need to show the deal.** Run both deals and the countersign upgrade in one terminal, without Goose (start the countersigner first, step 5; Enter moves on, each dialog is a yes or no at the prompt, Ctrl-C ends it):
+
+   ```
+   (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py run --rail fake)
+   ```
+9. **You used this guide before 2026-11-19.** Its set-up changed your own Goose: the provider became Claude Code ACP and the extensions were switched off in `~/.config/goose/config.yaml`, and it replaced your global `claude-agent-acp` adapter. In your normal Goose set your provider back in Settings, Models and switch your extensions back on; if you know which adapter version you had, `npm install -g @agentclientprotocol/claude-agent-acp@<that version>` (one ACP client stopped working above 0.94.0). The demo now uses its own Goose settings folder and its own adapter under `~/ard-demo/acp`.
 
 ## Real rail
 
@@ -398,3 +408,7 @@ A separate path that moves real bitcoin on Lightning mainnet: do a full run on t
    ```
 
    **Expect:** it says it removed the demo's folder (and stopped the local witness, if you used one), and the tmux screens close.
+
+## Versions
+
+This guide runs evidencebook-skills main. The other repositories are not pinned here: for a person outside Action State the set-up installs the latest published capsulectl release when it runs, with its evidencebook checkout and the latest capsule-engine, and records what it resolved in `~/ard-demo/resolved.txt`. The page descriptions above are for capsule-viewer main, the build `--main` installs; the release set-up's pages word and lay out the same facts differently. Versions the guide was checked at: capsule-anchor e117b23 (the demo's countersigner), Goose Desktop 1.59.2, Claude Code ACP adapter 0.108.0 (Claude Code ACP only), real rail: ln-pay-local 4b936bb.

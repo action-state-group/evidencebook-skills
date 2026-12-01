@@ -16,14 +16,14 @@ Do steps 1 to 4 of [RUNBOOK.md](RUNBOOK.md) as written (set-up, the three paths,
 (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/goose/open-windows.py --rail fake --hosted)
 ```
 
-Then do steps 7 and 8 of RUNBOOK.md for Maya's window.
+Then do steps 7 and 8 of RUNBOOK.md for Maya's window. When you are done, shut down with step 9 of RUNBOOK.md.
 
 ## The run
 
 Type in Maya's window, with these differences from Runs 1 to 6 and 13 of [RUNBOOK.md](RUNBOOK.md):
 
 1. Runs 1 and 2. **Expect:** Maya's agent says first "found through DNS-AID: the dns-aid client read TXT _index._agents.yzhang.io, SVCB alder.yzhang.io, SVCB kestrel.yzhang.io", then that the sellers are demo sellers run by Action State, not independent businesses, that the witness is Action State's, that the payment rail is simulated and that disputes are not in the guest run. She finds both sellers and sets your limits as in Run 2. Each seller's listing says: "Demo seller run by Action State, not an independent business. Payment is simulated and no money moves; its first 10 deals (Kestrel; Alder 15) are sample history made before the guest run. It is replaced after 100 guest deals."
-2. Runs 3 to 6 with the seller you pick, then ask "Open your receipt as a page." (the request of Run 13). The seller takes your deal over HTTPS, signed with your own deal key. Skip every step about a dispute, the adjudicator, the sellers' windows and a ruling (Runs 7 to 12, 14 and 15).
+2. Runs 3 to 6 with the seller you pick, then ask "Open your receipt as a page." (the request of Run 13). The seller takes your deal over HTTPS, signed with your own deal key. Skip every step about a dispute, the adjudicator, the sellers' windows and a ruling (Runs 7 to 12 and 14 to 16: with no countersigner there is nothing for Run 16 to upgrade).
 3. About a minute after the witness stamps your deal, ask for the seller's History card again: it counts your deal, as still open to dispute for 7 days.
 
 The sellers also refuse a fourth deal from one key in 24 hours ("This demo seller takes 3 deals in 24 hours from one buyer key; try again later.") and, at their limit, a new deal ("This demo seller has reached its limit of 100 guest deals. A new demo seller, with a new key and fresh records, replaces it; try again once it is listed."). If you quit Maya's window and open it again with `--hosted`, it keeps the hosted endpoints her last search verified.
