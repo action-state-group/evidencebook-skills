@@ -8,7 +8,13 @@ You choose this path with `--hosted` on the command that opens Maya's window. Wi
 
 ## Set up
 
-Do steps 1 to 4 of [RUNBOOK.md](RUNBOOK.md) as written (set-up, the three paths, quit Goose and reset, the sample history). Maya's window needs the profile the seed makes; the sellers' sample history it also makes is not used here, so you need not wait the two minutes, and you skip step 5 (the countersigner).
+Do steps 1 to 3 of [RUNBOOK.md](RUNBOOK.md) as written (set-up, the three paths, quit Goose and reset). Instead of its step 4, make Maya's profile:
+
+```
+(cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py seed --hosted)
+```
+
+**Expect:** "Maya's profile is made", in a few seconds. It makes only Maya's profile: the hosted sellers bring their own sample history, so no local seller, sample deal or witness stamp is made, and there is nothing to wait for before opening her window. Skip step 5 of RUNBOOK.md (the countersigner).
 
 ## Open Maya's window
 

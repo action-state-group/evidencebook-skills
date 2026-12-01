@@ -3,6 +3,7 @@
 """The ARD two-seller demo: Maya buys 200 conference badges twice from sellers found through ARD.
 
     python demo.py seed            # once, before anyone watches: the sample history (15 + 10 deals), under a minute
+    python demo.py seed --hosted   # the hosted-sellers path (RUNBOOK-DNS.md): Maya's profile only, in seconds
     python demo.py run [--rail lightning]
     python demo.py reset           # stop the demo's processes, forget the home, clear Goose's recipe trust
 
@@ -36,7 +37,8 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--end-of-run", action="store_true", help="reset only: shutting a run down, so main is not refreshed")
     ap.add_argument("--rail", choices=["fake", "lightning", "local"], default="fake")
     ap.add_argument("--auto", action="store_true", help="no pauses; every question answered yes (simulated rail only)")
-    ap.add_argument("--hosted", action="store_true", help="run: the hosted-sellers path (RUNBOOK-DNS.md) in this terminal: Maya finds "
+    ap.add_argument("--hosted", action="store_true", help="the hosted-sellers path (RUNBOOK-DNS.md). seed: make Maya's profile only "
+                    "(the hosted sellers' sample history is their own). run: in this terminal, Maya finds "
                     "the sellers through DNS-AID, buys one deal on the simulated rail and the run ends there (no dispute, no second deal)")
     return ap
 
@@ -264,7 +266,8 @@ class Script:
 
 
 def cmd_seed(args) -> int:
-    seeding.seed(Path(os.environ.get("ARD_HOME", args.home)).expanduser())
+    home = Path(os.environ.get("ARD_HOME", args.home)).expanduser()
+    (seeding.seed_hosted if args.hosted else seeding.seed)(home)
     return 0
 
 
