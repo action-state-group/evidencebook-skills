@@ -129,8 +129,8 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
         assert "not in a code block and not quoted" in _recipe(ow.link(role, "fake"))["prompt"]
         assert "never type any of the tools' lines yourself" in _recipe(ow.link(role, "fake"))["prompt"]
         assert "at most two plain sentences, no list, no bold and no heading" in _recipe(ow.link(role, "fake"))["prompt"]
-        # #466: no "demo" and no comment on a tool's line, in every reply of the session
-        assert "never the word demo, and no comment on a tool's line" in _recipe(ow.link(role, "fake"))["prompt"]
+        # #466: no word for the kind of run (the first message may not say "demo" itself) and no comment on a tool's line, in every reply of the session
+        assert "never say what kind of run this is, and no comment on a tool's line" in _recipe(ow.link(role, "fake"))["prompt"]
     # the adjudicator answers in its own words after the tools' lines (Ethan's ruling on #643, replacing #613's
     # no-sentence rule): at most two sentences, the ruling id, no pasted lines; and still nothing of its own about its
     # independence
