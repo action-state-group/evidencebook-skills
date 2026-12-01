@@ -74,7 +74,13 @@ Takes under a minute; open the windows (step 6) at least two minutes after it en
 (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/goose/open-windows.py --rail fake)
 ```
 
-**Expect:** four Goose windows in quarters, and the terminal prints "tiled the four windows in quarters" (stacked instead: click Maya's window, then Window, Move & Resize, then Quarters under Arrange). A window opens each card and receipt page in your browser when you ask for one. The first time, allow macOS's two prompts (System Events, Accessibility).
+**Expect:** four Goose windows in quarters, and the terminal prints "tiled the four windows in quarters" (or it prints "could not tile"). A window opens each card and receipt page in your browser when you ask for one. The first time, allow macOS's two prompts (System Events, Accessibility).
+
+If the windows are stacked or overlap, run this line; it opens nothing and puts the four windows back in quarters:
+
+```
+osascript -e 'tell application "System Events" to set frontmost of process "Goose" to true' -e 'tell application "System Events" to tell process "Goose" to click (first menu item of menu "Move & Resize" of menu item "Move & Resize" of menu "Window" of menu bar 1 whose name is "Quarters" and enabled is true)'
+```
 
 ### 7. Click Trust and Execute in every window
 

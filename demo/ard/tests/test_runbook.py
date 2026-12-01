@@ -85,3 +85,16 @@ def test_run_13_names_the_page_as_it_appears():
     """#660: the page Maya opens is the receipt, not a "Deal report"."""
     assert "a receipt page for Kestrel" in _run(13)
     assert "Deal report" not in RUNBOOK
+
+
+def test_step_6_recovery_line_is_the_one_open_windows_prints():
+    """#660: the line that puts overlapping windows back in quarters is open-windows.py's own TILE command, as the
+    script prints it after a failed tile, so the RUNBOOK and the script cannot drift apart."""
+    import importlib.util
+    import shlex
+    spec = importlib.util.spec_from_file_location("open_windows", Path(__file__).resolve().parents[1] / "goose" / "open-windows.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    step = re.search(r"^### 6\. .*?(?=^### )", RUNBOOK, re.M | re.S).group(0)
+    assert f"```\n{shlex.join(mod.TILE)}\n```" in step
+    assert "Quarters under Arrange" not in step
