@@ -136,7 +136,10 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
         prompt = _recipe(ow.link(role, "fake"))["prompt"]
         assert ("If you are asked whether money moved or how a deal came about (sample history or made in this run), answer "
                 "only with the tool's own line.") in prompt
-        assert "real" not in prompt.lower(), prompt
+        # #704's hand run: Kestrel still said "no actual deal exists yet", so the facts clause names the words too
+        facts = ow.PARTIES[role]["facts"]
+        assert "as your tools do: sample history, or made in this run, and never call a deal real, actual or not real." in facts
+        assert "real" not in prompt.lower(), prompt  # the first message itself never uses the word
     # the adjudicator answers in its own words after the tools' lines (Ethan's ruling on #643, replacing #613's
     # no-sentence rule): at most two sentences, the ruling id, no pasted lines; and still nothing of its own about its
     # independence
