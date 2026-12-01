@@ -64,6 +64,7 @@ import party as pt  # noqa: E402
 import pay  # noqa: E402
 import screens  # noqa: E402
 import stage  # noqa: E402
+import wire  # noqa: E402
 from cast import ADJUDICATOR, BUYER, SELLERS  # noqa: E402
 
 ROLE = os.environ.get("ARD_ROLE", "maya")
@@ -1482,9 +1483,15 @@ def _settle(a: adj.Adjudicator, cases: list[dict]) -> list[dict]:
 def _sent_line(raw: dict) -> None:
     """Whether the ruling went to both parties, or its stamp is still being asked for."""
     r = raw["ruling"]
-    if r:
-        print("Sent to both parties; each enters it in its own records.")
-    if r and pt.witnessed() and not adj.stamped(_home(), raw["deal_id"]):
+    if not r:
+        return
+    # sent only once both parties were handed it (Adjudicator._send_ruling writes the mark last): a ruling is sealed before
+    # stamp() waits for the witness and sends it, and a failed send is sent again by the window's loop (resume)
+    if not wire.path(_home(), ADJUDICATOR, raw["deal_id"], "ruling-sent").is_file():
+        print(NOT_SENT_LINE)
+        return
+    print("Sent to both parties; each enters it in its own records.")
+    if pt.witnessed() and not adj.stamped(_home(), raw["deal_id"]):
         # how long, in words that hold at today's pins: a timed-out delivery backs off up to an hour (capsulectl), and the
         # demo's stamp (deal tick) has no early retry yet (capsule-cli#690); no promise beyond that (#685)
         print(SLOW_STAMP_LINE)
@@ -1495,6 +1502,10 @@ def _sent_line(raw: dict) -> None:
 SLOW_STAMP_LINE = ("Its time-stamp is not taken yet. While this window is open it keeps asking the witness and sends the ruling "
                    "again with its time-stamp once the witness takes it. After the witness has been slow, that can take up to "
                    "an hour.")
+
+#: A ruling sealed but not handed to the parties yet: stamp() first waits a few seconds for the witness (Codex on #681).
+NOT_SENT_LINE = ("Not sent to the parties yet: this window sends it to both in a few seconds, with its time-stamp if the "
+                 "witness has taken it by then. Ask again to see it sent.")
 
 #: How long ard_case waits for the window's loop to rule a case whose answers are both in.
 CASE_WAIT_S = 30

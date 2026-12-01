@@ -177,15 +177,33 @@ def test_runbook_quotes_the_slow_witness_line_of_runs_9_and_10():
     assert text.count(ds.SLOW_STAMP_LINE) == 2 and "up to an hour" in ds.SLOW_STAMP_LINE
 
 
-@pytest.mark.parametrize("stamped", [False, True])
-def test_the_ruling_is_said_sent_and_a_pending_stamp_promises_no_time_it_cannot_keep(monkeypatch, capsys, stamped):
+@pytest.mark.parametrize("sent, stamped", [(False, False), (True, False), (True, True)])
+def test_the_ruling_is_said_sent_only_once_sent_and_a_pending_stamp_promises_no_time_it_cannot_keep(
+        monkeypatch, capsys, tmp_path, sent, stamped):
+    """#685, and Codex on PR 681: a sealed ruling is not called sent before both parties were handed it."""
     import desktop_server as ds
+    import wire
+    from cast import ADJUDICATOR
+    monkeypatch.setenv("ARD_HOME", str(tmp_path))
     monkeypatch.setattr(ds.pt, "witnessed", lambda: True)
     monkeypatch.setattr(ds.adj, "stamped", lambda home, deal: stamped)
-    ds._sent_line({"ruling": {"row": "x"}, "deal_id": "deal-0123456789"})
+    deal = "deal-0123456789"
+    if sent:
+        wire.send_json(tmp_path, ADJUDICATOR, deal, "ruling-sent", {"at": "now"})
+    ds._sent_line({"ruling": {"row": "x"}, "deal_id": deal})
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == "Sent to both parties; each enters it in its own records."
-    assert out[1:] == ([] if stamped else [ds.SLOW_STAMP_LINE])
+    if not sent:
+        assert out == [ds.NOT_SENT_LINE]
+    else:
+        assert out == ["Sent to both parties; each enters it in its own records."] + ([] if stamped else [ds.SLOW_STAMP_LINE])
+
+
+def test_runbook_quotes_the_not_sent_line():
+    from pathlib import Path
+
+    import desktop_server as ds
+    text = " ".join((Path(__file__).resolve().parents[1] / "RUNBOOK.md").read_text().split())
+    assert text.count(ds.NOT_SENT_LINE) == 2
 
 
 def test_a_ruling_line_never_starts_with_the_local_witness_name(monkeypatch):
