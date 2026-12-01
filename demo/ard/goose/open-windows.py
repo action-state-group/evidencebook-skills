@@ -116,7 +116,13 @@ def instructions(role: str, rail: str, env=None) -> str:
     body, commit = skill_text(p["skill"])
     facts = p["facts"]
     if p["skill"] == "buy-with-evidence":  # the skill's required input: it has no default registry
-        facts += f" The ARD registry to search is {registry_url(env)} (a local stand-in registry, run by the operator); referrals stay off."
+        src = os.environ if env is None else env
+        if (src.get("ARD_SELLERS") or "local").strip().lower() == "hosted":  # dnsaid.sellers: the hosted path searches DNS-AID
+            facts += (f" The ARD search is DNS-AID on {src.get('ARD_DNSAID_DOMAIN') or 'yzhang.io'}: ard_find_sellers looks the "
+                      "hosted sellers up there (demo sellers run by Action State); no registry on this computer is searched; "
+                      "referrals stay off.")
+        else:
+            facts += f" The ARD registry to search is {registry_url(env)} (a local stand-in registry, run by the operator); referrals stay off."
     pays = ("This run pays over real Lightning: real money moves." if rail in ("lightning", "local")
             else "This run's payment rail is simulated: no money moves.")
     at = f" at evidencebook-skills {commit}" if commit else ""
@@ -295,6 +301,21 @@ def _tile_once() -> tuple[bool, str, bool]:
     return False, why, False
 
 
+def screen_locked() -> bool:
+    """Whether this Mac's screen is locked (the console session's ``CGSSessionScreenIsLocked`` in ``ioreg``): no window
+    can be tiled then, whatever the permissions, so a failed tile is not blamed on Accessibility (PR 681's hand run).
+    False when it cannot be read."""
+    try:
+        out = subprocess.run(["ioreg", "-n", "Root", "-d1"], capture_output=True, text=True, timeout=10,
+                             stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return '"CGSSessionScreenIsLocked"=Yes' in out
+
+
+LOCKED = "this Mac's screen is locked. Unlock it, then run the line below to tile again (no new windows)."
+
+
 def tile(say=lambda line: print(line, file=sys.stderr)) -> str | None:
     """Tile the four windows with Maya in front, trying again every :data:`RETRY_S` seconds :data:`RETRIES` times
     (time to allow the permission macOS asks for, or for the last window to open); None once the windows read back side
@@ -303,10 +324,13 @@ def tile(say=lambda line: print(line, file=sys.stderr)) -> str | None:
         tiled, why, grant = _tile_once()
         if tiled:
             return None
+        locked = screen_locked()
         if attempt < RETRIES:
-            say(f"could not tile the windows yet ({why}); trying again in {RETRY_S} s"
-                + (": allow the access macOS asks for." if grant else "."))
+            say(f"could not tile the windows yet ({'the screen is locked' if locked else why}); trying again in {RETRY_S} s"
+                + (": allow the access macOS asks for." if grant and not locked else "."))
             time.sleep(RETRY_S)
+    if locked:
+        return "could not tile the windows: " + LOCKED + "\n\n" + shlex.join(TILE)
     return f"could not tile the windows ({why}). " + (GRANT if grant else "") + MANUAL + "\n\n" + shlex.join(TILE)
 
 
@@ -599,7 +623,7 @@ def hosted_problem(home: Path) -> str | None:
     import finder
     import party
     from cast import BUYER
-    if not party.Party(home, BUYER).exists:
+    if not party.profile_exists(home, BUYER):  # makes nothing: a refusal leaves no folder behind
         return "no profile for Maya yet: run `python demo.py seed --hosted` first"
     return finder.hosted_build_problem()
 

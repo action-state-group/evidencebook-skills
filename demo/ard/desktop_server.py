@@ -101,7 +101,7 @@ def _lock(role: str) -> object:
 
 
 def _seeded() -> None:
-    if not pt.Party(_home(), BUYER).exists:
+    if not pt.profile_exists(_home(), BUYER):
         if dnsaid.sellers() == "hosted":  # the hosted path's seed makes Maya's profile only (#566)
             raise RuntimeError("no profile for Maya yet: run `python demo.py seed --hosted` first")
         raise RuntimeError("no sample history yet: run `python demo.py seed` first")

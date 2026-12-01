@@ -47,6 +47,7 @@ def test_an_unseeded_run_names_the_seed_of_its_own_path(monkeypatch, capsys, tmp
     monkeypatch.setenv("ARD_SELLERS", "local")  # cmd_run sets it for --hosted: setenv first so the test restores it
     assert demo.main(["run", *flags]) == 2
     assert capsys.readouterr().out.strip() == says
+    assert not any(tmp_path.iterdir())  # the refusal made no folder (PR 681's hand run)
 
 
 @pytest.mark.parametrize("flags, says", [([], "`demo.py seed` to start over"), (["--hosted"], "`demo.py seed --hosted` to start over")])
@@ -67,7 +68,7 @@ def test_an_interrupted_run_names_the_seed_of_its_own_path(monkeypatch, capsys, 
     monkeypatch.setattr(demo, "Script", Interrupted)
     monkeypatch.setattr(demo.packs, "engine", lambda: None)
     monkeypatch.setattr(demo.packs, "skills_checkout", lambda: None)
-    monkeypatch.setattr(demo.pt, "Party", lambda home, name: SimpleNamespace(exists=True))
+    monkeypatch.setattr(demo.pt, "profile_exists", lambda home, name: True)
     monkeypatch.setattr(demo.pay, "from_env", lambda rail: None)
     monkeypatch.setenv("ARD_SELLERS", "local")
     assert demo.main(["run", *flags, "--home", str(tmp_path)]) == 130
@@ -136,7 +137,7 @@ def test_demo_seed_and_run_hosted_stop_before_anything_on_a_different_build(monk
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
     monkeypatch.setenv("ARD_SELLERS", "local")  # both commands set it for --hosted: setenv first so the test restores it
     assert demo.main(["seed", "--hosted"]) == 2
-    monkeypatch.setattr(demo.pt, "Party", lambda home, name: __import__("types").SimpleNamespace(exists=True))
+    monkeypatch.setattr(demo.pt, "profile_exists", lambda home, name: True)
     assert demo.main(["run", "--hosted"]) == 2
     out = capsys.readouterr().out
     assert out.count("The hosted demo sellers run the deal software built from evidencebook bbbbbbb") == 2
@@ -162,7 +163,8 @@ def test_open_windows_hosted_refuses_without_mayas_profile_or_on_a_different_bui
     out = capsys.readouterr()
     assert out.err.strip() == "no profile for Maya yet: run `python demo.py seed --hosted` first" and "Opening" not in out.out
     import party
-    monkeypatch.setattr(party.Party, "exists", property(lambda self: True))
+    assert not any(tmp_path.iterdir())  # the refusal made no folder (the hand run of PR 681 found maya/ and goose-* left)
+    monkeypatch.setattr(party, "profile_exists", lambda home, name: True)
     _hosted_dns(monkeypatch, {"alder": "b" * 40, "kestrel": "b" * 40})
     assert ow.main(["--rail", "fake", "--hosted"]) == 2
     assert capsys.readouterr().err.startswith("The hosted demo sellers run the deal software built from evidencebook bbbbbbb")

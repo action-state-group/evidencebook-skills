@@ -73,7 +73,7 @@ import pay  # noqa: E402
 import screens  # noqa: E402
 import seed as seeding  # noqa: E402
 import stage  # noqa: E402
-from cast import ASK, BUYER, SELLERS  # noqa: E402
+from cast import ASK, BUYER, SELLERS, SHIPS  # noqa: E402
 
 
 def rule(title: str) -> None:
@@ -281,7 +281,7 @@ def cmd_run(args) -> int:
     packs.engine(), packs.skills_checkout()
     home = Path(os.environ.get("ARD_HOME", args.home)).expanduser()
     seed = "demo.py seed --hosted" if args.hosted else "demo.py seed"  # the hosted path's seed makes Maya's profile only (#566)
-    if not pt.Party(home, BUYER).exists:
+    if not pt.profile_exists(home, BUYER):  # makes nothing: a refused run leaves no folder behind
         print(f"no {'profile for Maya' if args.hosted else 'sample history'} yet: run `python {seed}` first")
         return 2
     real = args.rail in ("lightning", "local")
@@ -312,7 +312,7 @@ def cmd_run(args) -> int:
         deal = s.buy(made, cheaper)
         if args.hosted:  # the guest run ends at the completed deal (hosted sellers refuse disputes, and deal 2 follows from the dispute)
             if deal is not None:
-                print(buyer.after_delivery(deal.seller, "200 of 200 badges", hosted=True))
+                print(buyer.after_delivery(deal.seller, SHIPS[deal.seller][1], hosted=True))  # Kestrel ships 150 (cast.SHIPS)
                 buyer.confirm_by_question(home, s.maya, deal, SELLERS[deal.seller]["label"], s.ask, print)
             print(screens.HOSTED_NO_DISPUTE + " This run ends here.")
             return 0
