@@ -48,7 +48,7 @@ export ARD_EVIDENCEBOOK=$HOME/ard-demo/evidencebook CAPSULECTL_DEAL=$HOME/.local
 osascript -e 'quit app "Goose"'; (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py reset)
 ```
 
-**Expect:** it says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes (the first time it may say nothing more; with `--main` it first prints about 30 lines of dependency re-resolution); if it refuses it names what to stop ([Troubleshooting 1](#troubleshooting)). Goose asks Trust and Execute again after every reset.
+**Expect:** it says it removed the demo's folder and, when there was any, that it cleared Goose's trust in the demo's recipes (the first time it may say nothing more; after a set-up with `--main` the same command first prints about 30 lines of dependency re-resolution); if it refuses it names what to stop ([Troubleshooting 1](#troubleshooting)). Goose asks Trust and Execute again after every reset.
 
 ### 4. Make the sample history
 
