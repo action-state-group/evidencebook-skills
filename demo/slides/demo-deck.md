@@ -279,7 +279,7 @@ Compilation is a short **dialog** (full script in `DEMO.md`):
    evaluation unit, target mode and axes, and asks only for what it can't infer
    (mainly **access**: the `airlinedemo` CLL + the declared dataset). It generates
    `axes.json`, `references/source.md`, the skill bundle.
-2. **Run the generated skill** — `selection=(1,2]` → verifies the seq-2 Capsule
+2. **Run the generated skill** — `selection=(2,3]` → verifies the seq-3 Capsule
    (task 1), reads the **declared** desired outcome by `task_id`,
    extracts the **agent** outcome from the transcript in a separate context, judges
    the axes, and **publishes a `case-evaluation/v1` Capsule at seq 52**.
@@ -287,8 +287,8 @@ Compilation is a short **dialog** (full script in `DEMO.md`):
 Only *after* B3 has run does seq 52 exist; then read the report back like any Capsule:
 
 ```sh
-capsulectl cll list --profile airlinedemo --after 50 --through 51
-ID=$(capsulectl cll list --profile airlinedemo --after 50 --through 51 \
+capsulectl cll list --profile airlinedemo --after 51 --through 52
+ID=$(capsulectl cll list --profile airlinedemo --after 51 --through 52 \
      | python3 -c 'import sys,json;e=json.load(sys.stdin)["entries"];print(e[-1]["capsule_id"] if e else "")')
 capsulectl get --profile airlinedemo --capsule-id "$ID"
 ```

@@ -155,8 +155,16 @@ $ (cd tests/bookfixture && go build -o ../../bookfixture .)
 $ python3 demo/quickstart/tau2_reader.py rows \
     --results airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json \
     --no-handoff --out ./tau2
-$ # the pass runs in a scratch profile (same keys, namespace, log and operator): it stamps imported_at with
-$ # the clock, and step 6 needs the cases in a week that has ended (tests/tau2_book.sh has the whole sequence)
+$ DAY=$(python3 -c 'import datetime as d; t=d.date.today(); m=t-d.timedelta(days=t.weekday()+7); print(m+d.timedelta(days=2))')
+$ # the pass stamps imported_at with the clock, and step 6 needs the cases in a week that has ended, so it
+$ # runs in a scratch profile (same keys, namespace, log and operator) and its import record is seeded below
+$ capsulectl profile create --name tau2-pass --type jsonl --jsonl-path ./pass-store \
+    --namespace tau2 --log-id tau2-airline --log book --operator tau2-demo \
+    --signing-key-file producer.seed --trusted-key "$(jq -r .public_key producer.json)" \
+    --checkpoint-signing-key-file checkpoint.seed --checkpoint-trusted-key "$(jq -r .public_key checkpoint.json)"
+$ ./bookfixture seed --store ./pass-store --log-id tau2-airline --operator tau2-demo --namespace tau2 \
+    --signing-key-file producer.seed --checkpoint-key-file checkpoint.seed --at "${DAY}T12:00:00Z"
+$ capsulectl store init --profile tau2-pass
 $ capsulectl book backfill run --profile tau2-pass --source ./tau2/rows.jsonl > ./tau2/pass.json
 $ jq 'del(.summary, .import_record_id)' ./tau2/pass.json > ./tau2/import-record.json
 $ python3 demo/quickstart/tau2_reader.py cases --plan ./tau2 \
@@ -165,7 +173,6 @@ $ mkdir -p ./cases
 $ for request in $(ls ./tau2/requests/task-*.json | sort | head -n 50); do
     capsulectl seal --profile tau2 --request "$request" --output "./cases/$(basename "$request")"
   done
-$ DAY=$(python3 -c 'import datetime as d; t=d.date.today(); m=t-d.timedelta(days=t.weekday()+7); print(m+d.timedelta(days=2))')
 $ ./bookfixture seed --store ./store --log-id tau2-airline --operator tau2-demo --namespace tau2 \
     --signing-key-file producer.seed --checkpoint-key-file checkpoint.seed \
     --at "${DAY}T12:00:00Z" --import-record ./tau2/import-record.json ./cases/*.json

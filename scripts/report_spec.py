@@ -889,10 +889,13 @@ def safe_filename(value):
     return f"{escaped}-{hashlib.sha256(value.encode()).hexdigest()[:12]}"
 
 
-def _conversation_coverage(rows, group_field, group_key, doc, cref):
+def _conversation_coverage(spec, rows, group_field, group_key, doc, cref):
     """The group's coverage_report: every claim rests on the group's conversation rows, each counted by
-    the provenance mode its own case record states. None, never a guess, when a row states none or the
-    base source is not made of case records (rows carrying no __capsule_id)."""
+    the provenance mode its own case record states. None, never a guess, when a row states none or when
+    a source reads records other than conversations (`kind: record`): a claim over those would be
+    counted as resting on the conversations' provenance."""
+    if any(source["kind"] not in ("case", "tool_result", "flatten") for source in spec["sources"]):
+        return None
     mine = [r for r in rows if r.get(group_field) == group_key]
     if not mine or not doc["claims"] or any(r.get("__provenance_mode") not in PROVENANCE_MODES for r in mine):
         return None
@@ -936,7 +939,7 @@ def build_documents(spec, rows_by_name, generated_at):
         except RollupError as e:
             raise ReportSpecError(f"group {group_key!r}: {e}") from e
         doc["view"]["title"] = render_title(spec, group_key, metric_values)
-        report = _conversation_coverage(rows_by_name.get(base_source, []), group_field, group_key, doc, cref)
+        report = _conversation_coverage(spec, rows_by_name.get(base_source, []), group_field, group_key, doc, cref)
         if report:
             doc["coverage_report"] = report
         docs[group_key] = doc

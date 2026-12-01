@@ -796,6 +796,13 @@ class BuildDocuments(unittest.TestCase):
         self.assertNotIn("coverage_report", docs["2026-09-23"])
         self.assertIn("coverage_report", docs["2026-09-24"])
 
+    def test_a_spec_reading_other_records_carries_no_coverage_report(self):
+        # a claim over records of another kind must not be counted as resting on the conversations' provenance
+        spec = dict(self.SPEC, sources=self.SPEC["sources"] + [{"name": "settlements", "kind": "record"}])
+        docs, _ = build_documents(spec, dict(self._with_modes("backfilled", "backfilled", "backfilled"), settlements=[]),
+                                  "2026-09-25T00:00:00Z")
+        self.assertNotIn("coverage_report", docs["2026-09-23"])
+
     def test_rows_without_provenance_build_no_coverage_report(self):
         docs, _ = build_documents(self.SPEC, self.ROWS, "2026-09-25T00:00:00Z")
         self.assertNotIn("coverage_report", docs["2026-09-23"])
