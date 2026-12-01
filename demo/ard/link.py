@@ -89,12 +89,17 @@ ALLOWANCE_TRIES, ALLOWANCE_PAUSE_S = 2, 3.0
 
 
 def _allowance_ok(doc: object) -> bool:
-    """Whether ``doc`` is a seller's allowance answer: ``{}`` (no per-key limit), or a count with the sentence it would refuse with."""
+    """Whether ``doc`` is a seller's allowance answer: ``{}`` (no per-key limit), or all three of ``remaining`` (a count), ``refusal``
+    (a sentence or null) and ``oldest_leaves_at`` (a time or null), consistent with each other (no deal left means a refusal)."""
     if doc == {}:
         return True
-    return (isinstance(doc, dict) and isinstance(doc.get("remaining"), int) and not isinstance(doc.get("remaining"), bool)
-            and (doc.get("refusal") is None or isinstance(doc.get("refusal"), str))
-            and (doc.get("oldest_leaves_at") is None or isinstance(doc.get("oldest_leaves_at"), (int, float))))
+    if not (isinstance(doc, dict) and {"remaining", "refusal", "oldest_leaves_at"} <= doc.keys()):
+        return False
+    remaining, refusal, leaves = doc["remaining"], doc["refusal"], doc["oldest_leaves_at"]
+    return (isinstance(remaining, int) and not isinstance(remaining, bool) and remaining >= 0
+            and (refusal is None or (isinstance(refusal, str) and refusal.strip() != ""))
+            and (leaves is None or (isinstance(leaves, (int, float)) and not isinstance(leaves, bool)))
+            and (remaining > 0 or refusal is not None))
 
 
 class SellerLink:
@@ -236,20 +241,21 @@ class SellerLink:
     def allowance(self, seller: str) -> dict | str | None:
         """How many more deals ``seller`` takes from Maya's key now, as the seller counts them (hosted/endpoint.py ``allowance``):
         its answer; :data:`UNSUPPORTED` when the seller has no such tool (it is answered from Maya's own records instead); None when it
-        could not be read, after one retry (busy, down, or an answer that is not one): never read as a limit reached."""
+        could not be read (down, slow, or an answer that is not one): never read as a limit reached. Only a busy answer, which comes at
+        once, is asked again: a call that timed out is not repeated, so the person waits at most one call for the question."""
         for attempt in range(ALLOWANCE_TRIES):
-            if attempt:
-                time.sleep(ALLOWANCE_PAUSE_S)
             try:
                 doc = json.loads(_run(_call, self._url(seller), ALLOWANCE_TOOL, {}, self.private))
             except RuntimeError as exc:
                 if str(exc).startswith("Unknown tool"):  # the MCP server's answer for a tool it does not have
                     return UNSUPPORTED
-                continue
+                if str(exc).startswith(BUSY) and attempt + 1 < ALLOWANCE_TRIES:
+                    time.sleep(ALLOWANCE_PAUSE_S)
+                    continue
+                return None
             except Exception:  # noqa: BLE001 -- a refusal, a timeout or a malformed answer: not an answer
-                continue
-            if _allowance_ok(doc):
-                return doc
+                return None
+            return doc if _allowance_ok(doc) else None
         return None
 
     def withdraw(self, seller: str, deal_id: str) -> str:

@@ -16,6 +16,7 @@ from typing import Callable
 import books as bk
 import state
 import hostlimits as limits
+import wire
 from party import Refused
 from seller_mcp import SellerEndpoint
 
@@ -76,59 +77,65 @@ def _prune_bare_bindings(home: Path, seller: str, now: float) -> None:
                 f.unlink(missing_ok=True)
 
 
-def _counted(home: Path, seller: str, caller: str, now: float) -> list[float]:
-    """When each deal this key started in the last :data:`DAY_S` was bound, oldest first: what the per-key limit counts. A bare
-    binding past :data:`BARE_BINDING_S` is left out, as :func:`_prune_bare_bindings` would drop it first; nothing is pruned here."""
-    return sorted(t for d, (k, t) in _bindings(home, seller).items()
-                  if k == caller and now - t < DAY_S and (now - t <= BARE_BINDING_S or _handled(home, seller, d)))
+def _live(home: Path, seller: str, now: float) -> dict[str, tuple[str, float]]:
+    """The bindings that stand at ``now``: :func:`_bindings` less the bare ones :func:`_prune_bare_bindings` would drop first. Every
+    count below is taken over these, so the read (:func:`allowance`) and the decision (:func:`_caps`, which prunes first) agree."""
+    return {d: (k, t) for d, (k, t) in _bindings(home, seller).items() if now - t <= BARE_BINDING_S or _handled(home, seller, d)}
+
+
+def _counted(live: dict[str, tuple[str, float]], caller: str, now: float) -> list[float]:
+    """When each deal this key started in the last :data:`DAY_S` was bound, oldest first: what the per-key limit counts."""
+    return sorted(t for k, t in live.values() if k == caller and now - t < DAY_S)
+
+
+def _files_of(home: Path, seller: str, live: dict[str, tuple[str, float]], caller: str) -> int:
+    """How many deal files the book holds from ``caller``'s standing deals."""
+    wire_dir = home / "stage" / "wire" / seller
+    if not wire_dir.is_dir():
+        return 0
+    return sum(1 for f in wire_dir.glob("deal-*.json") if live.get(f.name.split(".")[0], ("",))[0] == caller)
+
+
+#: The most files one deal can hold from its buyer: one of each kind a buyer hands a seller (each is replaced whole, never added to).
+FILES_PER_DEAL = len(wire.TO_SELLER)
 
 
 def _new_deal_refusal(home: Path, seller: str, caller: str, now: float) -> str | None:
-    """The sentence this seller refuses a NEW deal from ``caller`` with now, or None when it would take one. Reads only: :func:`_caps`
-    decides a new deal by it, and :meth:`HostedEndpoint.allowance` reports it before the buyer asks the person anything."""
-    bound = _bindings(home, seller)
-    if sum(1 for d in bound if _handled(home, seller, d)) >= MAX_GUEST_DEALS:
+    """The sentence this seller refuses a NEW deal from ``caller`` with at ``now``, or None when it would take one. Reads only: :func:`_caps`
+    decides a new deal by it, and :func:`allowance` reports it before the buyer asks the person anything. A new deal is taken only with
+    room for all its files, so a deal once taken is never cut off by the file cap."""
+    live = _live(home, seller, now)
+    if sum(1 for d in live if _handled(home, seller, d)) >= MAX_GUEST_DEALS:
         return LIMIT_LINE.format(n=MAX_GUEST_DEALS)
-    if len(_counted(home, seller, caller, now)) >= MAX_DEALS_PER_KEY_DAY:
+    if len(_counted(live, caller, now)) >= MAX_DEALS_PER_KEY_DAY:
         return KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY)
-    if _files_of(home, seller, caller) >= MAX_FILES_PER_KEY:
+    if _files_of(home, seller, live, caller) + FILES_PER_DEAL > MAX_FILES_PER_KEY:
         return FILES_LINE.format(n=MAX_FILES_PER_KEY)
     return None
 
 
-def _files_of(home: Path, seller: str, caller: str) -> int:
-    """How many deal files the book holds from ``caller``'s deals."""
-    wire = home / "stage" / "wire" / seller
-    if not wire.is_dir():
-        return 0
-    bound = _bindings(home, seller)
-    return sum(1 for f in wire.glob("deal-*.json") if bound.get(f.name.split(".")[0], ("",))[0] == caller)
-
-
 def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: float | None = None) -> None:
-    """What one guest key may do to the shared book: start at most :data:`MAX_DEALS_PER_KEY_DAY` deals a day and keep at most
-    :data:`MAX_FILES_PER_KEY` files; and the book takes :data:`MAX_GUEST_DEALS` guest deals in all (a deal counts once its offer is
-    in: a bare binding does not)."""
+    """What one guest key may do to the shared book: start at most :data:`MAX_DEALS_PER_KEY_DAY` deals a day, each with room for its
+    files under :data:`MAX_FILES_PER_KEY`; and the book takes :data:`MAX_GUEST_DEALS` guest deals in all (a deal counts once its offer
+    is in: a bare binding does not)."""
     now = time.time() if now is None else now
     _prune_bare_bindings(home, seller, now)
-    bound = _bindings(home, seller)
+    live = _live(home, seller, now)
     if kind in ("from", "offer") and not _handled(home, seller, deal_id):
-        # the limit is enforced where a deal becomes accepted, not only where it is bound: two bindings made at 99 deals must not both
-        # go on to be accepted. A deal already accepted goes on to its end (a retry of its files is not a new deal).
-        if sum(1 for d in bound if _handled(home, seller, d)) >= MAX_GUEST_DEALS:
+        if deal_id not in live:  # a new deal: every limit of a new one (a retry of a deal already bound is not a new deal)
+            if (refusal := _new_deal_refusal(home, seller, caller, now)):
+                raise Refused(refusal)
+        # the book's limit is enforced again where a deal becomes accepted, not only where it is bound: two bindings made at 99 deals
+        # must not both go on to be accepted. A deal already accepted goes on to its end.
+        elif sum(1 for d in live if _handled(home, seller, d)) >= MAX_GUEST_DEALS:
             raise Refused(LIMIT_LINE.format(n=MAX_GUEST_DEALS))
-        if deal_id not in bound and len(_counted(home, seller, caller, now)) >= MAX_DEALS_PER_KEY_DAY:
-            raise Refused(KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY))
-    wire = home / "stage" / "wire" / seller
-    if _files_of(home, seller, caller) >= MAX_FILES_PER_KEY and not (wire / f"{deal_id}.{kind}.json").is_file():
-        raise Refused(FILES_LINE.format(n=MAX_FILES_PER_KEY))  # a retry of a file already held is not a new one
 
 
 def allowance(home: Path, seller: str, caller: str, now: float) -> dict:
     """The key's allowance of new deals, read with no effect on any deal (DESIGN.md 3d): ``remaining`` of ``limit`` deals in
     ``window_s``; ``oldest_leaves_at``, when the oldest counted deal leaves the window (unix seconds, None with none counted); and
     ``refusal``, the sentence a new deal from this key would be refused with now (None when the seller would take one)."""
-    counted = _counted(home, seller, caller, now)
+    counted = _counted(_live(home, seller, now), caller, now)
     return {"limit": MAX_DEALS_PER_KEY_DAY, "window_s": DAY_S, "remaining": max(0, MAX_DEALS_PER_KEY_DAY - len(counted)),
             "oldest_leaves_at": counted[0] + DAY_S if counted else None, "refusal": _new_deal_refusal(home, seller, caller, now)}
 
@@ -151,13 +158,13 @@ class HostedEndpoint(SellerEndpoint):
         return SellerEndpoint(home, self.seller, require_signature=True, origin_get=self.base_get)
 
     def _run(self, caller: str | None, binding: bool, fn: Callable[[SellerEndpoint], str], card_now: bool = False,
-             then: Callable[[Path], BaseException | None] | None = None) -> str:
+             then: Callable[[Path], BaseException | None] | None = None, after_round: bool = False) -> str:
         caller = self._caller(caller)
         if not self.key_limiter.allow(caller):
             raise Refused(BUSY)
         try:
             hint = (lambda agent: setattr(agent, "card_now", True)) if card_now else None
-            return self.provider.serve(caller, binding, lambda home: fn(self._inner(home)), self.address(), on_agent=hint, after_round=card_now,
+            return self.provider.serve(caller, binding, lambda home: fn(self._inner(home)), self.address(), on_agent=hint, after_round=card_now or after_round,
                                        then=then)
         except bk.Busy as exc:
             raise Refused(str(exc) if str(exc) != "busy" else BUSY) from None
@@ -214,7 +221,8 @@ class HostedEndpoint(SellerEndpoint):
         reads only (DESIGN.md 3d); a key with no book of its own has started no deal here."""
         key = self._caller(caller)
         try:
-            return self._run(caller, False, lambda inner: json.dumps(allowance(inner.home, self.seller, key, time.time())))
+            # read after the round this request runs: the round may take a pending offer, and the answer must count it
+            return self._run(caller, False, lambda inner: json.dumps(allowance(inner.home, self.seller, key, time.time())), after_round=True)
         except bk.NoBook:
             return json.dumps(allowance(self.provider.root / "base", self.seller, key, time.time()))
 

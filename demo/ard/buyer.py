@@ -505,7 +505,7 @@ def hosted_problem(home: Path, maya: pt.Party, seller: str, seller_key: str = ""
     if isinstance(answer, dict):  # the seller's own count: exact
         if (refusal := answer.get("refusal")):
             try:
-                leaves = datetime.fromtimestamp(answer["oldest_leaves_at"], timezone.utc).isoformat(timespec="minutes")
+                leaves = datetime.fromtimestamp(answer.get("oldest_leaves_at"), timezone.utc).isoformat(timespec="minutes")
             except (TypeError, ValueError, OverflowError, OSError):  # none counted (a book cap), or a time that is not one
                 leaves = "an unknown time"
             maya.log(f"{label(seller)} takes no new deal from this key now ({refusal}); its oldest counted deal leaves the 24 hours at {leaves}")

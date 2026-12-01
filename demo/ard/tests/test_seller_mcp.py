@@ -536,9 +536,18 @@ def test_an_allowance_read_that_fails_is_retried_once_and_never_taken_for_an_ans
         return a
     monkeypatch.setattr(link, "_run", call)
     assert lk.allowance("kestrel")["remaining"] == 2  # busy, then the answer
-    for bad in ([RuntimeError("endpoint down")] * 2, ["not json", "[1]"], [json.dumps({"remaining": "2"})] * 2,
-                [json.dumps({"remaining": True})] * 2, [json.dumps({"remaining": 1, "refusal": 5})] * 2, [Refused("x")] * 2):
+    full = {"remaining": 0, "refusal": "full", "oldest_leaves_at": None}
+    for bad in (["not json"], ["[1]"], [json.dumps({"remaining": "2", "refusal": None, "oldest_leaves_at": None})],
+                [json.dumps({**full, "remaining": True})], [json.dumps({**full, "refusal": 5})], [json.dumps({**full, "remaining": -1})],
+                [json.dumps({"remaining": 0})], [json.dumps({"remaining": 0, "refusal": "full"})],  # partial: Codex on #678
+                [json.dumps({**full, "refusal": None})], [json.dumps({**full, "refusal": " "})],  # no deal left, yet no refusal
+                [json.dumps({**full, "oldest_leaves_at": "soon"})], [Refused("x")],
+                [RuntimeError("REFUSED: busy, retry later")] * 2):
         answers = iter(bad)
         assert lk.allowance("kestrel") is None
-    answers = iter([RuntimeError("endpoint down"), RuntimeError("Unknown tool: deal_allowance")])
+    answers = iter([RuntimeError("endpoint down"), json.dumps(full)])  # a call that failed (it may have timed out) is not repeated
+    assert lk.allowance("kestrel") is None and next(answers) == json.dumps(full)
+    answers = iter([RuntimeError("REFUSED: busy, retry later"), RuntimeError("Unknown tool: deal_allowance")])
     assert lk.allowance("kestrel") == link.UNSUPPORTED
+    answers = iter([json.dumps(full)])
+    assert lk.allowance("kestrel") == full

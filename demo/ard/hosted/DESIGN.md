@@ -364,11 +364,16 @@ The buyer (`buyer.hosted_problem`) acts on the answer as follows:
 - It says a `refusal` before any dialog, and logs when the oldest counted deal leaves the window.
 - For a seller with no such tool (the MCP answer `Unknown tool: deal_allowance`, a seller not yet redeployed), it falls back to its own
   records, an estimate with a 30-minute margin (#677).
-- When the seller has the tool but does not answer after one retry (busy, down, or a malformed answer), it never says the limit. If its own
-  records say the limit may be used up, it says that the seller did not answer and to try again; otherwise it goes on to the question.
+- When the seller has the tool but gives no answer (busy twice, down, slow, or a malformed or partial answer; only a busy answer, which
+  comes at once, is asked again), it never says the limit. If its own records say the limit may be used up, it says that the seller did
+  not answer and to try again; otherwise it goes on to the question.
 
-Two refusals stay possible after the yes. One is a second payment flow under the same key that takes the last deal meanwhile; a reservation
-before the yes would break #289. The other is the per-address start limit, which is held in memory on each instance and is not reported.
+The read is a snapshot, taken after the round its request runs (so an offer the round takes is counted), not a reservation: a
+reservation before the yes would break #289. So a refusal after the yes stays possible when something else takes the room meanwhile:
+another guest's deal fills the shared book (its 100 deals count every key), a second payment flow under the same key takes its last deal,
+or the per-address start limit (held in memory on each instance, so not reported) is reached. A deal once taken is never cut off by the
+file cap: a new deal is taken only with room for one file of each kind a buyer hands a seller (`FILES_PER_DEAL`), and the files of a
+deal already bound are not capped.
 
 **What a guest can read of other guests' deals** (checked: the paths the endpoint serves, and the card file itself):
 - `deal_list`, `deal_get`, `deal_withdraw` reach only the deals bound to the guest's own signing key (tested with two guests in one book).

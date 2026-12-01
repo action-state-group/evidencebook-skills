@@ -181,14 +181,29 @@ def test_a_full_book_is_the_sellers_not_the_guests(tmp_path):
         e._run(K1, True, lambda inner: (_ for _ in ()).throw(ep.state.TooLarge("x")))
 
 def test_a_key_holds_at_most_so_many_files(tmp_path, monkeypatch):
-    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", 3)
+    """A new deal is taken only with room for all its files; a deal once taken is never cut off by the cap (#678, Codex)."""
+    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", ep.FILES_PER_DEAL + 1)
     e, p = make(tmp_path)
     e.put("deal-00000001", "from", FROM, K1)
     wire = home_of(p) / "stage" / "wire" / "alder"
-    for i in range(3):
-        (wire / f"deal-00000001.stuff{i}.json").write_text("{}")
-    with pytest.raises(Refused, match="at most 3 files"):
-        e.put("deal-00000001", "offer", json.dumps({"record": {"key_id": K1}}), K1)
+    (wire / "deal-00000001.stuff.json").write_text("{}")  # two files held: no room for another deal's eight
+    with pytest.raises(Refused, match=f"at most {ep.FILES_PER_DEAL + 1} files"):
+        ep._caps(home_of(p), "alder", "from", "deal-00000002", K1)
+    ep._caps(home_of(p), "alder", "offer", "deal-00000001", K1)  # the deal under way goes on
+    ep._caps(home_of(p), "alder", "agree", "deal-00000001", K1)
+
+
+def test_a_deal_taken_at_the_edge_of_the_file_cap_completes(tmp_path, monkeypatch):
+    """Codex on #678: with room for one file, a `from` used the last slot and the offer after the guest's yes was refused. A deal is now
+    taken only with room for every file, and the deal's own files go through."""
+    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", ep.FILES_PER_DEAL)
+    e, p = make(tmp_path)
+    assert json.loads(e.allowance(K1))["refusal"] is None
+    e.put("deal-00000001", "from", FROM, K1)
+    for kind in ("offer", "agree", "ref", "paid", "statement", "named"):
+        content = json.dumps({"record": {"key_id": K1}}) if kind == "offer" else "{}"
+        assert e.put("deal-00000001", kind, content, K1) == "stored"
+    assert json.loads(e.allowance(K1))["refusal"] == f"a guest key may hold at most {ep.FILES_PER_DEAL} files"
 
 
 def test_a_card_read_is_made_after_a_fresh_stamp_from_the_shared_book(tmp_path):
@@ -227,11 +242,12 @@ def test_withdrawing_an_unknown_deal_writes_nothing_and_does_not_tell_it_from_an
 
 
 def test_a_retry_of_a_file_already_held_is_not_refused_at_the_file_cap(tmp_path, monkeypatch):
-    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", 2)
+    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", ep.FILES_PER_DEAL)
     e, p = make(tmp_path)
     e.put("deal-00000001", "from", FROM, K1)
     wire = home_of(p) / "stage" / "wire" / "alder"
-    (wire / "deal-00000001.paid.json").write_text("{}")  # the second file: the key is at its cap
+    for i in range(ep.FILES_PER_DEAL - 1):  # the key is at its cap
+        (wire / f"deal-00000001.stuff{i}.json").write_text("{}")
     e.put("deal-00000001", "from", FROM, K1)  # the first file again (an acknowledgement was lost): accepted, not a new file
 
 
@@ -348,11 +364,11 @@ def test_the_allowance_reports_the_books_other_refusals_of_a_new_deal(tmp_path, 
     e, p = make(tmp_path)
     e.put("deal-00000001", "from", FROM, K1)
     _offer(p, "deal-00000001")
-    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", 2)
+    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", ep.FILES_PER_DEAL + 1)
     (home_of(p) / "stage" / "wire" / "alder" / "deal-00000001.stuff.json").write_text("{}")
     got = json.loads(e.allowance(K1))
-    assert got["remaining"] == 2 and got["refusal"] == "a guest key may hold at most 2 files"
-    with pytest.raises(Refused, match="at most 2 files"):
+    assert got["remaining"] == 2 and got["refusal"] == f"a guest key may hold at most {ep.FILES_PER_DEAL + 1} files"
+    with pytest.raises(Refused, match=f"at most {ep.FILES_PER_DEAL + 1} files"):
         ep._caps(home_of(p), "alder", "from", "deal-00000002", K1)
     monkeypatch.setattr(ep, "MAX_GUEST_DEALS", 1)
     assert json.loads(e.allowance(K2))["refusal"] == ep.LIMIT_LINE.format(n=1)  # another key: the book itself is full
@@ -386,3 +402,24 @@ def test_a_key_with_no_book_has_its_whole_allowance(tmp_path):
     got = json.loads(e.allowance(K1))
     assert got["remaining"] == 3 and got["refusal"] is None
     assert store.get(f"fork/alder/{K1}.tar") is None  # the read made no book for it
+
+
+def test_an_expired_bare_bindings_files_do_not_count_against_the_file_cap(tmp_path, monkeypatch):
+    """Codex on #678: `_caps` drops a bare binding past 15 minutes, with its files, before it counts; the read must not count them."""
+    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", ep.FILES_PER_DEAL + 1)
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    (home_of(p) / "stage" / "wire" / "alder" / "deal-00000001.stuff.json").write_text("{}")
+    _bound_at(p, "deal-00000001", time.time() - ep.BARE_BINDING_S - 60)
+    assert json.loads(e.allowance(K1))["refusal"] is None
+    ep._caps(home_of(p), "alder", "from", "deal-00000002", K1)  # and the decision agrees
+
+
+def test_the_allowance_counts_an_offer_the_requests_own_round_takes(tmp_path, monkeypatch):
+    """Codex on #678: the request runs one round of the seller, which may accept a pending offer: the read is taken after it."""
+    import test_books
+    monkeypatch.setattr(ep, "MAX_GUEST_DEALS", 1)
+    e, p = make(tmp_path)
+    e.put("deal-00000002", "from", FROM, K2)  # another guest's offer, not yet taken
+    monkeypatch.setattr(test_books.FakeAgent, "round", lambda self: _offer(p, "deal-00000002"))  # this round takes it
+    assert json.loads(e.allowance(K1))["refusal"] == ep.LIMIT_LINE.format(n=1)
