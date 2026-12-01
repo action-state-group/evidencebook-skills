@@ -65,7 +65,7 @@ def seed_hosted(home: Path, say: Callable[[str], None] = print) -> None:
     the local stage the hosted run starts makes that (stage.Stage). A later full seed of the same home keeps this profile."""
     home = Path(home).expanduser()
     buyer_profile(home).close()
-    say("Maya's profile is made (the hosted sellers' sample history is their own: nothing else is made on this Mac).")
+    say("Maya's profile is made (the hosted sellers bring their own sample history; this seed makes nothing else).")
 
 
 def sample_deal(buyer: pt.Party, seller: pt.Party, price_msat: int, adjudicator: dict, window_end: int) -> str:

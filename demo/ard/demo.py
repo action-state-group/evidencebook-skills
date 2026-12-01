@@ -3,7 +3,7 @@
 """The ARD two-seller demo: Maya buys 200 conference badges twice from sellers found through ARD.
 
     python demo.py seed            # once, before anyone watches: the sample history (15 + 10 deals), under a minute
-    python demo.py seed --hosted   # the hosted-sellers path (RUNBOOK-DNS.md): Maya's profile only, in seconds
+    python demo.py seed --hosted   # the hosted-sellers path (RUNBOOK-DNS.md): Maya's profile only, in about a second
     python demo.py run [--rail lightning]
     python demo.py reset           # stop the demo's processes, forget the home, clear Goose's recipe trust
 

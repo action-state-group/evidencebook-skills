@@ -14,7 +14,7 @@ Do steps 1 to 3 of [RUNBOOK.md](RUNBOOK.md) as written (set-up, the three paths,
 (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python demo.py seed --hosted)
 ```
 
-**Expect:** "Maya's profile is made", in a few seconds. It makes only Maya's profile: the hosted sellers bring their own sample history, so no local seller, sample deal or witness stamp is made, and there is nothing to wait for before opening her window. Skip step 5 of RUNBOOK.md (the countersigner).
+**Expect:** "Maya's profile is made", in about a second. It makes only Maya's profile: the hosted sellers bring their own sample history, so no local seller, sample deal or witness stamp is made, and there is nothing to wait for before opening her window. Skip step 5 of RUNBOOK.md (the countersigner).
 
 ## Open Maya's window
 
