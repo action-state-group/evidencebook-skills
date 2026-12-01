@@ -287,9 +287,22 @@ jobs:
           python-version: "3.12"
       - run: python demo/ard/viewer_drift.py
 
+  hosted-skew:
+    # The hosted sellers run the released capsulectl (DESIGN.md 3c). When a newer release ships, a guest who installs it and a seller on
+    # the old image fail each other's records (a payment leg is refused and never answered): this nightly compares each seller's public
+    # /build.json with the latest release and goes red on a difference, which opens the ci-red issue below; the redeploy is then the
+    # manual `hosted sellers deploy` run (Ethan's approval; demo/ard/hosted/DEPLOY.md section 8). Not on a pull request.
+    if: github.event_name != 'pull_request' && github.repository == 'action-state-group/evidencebook-skills'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io
+
   report:
     # A red run on main or a nightly reaches a person the same day: one open ci-red issue per workflow.
-    needs: [ard-demo, tau2-live, viewer-drift]
+    needs: [ard-demo, tau2-live, viewer-drift, hosted-skew]
     # Not a dispatch on a branch: only main and the nightly open a ci-red issue.
     if: failure() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule')
     runs-on: ubuntu-latest
