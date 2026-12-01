@@ -102,7 +102,7 @@ def test_the_terminal_run_countersigns_deal_2_and_says_the_receipts_line(tmp_pat
     s = _script(tmp_path)
     s.countersign(_deal("aaaa3333aaaa3333"))
     assert s.maya.asked == [("deal-aaaa3333aaaa3333", SERVICE)]
-    assert capsys.readouterr().out.strip() == ("Your deal aaaa3333 with Alder Print Co.: "
+    assert capsys.readouterr().out.strip() == ("Maya's deal aaaa3333 with Alder Print Co.: "
                                                + receipt.countersign_line(STAMP, "Maya", "Alder Print Co."))
 
 
