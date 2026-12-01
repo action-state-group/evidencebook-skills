@@ -16,7 +16,6 @@ from typing import Callable
 import books as bk
 import state
 import hostlimits as limits
-import wire
 from party import Refused
 from seller_mcp import SellerEndpoint
 
@@ -27,7 +26,6 @@ RESTARTED = "this seller restarted; start the deal again"
 REJECTED_LEG = ("This demo seller could not read your {kind}, so it did not accept it.{money} If you installed from main rather than from the "
                 "release, that is the likely cause: install the release (the set-up without --main) and start again.")
 NO_MONEY = " No money moved (the payment is simulated)."
-MAX_FILES_PER_KEY = 60
 #: The shared book holds every guest's deal (each counted on the seller's card, Sherlock2's ruling); it takes this many, then the
 #: seller is replaced by a new one (a new identity: a reset to the seed would break the witness's chain, DESIGN.md 3).
 MAX_GUEST_DEALS = 100
@@ -38,7 +36,6 @@ LIMIT_LINE = ("This demo seller has reached its limit of {n} guest deals. A new 
               "replaces it; try again once it is listed.")
 KEY_LINE = ("This demo seller takes {n} deals in 24 hours from one buyer, so it will not take another from you until the oldest "
             "of your {n} is more than 24 hours old.")
-FILES_LINE = "a guest key may hold at most {n} files"
 screens_HOSTED_NO_DISPUTE = "The guest run does not include disputes: this is a demo seller."  # screens.HOSTED_NO_DISPUTE (the buyer's)
 CARD = re.compile(r"/cards/([a-z0-9-]+)\.json")
 
@@ -88,40 +85,22 @@ def _counted(live: dict[str, tuple[str, float]], caller: str, now: float) -> lis
     return sorted(t for k, t in live.values() if k == caller and now - t < DAY_S)
 
 
-def _files_by_deal(home: Path, seller: str, live: dict[str, tuple[str, float]], caller: str) -> dict[str, int]:
-    """How many deal files the book holds from each of ``caller``'s standing deals (every one listed, with none too)."""
-    out = {d: 0 for d, (k, _t) in live.items() if k == caller}
-    wire_dir = home / "stage" / "wire" / seller
-    for f in (wire_dir.glob("deal-*.json") if wire_dir.is_dir() else []):
-        if (d := f.name.split(".")[0]) in out:
-            out[d] += 1
-    return out
-
-
-#: The most files one hosted deal can hold from its buyer: one of each kind a buyer hands a seller, each replaced whole, never added to
-#: (a dispute is refused at the hosted endpoint before anything is stored).
-FILES_PER_DEAL = len([k for k in wire.TO_SELLER if k != "dispute"])
-
-
 def _new_deal_refusal(home: Path, seller: str, caller: str, now: float) -> str | None:
     """The sentence this seller refuses a NEW deal from ``caller`` with at ``now``, or None when it would take one. Reads only: :func:`_caps`
-    decides a new deal by it, and :func:`allowance` reports it before the buyer asks the person anything. A new deal is taken only with
-    room for all its files, beside the room every standing deal of the key keeps for its own, so a deal once taken is never cut off by
-    the file cap: each deal counts as :data:`FILES_PER_DEAL` files (or more, if it holds more) whether it has written them yet or not."""
+    decides a new deal by it, and :func:`allowance` reports it before the buyer asks the person anything."""
     live = _live(home, seller, now)
     if sum(1 for d in live if _handled(home, seller, d)) >= MAX_GUEST_DEALS:
         return LIMIT_LINE.format(n=MAX_GUEST_DEALS)
     if len(_counted(live, caller, now)) >= MAX_DEALS_PER_KEY_DAY:
         return KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY)
-    if sum(max(n, FILES_PER_DEAL) for n in _files_by_deal(home, seller, live, caller).values()) + FILES_PER_DEAL > MAX_FILES_PER_KEY:
-        return FILES_LINE.format(n=MAX_FILES_PER_KEY)
     return None
 
 
 def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: float | None = None) -> None:
-    """What one guest key may do to the shared book: start at most :data:`MAX_DEALS_PER_KEY_DAY` deals a day, each with room for its
-    files under :data:`MAX_FILES_PER_KEY`; and the book takes :data:`MAX_GUEST_DEALS` guest deals in all (a deal counts once its offer
-    is in: a bare binding does not)."""
+    """What one guest key may do to the shared book: start at most :data:`MAX_DEALS_PER_KEY_DAY` deals a day; and the book takes
+    :data:`MAX_GUEST_DEALS` guest deals in all (a deal counts once its offer is in: a bare binding does not). The files a key can store
+    need no cap of their own: each belongs to one of these deals (or a bare binding, dropped after :data:`BARE_BINDING_S`), and a deal
+    holds at most one file of each kind a buyer hands a seller, each replaced whole (#678)."""
     now = time.time() if now is None else now
     _prune_bare_bindings(home, seller, now)
     live = _live(home, seller, now)

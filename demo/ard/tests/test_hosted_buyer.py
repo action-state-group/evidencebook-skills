@@ -684,7 +684,7 @@ def test_a_sellers_other_refusal_of_a_new_deal_is_said_before_the_question(monke
     monkeypatch.setattr(link, "allowance", lambda me, seller: {"remaining": 3, "refusal": full, "oldest_leaves_at": None})
     logged = []
     assert buyer.hosted_problem(tmp_path, SimpleNamespace(name="maya", log=logged.append), "kestrel", "k") == full
-    assert "an unknown time" in logged[-1]
+    assert full in logged[-1] and "leaves the 24 hours" not in logged[-1]  # no free-up time for a refusal it would not end (Sherlock2)
 
 
 def test_a_seller_that_does_not_answer_its_count_is_never_said_to_be_at_its_limit(monkeypatch, tmp_path):

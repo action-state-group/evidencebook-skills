@@ -504,11 +504,14 @@ def hosted_problem(home: Path, maya: pt.Party, seller: str, seller_key: str = ""
     answer = link.allowance(maya.name, seller)
     if isinstance(answer, dict):  # the seller's own count: exact
         if (refusal := answer.get("refusal")):
-            try:
-                leaves = datetime.fromtimestamp(answer.get("oldest_leaves_at"), timezone.utc).isoformat(timespec="minutes")
-            except (TypeError, ValueError, OverflowError, OSError):  # none counted (a book cap), or a time that is not one
-                leaves = "an unknown time"
-            maya.log(f"{label(seller)} takes no new deal from this key now ({refusal}); its oldest counted deal leaves the 24 hours at {leaves}")
+            said = f"{label(seller)} takes no new deal from this key now ({refusal})"
+            if answer.get("remaining") == 0:  # the per-key limit: it frees up when the oldest counted deal leaves the 24 hours
+                try:
+                    said += "; its oldest counted deal leaves the 24 hours at " + datetime.fromtimestamp(
+                        answer.get("oldest_leaves_at"), timezone.utc).isoformat(timespec="minutes")
+                except (TypeError, ValueError, OverflowError, OSError):  # a time that is not one
+                    pass
+            maya.log(said)
             return refusal
         return None
     if not _estimate_used_up(home, maya, seller, seller_key):
