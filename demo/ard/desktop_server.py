@@ -54,6 +54,7 @@ except ImportError:  # mcp < 2
 import adjudicator as adj  # noqa: E402
 import ard  # noqa: E402
 import buyer  # noqa: E402
+import dnsaid  # noqa: E402
 import finder  # noqa: E402
 import flow  # noqa: E402
 import link  # noqa: E402
@@ -100,6 +101,8 @@ def _lock(role: str) -> object:
 
 def _seeded() -> None:
     if not pt.Party(_home(), BUYER).exists:
+        if dnsaid.sellers() == "hosted":  # the hosted path's seed makes Maya's profile only (#566)
+            raise RuntimeError("no profile for Maya yet: run `python demo.py seed --hosted` first")
         raise RuntimeError("no sample history yet: run `python demo.py seed` first")
 
 

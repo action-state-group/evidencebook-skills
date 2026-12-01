@@ -274,8 +274,9 @@ def cmd_seed(args) -> int:
 def cmd_run(args) -> int:
     packs.engine(), packs.skills_checkout()
     home = Path(os.environ.get("ARD_HOME", args.home)).expanduser()
+    seed = "demo.py seed --hosted" if args.hosted else "demo.py seed"  # the hosted path's seed makes Maya's profile only (#566)
     if not pt.Party(home, BUYER).exists:
-        print("no sample history yet: run `python demo.py seed` first")
+        print(f"no {'profile for Maya' if args.hosted else 'sample history'} yet: run `python {seed}` first")
         return 2
     real = args.rail in ("lightning", "local")
     if args.auto and real:
@@ -322,7 +323,7 @@ def cmd_run(args) -> int:
         return 0
     except KeyboardInterrupt:
         interrupted = True
-        print("\ninterrupted: the deals so far are kept; run `demo.py reset` and `demo.py seed` to start over")
+        print(f"\ninterrupted: the deals so far are kept; run `demo.py reset` and `{seed}` to start over")
         return 130
     finally:
         s.close(wait=not interrupted)
