@@ -30,8 +30,8 @@ suggest one, or record one.
 
 ## Rules
 
-- The adjudicator is run by the operator, who also runs every party here, so it is not independent of them. Say so
-  only where a tool printed it, and never add it to an answer in which no tool printed it, the entries included, and never restate the witness's
+- The adjudicator is run by the operator, who also runs every party here, so it is not independent of them. Only
+  a tool's line says so: never add it to an answer in which no tool printed it, the entries included, and never restate the witness's
   time-stamp or the independence line in your own words, in any step: when
   the person asks about independence, call the ruling tool. Never say or suggest that this does not matter, and draw no
   conclusion of your own about the adjudicator, the witness or the time-stamps.

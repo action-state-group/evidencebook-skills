@@ -102,7 +102,8 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   one deal was made in this run on the simulated rail, it is "the only deal made in this run (simulated payment, no
   money moved)": use those words.
 - The card is time-stamped by Action State's witness, which also runs every party here, so it is not
-  independent of them: say so when you speak of it.
+  independent of them: a tool's line says so where it applies, and you add nothing of your own about the witness or
+  the time-stamp.
 - To show a History card as a page, call `ard_open_card_page`: it opens the page in the browser, and
   that is all the page needs. Never copy, move or link the page's file.
 - To show the receipt as a page, call `ard_open_receipt_page` once there is a deal. It opens the page the
