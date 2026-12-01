@@ -51,7 +51,7 @@ def test_it_countersigns_her_latest_deal_with_that_seller_and_says_the_receipts_
     out = ds.ard_countersign("Alder")
     assert maya.asked == [("deal-aaaa3333aaaa3333", SERVICE)]
     assert maya.looked == [cs.default_dir(tmp_path)]
-    assert out.strip() == "Your deal aaaa3333 with Alder Print Co.: " + receipt.countersign_line(STAMP, "Maya",
+    assert out.strip() == "Your deal aaaa3333 with Alder Print Co.: " + receipt.countersign_line(STAMP, receipt.YOU,
                                                                                                     "Alder Print Co.")
 
 
