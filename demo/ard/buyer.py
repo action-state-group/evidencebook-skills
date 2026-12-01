@@ -426,6 +426,69 @@ def question(deal: Deal, check: dict, held: limits.Held | None, summary: str, ra
     return Question("Approve this payment", screens.with_card(summary, card), "Pay", "Cancel")
 
 
+#: What every seller in this demo sells, in one order: 200 conference badges (cast.SELLERS' listings and ASK).
+ORDER_BADGES = 200
+
+
+def quantity_problem(ask: str) -> str | None:
+    """The ask names a number of badges the sellers do not sell: they sell one order of 200 badges at the listed price, never another
+    quantity, and the price is not scaled. Said before the search, in plain words, so no order for a different number is priced as 200."""
+    wrong = [n for n in re.findall(r"(\d[\d,]*)\s+(?:more\s+|extra\s+|additional\s+)?(?:conference\s+)?badges?\b", ask, re.IGNORECASE)
+             if int(n.replace(",", "")) != ORDER_BADGES]
+    if not wrong:
+        return None
+    return (f"The sellers here sell one order of {ORDER_BADGES} conference badges at the price they list, and nothing else. "
+            f"Ask for {ORDER_BADGES} badges, or leave the number out.")
+
+
+def local_deal_commit() -> str | None:
+    """The evidencebook commit this computer's ``capsulectl-deal`` was built from (``--version`` prints it), or None."""
+    import os
+    import subprocess
+    try:
+        out = subprocess.run([os.environ.get("CAPSULECTL_DEAL", "capsulectl-deal"), "--version"], capture_output=True, text=True,
+                             timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.search(r"commit ([0-9a-f]{40})", out)
+    return found.group(1) if found else None
+
+
+def seller_build_commit(origin: str) -> str | None:
+    """The evidencebook commit a hosted seller's image was built from, from its public ``/build.json``; None when it cannot be read."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{origin}/build.json", timeout=10) as r:  # the seller's own public page, https
+            lines = json.loads(r.read()).get("build", [])
+    except Exception:  # noqa: BLE001 -- unknown is not a difference
+        return None
+    for line in lines:
+        found = re.fullmatch(r"evidencebook: ([0-9a-f]{40})", str(line))
+        if found:
+            return found.group(1)
+    return None
+
+
+def hosted_problem(home: Path, maya: pt.Party, seller: str) -> str | None:
+    """What stops a payment to a HOSTED seller before the person is asked anything, in plain words, or None. (1) The hosted sellers
+    run the released capsulectl (DESIGN.md 3c): a buyer on another build (a main-mode install) makes payment records the seller's
+    schema refuses, and the payment then never gets an answer. (2) The seller takes 3 deals in 24 hours from one buyer key: the
+    buyer's own records say whether that is used up, so it is said before the payment question, not after the person's yes."""
+    if not link.hosted(maya.name, seller):
+        return None
+    origin = (link.links[maya.name].endpoint(seller) or "").rsplit("/mcp", 1)[0]
+    mine, theirs = local_deal_commit(), seller_build_commit(origin) if origin.startswith("https://") else None
+    if mine and theirs and mine != theirs:
+        maya.log(f"{label(seller)}'s image was built from evidencebook {theirs}, this computer's capsulectl-deal from {mine}: payment not started")
+        return ("The demo sellers run the latest release of the deal software and yours is a newer build from main, so a payment made by "
+                "yours may be refused. Nothing was sent and nothing was paid. Install the release (the set-up without --main) and try again.")
+    recent = [d for d in deals_from_notes(maya) if d.seller == seller and agreed(home, d)
+              and time.time() - wire.path(home, d.me, d.deal_id, "agree").stat().st_mtime < 86400]
+    if len(recent) >= screens.HOSTED_DEALS_PER_KEY:
+        return screens.HOSTED_KEY_LIMIT
+    return None
+
+
 def open_and_pay(home: Path, maya: pt.Party, seller: str, seller_key: str, chosen: Assessment, adjudicator: dict,
                  rail: Any, summary: str, ask: Callable[[Question], Any], say: Callable[[str], None],
                  simulated: bool, said: Callable[[str], str] = lambda text: text,
@@ -440,6 +503,8 @@ def open_and_pay(home: Path, maya: pt.Party, seller: str, seller_key: str, chose
     the dialog showed and the button (``said`` renders them as the dialog did: the dialog as shown, card included, then the button, never words of the person's own beyond that click), the offer is sent and agreed, and the
     invoice paid. Otherwise the person's no to a paused check is sealed (no answer is never sealed as one), the unsent
     offer is cancelled, and None is returned: nothing was sent and nothing paid."""
+    if (problem := hosted_problem(home, maya, seller)):
+        raise pt.Refused(problem)  # before any dialog: nothing is asked of the person for a payment that cannot go through
     limit = limits.sealed(maya)  # the ones she confirmed, in her own book: every entry to a payment reads them here
     if limit:
         limits.pin(maya, limit)

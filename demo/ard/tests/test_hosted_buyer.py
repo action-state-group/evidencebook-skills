@@ -47,7 +47,8 @@ def test_a_hosted_listing_says_it_is_a_demo_seller_with_its_real_sample_count():
             "publisher": "kestrel.test", "checks": [], "via": "dns-aid"}
     line = [l for l in screens.listing_lines(item) if "demo seller:" in l]
     assert line == ["  demo seller: Demo seller run by Action State, not an independent business. Payment is simulated and no money "
-                    "moves; its first 10 deals are sample history made before the guest run. It is replaced after 100 guest deals."]
+                    "moves; its first 10 deals are sample history made before the guest run. After 100 guest deals it is replaced by a new demo seller "
+                    "with fresh records, so a deal made here may no longer be on its card."]
     assert not any("demo seller:" in l for l in screens.listing_lines({**item, "hosted": False}))
 
 
@@ -399,3 +400,93 @@ def test_a_confirmed_withdrawal_is_noted_as_the_end_of_the_deal(monkeypatch, tmp
     with pytest.raises(buyer.pt.Refused):
         buyer.send_deal(tmp_path, maya, deal, None, lambda line: None)
     assert all(k != buyer.DEAL_WITHDRAWN for k, _ in notes)
+
+
+def test_a_buyer_on_another_capsulectl_than_the_hosted_seller_is_told_before_any_payment(monkeypatch, tmp_path):
+    import buyer
+    mine, theirs = "3d220264217c8180d4a6929a2326855e37f6ce4b", "af2a845888dfe52b5ab014af81144258714ff339"
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
+    monkeypatch.setattr(link, "links", {"maya": SimpleNamespace(endpoint=lambda s: "https://kestrel-svc.yzhang.io/mcp")})
+    monkeypatch.setattr(buyer, "local_deal_commit", lambda: mine)
+    monkeypatch.setattr(buyer, "seller_build_commit", lambda origin: theirs if origin == "https://kestrel-svc.yzhang.io" else None)
+    monkeypatch.setattr(buyer, "deals_from_notes", lambda m: [])
+    logged = []
+    maya = SimpleNamespace(name="maya", log=logged.append)
+    text = buyer.hosted_problem(tmp_path, maya, "kestrel")
+    assert "a newer build from main" in text and "Nothing was sent and nothing was paid" in text
+    assert "capsulectl" not in text and "af2a845" not in text and "af2a845" in logged[0] and "3d22026" in logged[0]  # no tool name or ids in a person's line
+    monkeypatch.setattr(buyer, "seller_build_commit", lambda origin: mine)  # the same build: no problem
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel") is None
+    monkeypatch.setattr(buyer, "seller_build_commit", lambda origin: None)  # unknown is not a difference
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel") is None
+    monkeypatch.setattr(link, "hosted", lambda me, seller: False)  # an on-your-Mac seller is not checked
+    monkeypatch.setattr(buyer, "seller_build_commit", lambda origin: theirs)
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel") is None
+
+
+def test_the_per_key_limit_is_said_before_the_payment_question_from_the_buyers_own_records(monkeypatch, tmp_path):
+    import buyer
+    import wire
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
+    monkeypatch.setattr(link, "links", {"maya": SimpleNamespace(endpoint=lambda s: "http://127.0.0.1:1/mcp")})
+    deals = [SimpleNamespace(deal_id=f"deal-{i:08x}", seller="kestrel", me="maya") for i in range(3)]
+    monkeypatch.setattr(buyer, "deals_from_notes", lambda m: deals)
+    monkeypatch.setattr(buyer, "agreed", lambda home, d: True)
+    files = {}
+    for d in deals:
+        f = tmp_path / f"{d.deal_id}.agree"
+        f.write_text("{}")
+        files[d.deal_id] = f
+    monkeypatch.setattr(wire, "path", lambda home, me, deal_id, kind: files[deal_id])
+    maya = SimpleNamespace(name="maya")
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel") == screens.HOSTED_KEY_LIMIT
+    import os
+    import time
+    old = time.time() - 2 * 86400
+    for f in files.values():
+        os.utime(f, (old, old))  # all older than 24 hours: the limit is not used up
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel") is None
+
+
+def test_the_key_limit_sentence_is_the_sellers_own():
+    import sys
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1] / "hosted"))
+    import endpoint
+    assert screens.HOSTED_KEY_LIMIT == endpoint.KEY_LINE.format(n=screens.HOSTED_DEALS_PER_KEY)
+
+
+def test_a_quantity_the_sellers_do_not_sell_is_refused_before_the_search():
+    import buyer
+    assert "one order of 200 conference badges" in buyer.quantity_problem("Order 100 more badges from Kestrel Print")
+    assert "Ask for 200 badges" in buyer.quantity_problem("I need 1,000 conference badges by Friday")
+    assert buyer.quantity_problem("I need 200 conference badges by Friday, under 3,000 msat.") is None
+    assert buyer.quantity_problem("Order 200 more badges.") is None
+    assert buyer.quantity_problem("show me the History cards") is None
+
+
+def test_a_dispute_against_a_hosted_seller_is_refused_before_any_dialog(monkeypatch):
+    import desktop_server as ds
+    monkeypatch.setattr(ds, "session", lambda: SimpleNamespace(maya=SimpleNamespace(name="maya")))
+    monkeypatch.setattr(ds, "_seller_key", lambda s: "kestrel")
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
+    out = ds.ard_dispute("kestrel")  # a tool returns its refusal as a line: nothing else is touched (no deal lookup, no dialog)
+    assert out.startswith("REFUSED:") and "The guest run does not include disputes: this is a demo seller." in out
+
+
+def test_the_reopened_window_says_what_to_do_in_plain_words():
+    assert "ard_" not in screens.REOPENED and "find the sellers again" in screens.REOPENED
+
+
+def test_the_hosted_first_screen_says_there_is_no_adjudicator_in_plain_words():
+    lines = screens.discovery_lines("dns-aid", "yzhang.io", ["TXT _index._agents.yzhang.io"], [], "", "", hosted=["alder", "kestrel"])
+    text = " ".join(lines)
+    assert "There is no adjudicator in this run" in text and "adjudicator run on this computer" not in text
+    assert "witness that time-stamps the records (Action State's public witness)" in text and "the witness is Action State's" not in text
+    assert "real:" not in text and "Stand-ins" not in text and "What is real here" in text
+
+
+def test_a_rule_name_a_person_cannot_read_is_said_in_plain_words():
+    held = screens.reason_lines(["the same act was taken in another deal inside the window", "the payment is not refundable"])
+    assert held == ["This same payment was already made in another deal not long ago", "The payment is not refundable"]
+    assert "this same payment was already made in another deal not long ago" in screens.rules_approved(
+        ["the same act was taken in another deal inside the window"])
