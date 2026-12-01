@@ -58,7 +58,7 @@ def _leftover_check() -> str:
 
 def test_the_leftover_check_skips_a_shell_that_only_names_the_demo_folder(tmp_path):
     """#660: the line printed the shell that ran it (its command line named ~/ard-demo/), so "nothing printed" failed
-    for a reason that was not the demo. Fed a process list, it keeps the demo's own processes and drops each shell."""
+    for a reason that was not the demo. Fed a process list, it keeps the demo's own processes (a testbed script, its tmux server) and drops each `-c` shell."""
     import subprocess
 
     fake = tmp_path / "ps.txt"
@@ -70,13 +70,16 @@ def test_the_leftover_check_skips_a_shell_that_only_names_the_demo_folder(tmp_pa
         "  103 bash -c cd /Users/x/ard-demo/ && ps -ax",
         "  104 sh -c ls /Users/x/ard-demo/",
         "  105 tmux new -s demo cd /Users/x/ard-demo/",
+        "  109 /bin/bash /Users/x/ard-demo/evidencebook-skills/demo/ard/testbed.sh",
+        "  110 tmux -L ard-testbed new-session -d -c /Users/x/ard-demo/evidencebook-skills",
         f"  106 {demo}",
         "  107 /Users/x/ard-demo/evidencebook-skills/.venv/bin/python demo/ard/stage.py",
         "  108 /usr/sbin/cfprefsd agent",
     ]) + "\n")
     line = _leftover_check().replace("ps -axo pid=,command=", f"cat {fake}", 1)
     out = subprocess.run(["/bin/bash", "-c", line], capture_output=True, text=True).stdout.split("\n")
-    assert [l.split()[0] for l in out if l] == ["106", "107"]
+    # a shell run with -c is the checking shell; a script or tmux server of the demo is a real leftover
+    assert [l.split()[0] for l in out if l] == ["105", "109", "110", "106", "107"]
     assert subprocess.run(["/bin/bash", "-c", line.replace(str(fake), "/dev/null")], capture_output=True,
                           text=True).stdout == ""
 
@@ -97,4 +100,4 @@ def test_step_6_recovery_line_is_the_one_open_windows_prints():
     spec.loader.exec_module(mod)
     step = re.search(r"^### 6\. .*?(?=^### )", RUNBOOK, re.M | re.S).group(0)
     assert f"```\n{shlex.join(mod.TILE)}\n```" in step
-    assert "Quarters under Arrange" not in step
+    assert "Window, Move & Resize, then Quarters under Arrange" in step  # the by-hand way stays for a failed osascript
