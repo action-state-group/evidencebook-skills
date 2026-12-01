@@ -88,28 +88,32 @@ def _counted(live: dict[str, tuple[str, float]], caller: str, now: float) -> lis
     return sorted(t for k, t in live.values() if k == caller and now - t < DAY_S)
 
 
-def _files_of(home: Path, seller: str, live: dict[str, tuple[str, float]], caller: str) -> int:
-    """How many deal files the book holds from ``caller``'s standing deals."""
+def _files_by_deal(home: Path, seller: str, live: dict[str, tuple[str, float]], caller: str) -> dict[str, int]:
+    """How many deal files the book holds from each of ``caller``'s standing deals (every one listed, with none too)."""
+    out = {d: 0 for d, (k, _t) in live.items() if k == caller}
     wire_dir = home / "stage" / "wire" / seller
-    if not wire_dir.is_dir():
-        return 0
-    return sum(1 for f in wire_dir.glob("deal-*.json") if live.get(f.name.split(".")[0], ("",))[0] == caller)
+    for f in (wire_dir.glob("deal-*.json") if wire_dir.is_dir() else []):
+        if (d := f.name.split(".")[0]) in out:
+            out[d] += 1
+    return out
 
 
-#: The most files one deal can hold from its buyer: one of each kind a buyer hands a seller (each is replaced whole, never added to).
-FILES_PER_DEAL = len(wire.TO_SELLER)
+#: The most files one hosted deal can hold from its buyer: one of each kind a buyer hands a seller, each replaced whole, never added to
+#: (a dispute is refused at the hosted endpoint before anything is stored).
+FILES_PER_DEAL = len([k for k in wire.TO_SELLER if k != "dispute"])
 
 
 def _new_deal_refusal(home: Path, seller: str, caller: str, now: float) -> str | None:
     """The sentence this seller refuses a NEW deal from ``caller`` with at ``now``, or None when it would take one. Reads only: :func:`_caps`
     decides a new deal by it, and :func:`allowance` reports it before the buyer asks the person anything. A new deal is taken only with
-    room for all its files, so a deal once taken is never cut off by the file cap."""
+    room for all its files, beside the room every standing deal of the key keeps for its own, so a deal once taken is never cut off by
+    the file cap: each deal counts as :data:`FILES_PER_DEAL` files (or more, if it holds more) whether it has written them yet or not."""
     live = _live(home, seller, now)
     if sum(1 for d in live if _handled(home, seller, d)) >= MAX_GUEST_DEALS:
         return LIMIT_LINE.format(n=MAX_GUEST_DEALS)
     if len(_counted(live, caller, now)) >= MAX_DEALS_PER_KEY_DAY:
         return KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY)
-    if _files_of(home, seller, live, caller) + FILES_PER_DEAL > MAX_FILES_PER_KEY:
+    if sum(max(n, FILES_PER_DEAL) for n in _files_by_deal(home, seller, live, caller).values()) + FILES_PER_DEAL > MAX_FILES_PER_KEY:
         return FILES_LINE.format(n=MAX_FILES_PER_KEY)
     return None
 

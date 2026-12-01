@@ -423,3 +423,19 @@ def test_the_allowance_counts_an_offer_the_requests_own_round_takes(tmp_path, mo
     e.put("deal-00000002", "from", FROM, K2)  # another guest's offer, not yet taken
     monkeypatch.setattr(test_books.FakeAgent, "round", lambda self: _offer(p, "deal-00000002"))  # this round takes it
     assert json.loads(e.allowance(K1))["refusal"] == ep.LIMIT_LINE.format(n=1)
+
+
+def test_two_deals_taken_back_to_back_both_complete_within_the_file_cap(tmp_path, monkeypatch):
+    """Codex on #678, round 2: counting only the files already written, two deals taken one after the other could both be taken and
+    together pass the cap. Each standing deal keeps room for all its files, so the second is taken only if both fit."""
+    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", 2 * ep.FILES_PER_DEAL)
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    e.put("deal-00000002", "from", FROM, K1)  # room for both, whole
+    with pytest.raises(Refused, match="at most"):  # a third would not fit beside them, though only two files are written
+        ep._caps(home_of(p), "alder", "from", "deal-00000003", K1)
+    for deal in ("deal-00000001", "deal-00000002"):
+        for kind in ("offer", "agree", "ref", "paid", "statement", "named"):
+            content = json.dumps({"record": {"key_id": K1}}) if kind == "offer" else "{}"
+            assert e.put(deal, kind, content, K1) == "stored"
+    assert len(list((home_of(p) / "stage" / "wire" / "alder").glob("deal-*.json"))) <= ep.MAX_FILES_PER_KEY

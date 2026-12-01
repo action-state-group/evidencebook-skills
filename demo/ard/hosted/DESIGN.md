@@ -372,8 +372,10 @@ The read is a snapshot, taken after the round its request runs (so an offer the 
 reservation before the yes would break #289. So a refusal after the yes stays possible when something else takes the room meanwhile:
 another guest's deal fills the shared book (its 100 deals count every key), a second payment flow under the same key takes its last deal,
 or the per-address start limit (held in memory on each instance, so not reported) is reached. A deal once taken is never cut off by the
-file cap: a new deal is taken only with room for one file of each kind a buyer hands a seller (`FILES_PER_DEAL`), and the files of a
-deal already bound are not capped.
+file cap: every standing deal of the key counts as one file of each kind a buyer hands a seller (`FILES_PER_DEAL`, 7: a dispute is
+refused here), written yet or not; a new deal is taken only when that and its own 7 fit in 60; and the files of a deal already bound are
+not capped. So one key takes at most 8 deals over the book's life; before, the deal whose files crossed 60 was cut off mid-deal, after
+the yes.
 
 **What a guest can read of other guests' deals** (checked: the paths the endpoint serves, and the card file itself):
 - `deal_list`, `deal_get`, `deal_withdraw` reach only the deals bound to the guest's own signing key (tested with two guests in one book).
