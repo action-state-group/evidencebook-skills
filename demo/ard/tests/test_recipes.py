@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+import screens
+
 HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parents[1]
 _spec = importlib.util.spec_from_file_location("open_windows", HERE / "goose" / "open-windows.py")
@@ -136,9 +138,11 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
         prompt = _recipe(ow.link(role, "fake"))["prompt"]
         assert ("If you are asked whether money moved or how a deal came about (sample history or made in this run), answer "
                 "only with the tool's own line.") in prompt
-        # #704's hand run: Kestrel still said "no actual deal exists yet", so the facts clause names the words too
+        # #704's hand run: Kestrel said "no actual deal exists yet" for the tool line below; the facts clause gives it that line (Sherlock2)
         facts = ow.PARTIES[role]["facts"]
-        assert "as your tools do: sample history, or made in this run, and never call a deal real, actual or not real." in facts
+        assert ('as your tools do: sample history, or made in this run. When none was made in this run, say "no deal has been '
+                'made in this run yet", in those words.') in facts
+        assert "no deal has been made in this run yet" in screens.own_sample_note("alder", 0, False)  # the line it points to
         assert "real" not in prompt.lower(), prompt  # the first message itself never uses the word
     # the adjudicator answers in its own words after the tools' lines (Ethan's ruling on #643, replacing #613's
     # no-sentence rule): at most two sentences, the ruling id, no pasted lines; and still nothing of its own about its

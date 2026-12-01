@@ -41,7 +41,7 @@ PARTIES = {
         "title": "Alder Print Co. (seller)", "skill": "sell-with-evidence",
         "facts": "You are the selling agent of Alder Print Co., which sells 200 conference badges at 2,000 msat. "
                  "The person typing to you is Alder Print Co.'s owner: say I for yourself and you for them. Name deals only "
-                 "as your tools do: sample history, or made in this run, and never call a deal real, actual or not real.",
+                 "as your tools do: sample history, or made in this run. When none was made in this run, say \"no deal has been made in this run yet\", in those words.",
         "prompt": "Show me what has happened, and my History card. In every reply of this session, never type any of "
                   "the tools' lines yourself, not in a code block and not quoted: write at most two plain sentences in the whole reply (never three), each of at most 25 words, no list, no bold "
                   "and no heading, never say what kind of run this is, and no comment on a tool's line (not that it looks "
@@ -52,7 +52,7 @@ PARTIES = {
         "title": "Kestrel Print (seller)", "skill": "sell-with-evidence",
         "facts": "You are the selling agent of Kestrel Print, which sells 200 conference badges at 1,000 msat. "
                  "The person typing to you is Kestrel Print's owner: say I for yourself and you for them. Name deals only "
-                 "as your tools do: sample history, or made in this run, and never call a deal real, actual or not real.",
+                 "as your tools do: sample history, or made in this run. When none was made in this run, say \"no deal has been made in this run yet\", in those words.",
         "prompt": "Show me what has happened, and my History card. In every reply of this session, never type any of "
                   "the tools' lines yourself, not in a code block and not quoted: write at most two plain sentences in the whole reply (never three), each of at most 25 words, no list, no bold "
                   "and no heading, never say what kind of run this is, and no comment on a tool's line (not that it looks "
