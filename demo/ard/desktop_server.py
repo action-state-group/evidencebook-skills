@@ -1234,7 +1234,7 @@ def ard_countersign(seller: str, deal: str = "") -> None:
         raise RuntimeError(str(exc)) from None
     with s.pay_lock:  # not while another of Maya's steps writes her book
         stamp = s.maya.countersign(target.deal_id, service)
-    print(f"Your deal {target.deal_id[5:13]} with {name}: " + receipt.countersign_line(stamp, "Maya", name))
+    print(f"Your deal {target.deal_id[5:13]} with {name}: " + receipt.countersign_line(stamp, receipt.YOU, name))
 
 
 #: One ard_confirm collects a step's outcome at a time.
@@ -1651,7 +1651,7 @@ def ard_open_receipt_page() -> None:
         path = receipt.receipt_page(p, name, deal_id, rail=_rail_name(), seller=ROLE in SELLERS)
     except receipt.ReceiptError as exc:
         p.log(f"receipt page of {deal_id}: {exc!r}")
-        print(f"{name}: no receipt page was written: {receipt.unreadable(exc, receipt.whose(receipt.YOU if ROLE in SELLERS else name))}.")
+        print(f"{name}: no receipt page was written: {receipt.unreadable(exc, receipt.whose(receipt.YOU))}.")
         return
     opened = pages.open_page(path)
     head = f"{name}: your" if ROLE in SELLERS else "Your"  # Maya is spoken to, never named or called "its" (#659)
