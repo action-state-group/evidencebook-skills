@@ -90,6 +90,17 @@ def payload(capsulectl, profile, capsule_id):
     return None
 
 
+def provenance_mode_of(capsulectl, profile, capsule_id):
+    """The `provenance_mode.mode` a stored capsule states ("backfilled", "contemporaneous"), or None
+    when it states none or cannot be read: never a guess."""
+    try:
+        record = run(capsulectl, "get", "--profile", profile, "--capsule-id", capsule_id)
+    except EvidenceUnavailable:
+        return None
+    mode = ((record or {}).get("capsule") or {}).get("provenance_mode")
+    return mode.get("mode") if isinstance(mode, dict) else None
+
+
 def verify(capsulectl, profile, capsule_id, workdir):
     """Authenticate one stored capsule before acting on it: get --raw, then verify."""
     path = pathlib.Path(workdir) / f"{capsule_id}.json"
