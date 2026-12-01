@@ -96,7 +96,7 @@ def test_her_yes_seals_it_once(session, monkeypatch, sent):
             "delivery: met so far, as both sides said; either side can raise a problem.") in out
     assert session.maya.stamped == 1  # a checkpoint first: her statement came after the last one
     again = ds.ard_confirm_received("alder")
-    assert "already said she received it" in again and "either side can raise a problem" in again  # a second ask seals nothing more
+    assert "already said you received it" in again and "either side can raise a problem" in again  # a second ask seals nothing more
     assert session.maya.statements == [(DEAL.deal_id, {buyer.pt.PAID: "met", buyer.pt.DELIVERED: "met"})]
     assert sent == [("alder", DEAL.deal_id, "statement")] and len(asked) == 1
     assert asked[0] == ("Did you receive what you paid for from Alder Print Co.? Its delivery record says 200 of 200 badges "
@@ -107,7 +107,7 @@ def test_a_disputed_delivery_cannot_be_confirmed(session, monkeypatch, sent):
     session.maya.note(buyer.flow.CASE, {"deal_id": DEAL.deal_id})
     monkeypatch.setattr(ds, "dialog_answer", lambda *a, **k: "yes")
     out = ds.ard_confirm_received("alder")
-    assert "REFUSED:" in out and "her dispute stands" in out, out
+    assert "REFUSED:" in out and "your dispute stands" in out, out
     assert session.maya.statements == [] and sent == []
     with pytest.raises(buyer.pt.Refused, match="dispute stands"):
         buyer.close_received(session.home, session.maya, DEAL)
@@ -154,7 +154,7 @@ def test_a_disputed_deal_named_or_not_is_reported_as_disputed(session, monkeypat
     session.maya.note(buyer.flow.CASE, {"deal_id": DEAL.deal_id})
     monkeypatch.setattr(ds, "dialog_answer", lambda *a, **k: "yes")
     out = ds.ard_confirm_received("alder", named)
-    assert "REFUSED:" in out and "her dispute stands" in out and "already said" not in out, out
+    assert "REFUSED:" in out and "your dispute stands" in out and "already said" not in out, out
     assert session.maya.statements == [] and sent == []
 
 
