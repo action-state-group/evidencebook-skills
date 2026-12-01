@@ -323,7 +323,7 @@ axis_judgments (one entry per compiled axis; produced by running Prompt 2):
   aggregate              = null   (within-case aggregation: none)
 ```
 
-→ signed `case-evaluation/v1` Capsule at **seq 51**, verifiable offline;
+→ signed `case-evaluation/v1` Capsule at **seq 52**, verifiable offline;
 desired/agent/judge each run in an **isolated context**. Airline B3 is **not yet run**,
 so the statuses above are the report *shape*, not pinned values — **Demo A (Investigation)**
 below is a pinned, real validated run of this exact pipeline.
