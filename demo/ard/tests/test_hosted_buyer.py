@@ -413,7 +413,7 @@ def test_a_buyer_on_another_capsulectl_than_the_hosted_seller_is_told_before_any
     logged = []
     maya = SimpleNamespace(name="maya", log=logged.append)
     text = buyer.hosted_problem(tmp_path, maya, "kestrel")
-    assert "not the same build" in text and "Nothing was sent and nothing was paid" in text and "waiting to be updated" in text and "install the release" in text
+    assert "not the same build" in text and "Nothing was sent and nothing was paid" in text and "Either side may need updating" in text and "install the release" in text
     assert "capsulectl" not in text and "af2a845" not in text and "af2a845" in logged[0] and "3d22026" in logged[0]  # no tool name or ids in a person's line
     monkeypatch.setattr(buyer, "seller_build_commit", lambda origin: mine)  # the same build: no problem
     assert buyer.hosted_problem(tmp_path, maya, "kestrel") is None
@@ -465,8 +465,9 @@ def test_a_quantity_the_sellers_do_not_sell_is_refused_before_the_search():
     assert buyer.quantity_problem("I need 200 conference badges by Friday, under 3,000 msat.") is None
     assert buyer.quantity_problem("Order 200 more badges.") is None
     assert "Ask for 200 badges" in buyer.quantity_problem("Order badges: 100")
-    assert "Ask for 200 badges" in buyer.quantity_problem("quantity 100 please")
+    assert "Ask for 200 badges" in buyer.quantity_problem("Order badges, quantity 100 please")
     assert buyer.quantity_problem("200 badges and 100 lanyards by Friday") is None  # only the badges are counted
+    assert buyer.quantity_problem("Order 200 badges; lanyards quantity 100") is None  # a quantity in a clause about another product
     assert buyer.quantity_problem("200 conference badges by Friday") is None
     assert buyer.quantity_problem("show me the History cards") is None
 
@@ -497,3 +498,25 @@ def test_a_rule_name_a_person_cannot_read_is_said_in_plain_words():
     assert held == ["This same payment was already made in another deal not long ago", "The payment is not refundable"]
     assert "this same payment was already made in another deal not long ago" in screens.rules_approved(
         ["the same act was taken in another deal inside the window"])
+
+
+def test_the_per_key_estimate_keeps_a_margin_and_ignores_a_later_touch(monkeypatch, tmp_path):
+    import os
+    import time
+    import buyer
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
+    receipts = {}
+    monkeypatch.setattr(link, "links", {"maya": SimpleNamespace(endpoint=lambda s: "http://127.0.0.1:1/mcp",
+                                                                 _receipt=lambda seller, deal_id, kind: receipts[deal_id])})
+    deals = [SimpleNamespace(deal_id=f"deal-{i:08x}", seller="kestrel", me="maya", seller_key="k") for i in range(3)]
+    monkeypatch.setattr(buyer, "deals_from_notes", lambda m: deals)
+    monkeypatch.setattr(buyer, "agreed", lambda home, d: True)
+    for d in deals:
+        f = tmp_path / d.deal_id
+        f.write_text("{}")
+        receipts[d.deal_id] = f
+    maya = SimpleNamespace(name="maya")
+    edge = time.time() - (86400 - buyer.HOSTED_ESTIMATE_MARGIN_S / 2)  # 23.75 h ago: inside the margin, the seller may already have let go
+    for f in receipts.values():
+        os.utime(f, (edge, edge))
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel", "k") is None

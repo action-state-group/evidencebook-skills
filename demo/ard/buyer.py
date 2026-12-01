@@ -426,6 +426,10 @@ def question(deal: Deal, check: dict, held: limits.Held | None, summary: str, ra
     return Question("Approve this payment", screens.with_card(summary, card), "Pay", "Cancel")
 
 
+#: The buyer's own count of its deals in the last 24 hours is an estimate: it stops this many seconds short of the 24 hours so it never
+#: refuses before the seller's own window (counted from the binding, a little before the first acknowledgement) has passed.
+HOSTED_ESTIMATE_MARGIN_S = 1800
+
 #: What every seller in this demo sells, in one order: 200 conference badges (cast.SELLERS' listings and ASK).
 ORDER_BADGES = 200
 
@@ -435,7 +439,9 @@ def quantity_problem(ask: str) -> str | None:
     quantity, and the price is not scaled. Said before the search, in plain words, so no order for a different number is priced as 200."""
     found = re.findall(r"(\d[\d,]*)\s+(?:more\s+|extra\s+|additional\s+)?(?:conference\s+)?badges?\b", ask, re.IGNORECASE)  # "100 more badges"
     found += re.findall(r"\bbadges?\s*(?:[:=x×]|quantity|qty|count)\s*(\d[\d,]*)", ask, re.IGNORECASE)  # "badges: 100"
-    found += re.findall(r"\b(?:quantity|qty)\s*[:=]?\s*(\d[\d,]*)", ask, re.IGNORECASE)  # "quantity 100"
+    for clause in re.split(r"[;.\n]", ask):  # "quantity 100" counts only in a clause that is about badges ("lanyards quantity 100" is not ours)
+        if re.search(r"badge", clause, re.IGNORECASE):
+            found += re.findall(r"\b(?:quantity|qty)\s*[:=]?\s*(\d[\d,]*)", clause, re.IGNORECASE)
     wrong = [n for n in found if int(n.replace(",", "")) != ORDER_BADGES]
     if not wrong:
         return None
@@ -483,16 +489,21 @@ def hosted_problem(home: Path, maya: pt.Party, seller: str, seller_key: str = ""
     if mine and theirs and mine != theirs:
         maya.log(f"{label(seller)}'s image was built from evidencebook {theirs}, this computer's capsulectl-deal from {mine}: payment not started")
         return ("This demo seller and your copy of the deal software are not the same build, so a payment made by yours may be refused. "
-                "Nothing was sent and nothing was paid. If you installed from main, install the release instead (the set-up without --main). "
-                "If you are on the release, the demo seller is waiting to be updated: try again later.")
-    def sent_at(d: Deal) -> float:  # when this computer sent the offer (its send receipt): not when a file was fetched later
+                "Nothing was sent and nothing was paid. Either side may need updating: if you installed from main, install the release instead "
+                "(the set-up without --main); if you are on the release, check that it is the latest, and otherwise try again later while the "
+                "demo seller is updated.")
+    def sent_at(d: Deal) -> float:
+        """When this computer first sent the offer: its send receipt's creation time (a retry's later touch does not move it). The
+        seller counts from the binding, a little earlier than the first acknowledgement; HOSTED_ESTIMATE_MARGIN_S keeps this
+        estimate from refusing what the seller would still take (the seller stays the authority and says its own sentence)."""
         try:
-            return link.links[maya.name]._receipt(seller, d.deal_id, "offer").stat().st_mtime
+            st = link.links[maya.name]._receipt(seller, d.deal_id, "offer").stat()
         except OSError:
             return 0.0
+        return min(st.st_mtime, getattr(st, "st_birthtime", st.st_mtime))
     # only deals with THIS seller identity (a replaced seller is a new key: its limit starts again)
     recent = [d for d in deals_from_notes(maya) if d.seller == seller and (not seller_key or d.seller_key == seller_key)
-              and agreed(home, d) and time.time() - sent_at(d) < 86400]
+              and agreed(home, d) and time.time() - sent_at(d) < 86400 - HOSTED_ESTIMATE_MARGIN_S]
     if len(recent) >= screens.HOSTED_DEALS_PER_KEY:
         return screens.HOSTED_KEY_LIMIT
     return None
