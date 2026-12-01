@@ -413,7 +413,7 @@ def test_a_buyer_on_another_capsulectl_than_the_hosted_seller_is_told_before_any
     logged = []
     maya = SimpleNamespace(name="maya", log=logged.append)
     text = buyer.hosted_problem(tmp_path, maya, "kestrel")
-    assert "a newer build from main" in text and "Nothing was sent and nothing was paid" in text
+    assert "not the same build" in text and "Nothing was sent and nothing was paid" in text and "waiting to be updated" in text and "install the release" in text
     assert "capsulectl" not in text and "af2a845" not in text and "af2a845" in logged[0] and "3d22026" in logged[0]  # no tool name or ids in a person's line
     monkeypatch.setattr(buyer, "seller_build_commit", lambda origin: mine)  # the same build: no problem
     assert buyer.hosted_problem(tmp_path, maya, "kestrel") is None
@@ -425,27 +425,30 @@ def test_a_buyer_on_another_capsulectl_than_the_hosted_seller_is_told_before_any
 
 
 def test_the_per_key_limit_is_said_before_the_payment_question_from_the_buyers_own_records(monkeypatch, tmp_path):
-    import buyer
-    import wire
-    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
-    monkeypatch.setattr(link, "links", {"maya": SimpleNamespace(endpoint=lambda s: "http://127.0.0.1:1/mcp")})
-    deals = [SimpleNamespace(deal_id=f"deal-{i:08x}", seller="kestrel", me="maya") for i in range(3)]
-    monkeypatch.setattr(buyer, "deals_from_notes", lambda m: deals)
-    monkeypatch.setattr(buyer, "agreed", lambda home, d: True)
-    files = {}
-    for d in deals:
-        f = tmp_path / f"{d.deal_id}.agree"
-        f.write_text("{}")
-        files[d.deal_id] = f
-    monkeypatch.setattr(wire, "path", lambda home, me, deal_id, kind: files[deal_id])
-    maya = SimpleNamespace(name="maya")
-    assert buyer.hosted_problem(tmp_path, maya, "kestrel") == screens.HOSTED_KEY_LIMIT
     import os
     import time
+    import buyer
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
+    receipts = {}
+    monkeypatch.setattr(link, "links", {"maya": SimpleNamespace(endpoint=lambda s: "http://127.0.0.1:1/mcp",
+                                                                 _receipt=lambda seller, deal_id, kind: receipts[deal_id])})
+    deals = [SimpleNamespace(deal_id=f"deal-{i:08x}", seller="kestrel", me="maya", seller_key="k-new") for i in range(3)]
+    monkeypatch.setattr(buyer, "deals_from_notes", lambda m: deals)
+    monkeypatch.setattr(buyer, "agreed", lambda home, d: True)
+    for d in deals:
+        f = tmp_path / f"{d.deal_id}.offer"
+        f.write_text("{}")
+        receipts[d.deal_id] = f
+    maya = SimpleNamespace(name="maya")
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel", "k-new") == screens.HOSTED_KEY_LIMIT
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel", "k-other") is None  # a replaced seller is a new key: its limit starts again
     old = time.time() - 2 * 86400
-    for f in files.values():
-        os.utime(f, (old, old))  # all older than 24 hours: the limit is not used up
-    assert buyer.hosted_problem(tmp_path, maya, "kestrel") is None
+    for f in receipts.values():
+        os.utime(f, (old, old))  # all sent more than 24 hours ago: not used up
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel", "k-new") is None
+    for f in receipts.values():  # a file fetched or touched later does not make the deal recent: only the send receipt counts
+        (tmp_path / "unrelated").write_text("x")
+    assert buyer.hosted_problem(tmp_path, maya, "kestrel", "k-new") is None
 
 
 def test_the_key_limit_sentence_is_the_sellers_own():
@@ -461,6 +464,10 @@ def test_a_quantity_the_sellers_do_not_sell_is_refused_before_the_search():
     assert "Ask for 200 badges" in buyer.quantity_problem("I need 1,000 conference badges by Friday")
     assert buyer.quantity_problem("I need 200 conference badges by Friday, under 3,000 msat.") is None
     assert buyer.quantity_problem("Order 200 more badges.") is None
+    assert "Ask for 200 badges" in buyer.quantity_problem("Order badges: 100")
+    assert "Ask for 200 badges" in buyer.quantity_problem("quantity 100 please")
+    assert buyer.quantity_problem("200 badges and 100 lanyards by Friday") is None  # only the badges are counted
+    assert buyer.quantity_problem("200 conference badges by Friday") is None
     assert buyer.quantity_problem("show me the History cards") is None
 
 

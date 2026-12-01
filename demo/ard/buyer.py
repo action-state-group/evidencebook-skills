@@ -433,8 +433,10 @@ ORDER_BADGES = 200
 def quantity_problem(ask: str) -> str | None:
     """The ask names a number of badges the sellers do not sell: they sell one order of 200 badges at the listed price, never another
     quantity, and the price is not scaled. Said before the search, in plain words, so no order for a different number is priced as 200."""
-    wrong = [n for n in re.findall(r"(\d[\d,]*)\s+(?:more\s+|extra\s+|additional\s+)?(?:conference\s+)?badges?\b", ask, re.IGNORECASE)
-             if int(n.replace(",", "")) != ORDER_BADGES]
+    found = re.findall(r"(\d[\d,]*)\s+(?:more\s+|extra\s+|additional\s+)?(?:conference\s+)?badges?\b", ask, re.IGNORECASE)  # "100 more badges"
+    found += re.findall(r"\bbadges?\s*(?:[:=x×]|quantity|qty|count)\s*(\d[\d,]*)", ask, re.IGNORECASE)  # "badges: 100"
+    found += re.findall(r"\b(?:quantity|qty)\s*[:=]?\s*(\d[\d,]*)", ask, re.IGNORECASE)  # "quantity 100"
+    wrong = [n for n in found if int(n.replace(",", "")) != ORDER_BADGES]
     if not wrong:
         return None
     return (f"The sellers here sell one order of {ORDER_BADGES} conference badges at the price they list, and nothing else. "
@@ -469,7 +471,7 @@ def seller_build_commit(origin: str) -> str | None:
     return None
 
 
-def hosted_problem(home: Path, maya: pt.Party, seller: str) -> str | None:
+def hosted_problem(home: Path, maya: pt.Party, seller: str, seller_key: str = "") -> str | None:
     """What stops a payment to a HOSTED seller before the person is asked anything, in plain words, or None. (1) The hosted sellers
     run the released capsulectl (DESIGN.md 3c): a buyer on another build (a main-mode install) makes payment records the seller's
     schema refuses, and the payment then never gets an answer. (2) The seller takes 3 deals in 24 hours from one buyer key: the
@@ -480,10 +482,17 @@ def hosted_problem(home: Path, maya: pt.Party, seller: str) -> str | None:
     mine, theirs = local_deal_commit(), seller_build_commit(origin) if origin.startswith("https://") else None
     if mine and theirs and mine != theirs:
         maya.log(f"{label(seller)}'s image was built from evidencebook {theirs}, this computer's capsulectl-deal from {mine}: payment not started")
-        return ("The demo sellers run the latest release of the deal software and yours is a newer build from main, so a payment made by "
-                "yours may be refused. Nothing was sent and nothing was paid. Install the release (the set-up without --main) and try again.")
-    recent = [d for d in deals_from_notes(maya) if d.seller == seller and agreed(home, d)
-              and time.time() - wire.path(home, d.me, d.deal_id, "agree").stat().st_mtime < 86400]
+        return ("This demo seller and your copy of the deal software are not the same build, so a payment made by yours may be refused. "
+                "Nothing was sent and nothing was paid. If you installed from main, install the release instead (the set-up without --main). "
+                "If you are on the release, the demo seller is waiting to be updated: try again later.")
+    def sent_at(d: Deal) -> float:  # when this computer sent the offer (its send receipt): not when a file was fetched later
+        try:
+            return link.links[maya.name]._receipt(seller, d.deal_id, "offer").stat().st_mtime
+        except OSError:
+            return 0.0
+    # only deals with THIS seller identity (a replaced seller is a new key: its limit starts again)
+    recent = [d for d in deals_from_notes(maya) if d.seller == seller and (not seller_key or d.seller_key == seller_key)
+              and agreed(home, d) and time.time() - sent_at(d) < 86400]
     if len(recent) >= screens.HOSTED_DEALS_PER_KEY:
         return screens.HOSTED_KEY_LIMIT
     return None
@@ -503,7 +512,7 @@ def open_and_pay(home: Path, maya: pt.Party, seller: str, seller_key: str, chose
     the dialog showed and the button (``said`` renders them as the dialog did: the dialog as shown, card included, then the button, never words of the person's own beyond that click), the offer is sent and agreed, and the
     invoice paid. Otherwise the person's no to a paused check is sealed (no answer is never sealed as one), the unsent
     offer is cancelled, and None is returned: nothing was sent and nothing paid."""
-    if (problem := hosted_problem(home, maya, seller)):
+    if (problem := hosted_problem(home, maya, seller, seller_key)):
         raise pt.Refused(problem)  # before any dialog: nothing is asked of the person for a payment that cannot go through
     limit = limits.sealed(maya)  # the ones she confirmed, in her own book: every entry to a payment reads them here
     if limit:
