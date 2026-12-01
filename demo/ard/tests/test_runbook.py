@@ -44,3 +44,6 @@ def test_the_dark_seller_variant_closes_kestrels_window_before_the_dispute():
     assert "close Kestrel's window" in section and "Kestrel Print: no answer yet" in section
     assert "before Run 7, close Kestrel's window" in section
     assert "Runs 13 to 16" in section
+    last = max(int(n) for n in re.findall(r"^### Run (\d+)\.", RUNBOOK, re.M))
+    cited = [int(n) for m in re.findall(r"\bRuns? (\d+)(?: to (\d+))?", section) for n in m if n]
+    assert cited and max(cited) <= last

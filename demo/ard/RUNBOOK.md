@@ -30,7 +30,7 @@ Action State's own runs, on a Mac that already has `~/ard-demo/evidencebook-skil
 
 Action State's own runs add `--main` to resolve evidencebook, capsule-cli, capsule-engine and capsule-viewer at their current `origin/main`, build from them and record the commits in `~/ard-demo/resolved.txt`; a main that does not build stops the set-up and names the repository, and it never falls back to a release or an older main.
 
-The script asks `Type 1 or 2, then press Return:`: **1** with a Claude Code subscription (nothing to paste); **2** for a ChatGPT account or an API key. The demo's own Goose then opens (on its own settings, never yours): click Connect to a Provider, pick Claude Code ACP (search `claude`; wait for "ACP adapter found"), ChatGPT Codex (sign in, then choose the model gpt-5.6-sol in Settings, Models) or your provider (paste the key), then Get Started, type `hello` in the chat, wait for an answer and press Return in the terminal. If it prints `Not yet: <reason>.`, do what it says and press Return again.
+The script asks `Type 1 or 2, then press Return:`: **1** with a Claude Code subscription (nothing to paste); **2** for a ChatGPT account or an API key. The demo's own Goose then opens (on its own settings, never yours): click Connect to a Provider, pick Claude Code ACP (search `claude`; wait for "ACP adapter found"), ChatGPT Codex (sign in) or your provider (paste the key), then Get Started (with ChatGPT Codex, then choose the model gpt-5.6-sol in Settings, Models: Goose presets gpt-5.5, which a ChatGPT account refuses), type `hello` in the chat, wait for an answer and press Return in the terminal. If it prints `Not yet: <reason>.`, do what it says and press Return again.
 
 **Expect:** the last lines say set-up is done and which provider you chose, then `Next: "In every terminal" in the RUNBOOK.` If it stops with a message instead, fix what it says and run the same line again: it skips what is already done.
 
@@ -92,7 +92,7 @@ In each window open Extensions (the icon under the chat box).
 
 ### Before you type
 
-Every step names the window to type in (Cmd+\` moves between windows); each takes 30 to 60 s. A dialog appears under that window's chat: choose the answer under "Your answer" and click Submit (with Claude Code ACP the window cannot show the form: Maya shows the dialog's words with the exact reply that says yes, for example "To answer Buy anyway, type exactly: Buy anyway"; type it as your next message, or the other answer exactly, Cancel or Don't buy. Any other reply changes nothing and the question stays open; capitals, spaces and a closing full stop do not matter). A form waits 5 minutes and a typed reply 10; after that the safe choice stands and Maya says nothing was paid: ask for the step again. Only an answer given in the window counts: the window's agent cannot see or answer a dialog. Run these steps yourself: an agent with screen control could answer a dialog itself.
+Every step names the window to type in (Cmd+\` moves between windows); each takes 30 to 60 s. A dialog appears under that window's chat: choose the answer under "Your answer" and click Submit (in the tiled windows the form may sit partly under the window's top bar: scroll the chat until you see both "Your answer" and Submit; with Claude Code ACP the window cannot show the form: Maya shows the dialog's words with the exact reply that says yes, for example "To answer Buy anyway, type exactly: Buy anyway"; type it as your next message, or the other answer exactly, Cancel or Don't buy. Any other reply changes nothing and the question stays open; capitals, spaces and a closing full stop do not matter). A form waits 5 minutes and a typed reply 10; after that the safe choice stands and Maya says nothing was paid: ask for the step again. Only an answer given in the window counts: the window's agent cannot see or answer a dialog. Run these steps yourself: an agent with screen control could answer a dialog itself.
 
 ### Run 1. Maya's window: the opening line
 
@@ -152,7 +152,7 @@ Only 150 arrived. Dispute the delivery.
 Show my History card.
 ```
 
-**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; the card waits up to about 30 seconds for the witness's stamp, so nothing to retype). In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
+**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; the card waits up to about 30 seconds for the witness's stamp, so nothing to retype; with a slower witness it counts only the stamped deals and says how many wait). In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
 
 Then, in the same window:
 
@@ -226,7 +226,7 @@ Order 200 more badges. Show me each seller's History card again, then assess bot
 Pick Alder Print Co.
 ```
 
-**Expect:** a held-order dialog with the same two reasons as Run 6: choose Buy anyway and Submit (with Kestrel's 1,000 msat the 7-day total is 3,000 msat, within her limit), and Maya says the simulated payment of 2,000 msat succeeded and Alder shipped 200 of 200.
+**Expect:** a held-order dialog with the same two reasons as Run 6: choose Buy anyway and Submit (with Kestrel's 1,000 msat the 7-day total is 3,000 msat, within her limit), and Maya says the simulated payment of 2,000 msat succeeded and Alder shipped 200 of 200; nothing is sent in Maya's name until she says she received them.
 
 Then, in the same window:
 
@@ -242,7 +242,7 @@ I received all 200.
 Show your History card, then your receipt.
 ```
 
-**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute, never "not final yet"; the receipt says Alder's deal is met so far, not countersigned yet.
+**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute, never "not final yet"; the receipt says Alder's deal is met so far and still open to dispute, signed by both sides, time-stamped by the witness, not countersigned yet, and paid on a simulated rail with no real money. With a witness slower than about 30 seconds the card counts only the deals the witness has time-stamped and says how many wait ("1 more deal not counted yet: waiting for a time-stamp."): that is what is pending, not a failure.
 
 Then, in the same window:
 

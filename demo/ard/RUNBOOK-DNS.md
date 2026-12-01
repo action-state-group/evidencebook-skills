@@ -28,7 +28,7 @@ Type in Maya's window, with these differences from Runs 1 to 6 and 13 of [RUNBOO
 
 The sellers also refuse a fourth deal from one key in 24 hours ("This demo seller takes 3 deals in 24 hours from one buyer key; try again later.") and, at their limit, a new deal ("This demo seller has reached its limit of 100 guest deals. A new demo seller, with a new key and fresh records, replaces it; try again once it is listed."). If you quit Maya's window and open it again with `--hosted`, it keeps the hosted endpoints her last search verified.
 
-To check the DNS records are live: `dig NS yzhang.io +short`, then `dig @<one of those nameservers> TXT _index._agents.yzhang.io +short`. A seller counts as hosted only when its SVCB record names an MCP endpoint at port 443 on a host under `yzhang.io`; any other answer, or none in 10 seconds, stops the run with the reason.
+To check the DNS records are live: `dig NS yzhang.io +short`, then `dig @<one of those nameservers> TXT _index._agents.yzhang.io +short`, then `dig @<that nameserver> -t TYPE64 alder.yzhang.io +short` (the macOS `dig` does not know the name SVCB, so `-t TYPE64` prints the record raw). A seller counts as hosted only when its SVCB record names an MCP endpoint at port 443 on a host under `yzhang.io`; any other answer, or none in 10 seconds, stops the run with the reason.
 
 ## For whoever operates the demo
 
