@@ -202,7 +202,7 @@ def test_a_hosted_refusal_replaces_the_pick_line_and_drops_an_earlier_pick(monke
     assert s.picked == {}, s.picked  # the earlier pick is gone, so a payment cannot follow it
     assert asked == [("kestrel", "k"), ("kestrel", "k")]
     paid = ds.ard_pay("kestrel")
-    assert "REFUSED: " in paid and "call ard_pick first" in paid, paid
+    assert "REFUSED: " in paid and "Pick a seller first." in paid and "ard_" not in paid, paid
 
 
 def test_a_receipt_not_ready_after_her_statement_says_so(session, monkeypatch, sent):

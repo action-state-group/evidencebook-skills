@@ -1097,7 +1097,8 @@ def ard_pay(seller: str) -> None:
     s = session()
     key = _seller_key(seller)
     if key not in s.picked:
-        raise RuntimeError(f"no sealed pick of {SELLERS[key]['label']} within its limit: call ard_pick first")
+        # said to the person as it stands, so it names no tool (Sherlock2 on #702)
+        raise RuntimeError(f"No pick of {SELLERS[key]['label']} can be paid now, so nothing was paid. Pick a seller first.")
     a, name = s.assessed[key], SELLERS[key]["label"]
     shared = f"{SELLERS['alder']['label']} and {SELLERS['kestrel']['label']}"
     words = _RAIL_WORDS[0].format(shared=shared) if _real() else _RAIL_WORDS[1]
