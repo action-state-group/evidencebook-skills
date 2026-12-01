@@ -572,11 +572,11 @@ def already_trusted(recipes: list[dict]) -> list[str]:
     return [r["title"] for r in recipes if (folder / f"{reset.trust_hash(r)}.hash").is_file()]
 
 
-#: Reset deletes the demo home too, so the way back is the RUNBOOK's whole "Before each run" from its step 1 (its step 5
-#: says the same); on the real rail the list is its "Real rail" section, from step 2 (#511, #512).
+#: Reset deletes the demo home too, so the way back is the RUNBOOK's steps 3 to 7 (#511, #512); on the real rail it is
+#: the same steps with the changes its "Each real run" lists.
 TRUSTED = ("Goose already trusts these recipes, so their windows open with no Trust and Execute prompt: {titles}. To be "
-           "asked again, quit Goose and do the RUNBOOK's \"Before each run\" again from step 1 (reset, seed and its wait, "
-           "the windows); on the real rail, do its \"Real rail\" list again from step 2.")
+           "asked again, do the RUNBOOK's steps 3 to 7 again, \"Quit Goose and reset\" to \"Click Trust and Execute in every "
+           "window\"; on the real rail, with the changes its \"Each real run\" lists.")
 
 
 RUNNING = ("Goose Desktop is running: quit it first (osascript -e 'quit app \"Goose\"'), then run this again. "
