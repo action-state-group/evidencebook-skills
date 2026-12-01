@@ -189,3 +189,13 @@ def test_a_receipt_not_ready_after_her_statement_says_so(session, monkeypatch, s
     out = ds.ard_confirm_received("alder")
     assert ("Your receipt for deal 01234567 could not be read, so its state is not shown here: it has records newer than "
             "its last stamp, and a new stamp could not be made.") in out, out
+
+
+def test_another_report_failure_after_her_statement_names_your_log_not_hers_665(session, monkeypatch, sent):
+    def refused(deal_id):
+        raise buyer.pt.Refused("deal book not found")
+    monkeypatch.setattr(session.maya, "report", refused)
+    monkeypatch.setattr(ds, "dialog_answer", lambda *a, **k: "yes")
+    out = ds.ard_confirm_received("alder")
+    assert ("Your receipt for deal 01234567 could not be read, so its state is not shown here: the full reason is in "
+            "your agent log.") in out and "Maya" not in out, out
