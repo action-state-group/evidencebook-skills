@@ -190,6 +190,11 @@ jq -e ".cases_complete == $CASES and (.cases_incomplete | length) == 0" "$work/r
 printf 'rollup: %s cases judged, %s complete (nine of nine), %s resolved (all nine met)\n' \
   "$(jq -r .cases_judged "$work/rollup-summary.json")" "$(jq -r .cases_complete "$work/rollup-summary.json")" "$(jq -r .cases_resolved "$work/rollup-summary.json")"
 
+step "the Result over these cases reads backfill-only: every source counts the $CASES imported cases, none contemporaneous"
+jq -e --argjson n "$CASES" '[.coverage_report.requirements[].sources[]] | length > 0 and all(.record_count == $n and .backfilled_count == $n and .contemporaneous_count == 0)' \
+  "$work/runs/rollup/result-v0-$day.json" >/dev/null || fail "the day's Result is not backfill-only over $CASES cases (coverage_report missing or counts a contemporaneous record)"
+printf 'coverage_report: %s requirements, each over %s backfilled records\n' "$(jq '.coverage_report.requirements | length' "$work/runs/rollup/result-v0-$day.json")" "$CASES"
+
 step "every capsule in the book verifies offline"
 verified=0
 for id in $("$ctl" cll list --profile tau2 --limit 1000 | jq -r '.entries[].capsule_id'); do
