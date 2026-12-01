@@ -47,3 +47,41 @@ def test_the_dark_seller_variant_closes_kestrels_window_before_the_dispute():
     last = max(int(n) for n in re.findall(r"^### Run (\d+)\.", RUNBOOK, re.M))
     cited = [int(n) for m in re.findall(r"\bRuns? (\d+)(?: to (\d+))?", section) for n in m if n]
     assert cited and max(cited) <= last
+
+
+def _leftover_check() -> str:
+    """The "nothing of the demo is left running" line of the RUNBOOK's end of run (evidencebook-skills#660)."""
+    lines = re.findall(r"^ps -axo .*$", RUNBOOK, re.M)
+    assert len(lines) == 1, lines
+    return lines[0]
+
+
+def test_the_leftover_check_skips_a_shell_that_only_names_the_demo_folder(tmp_path):
+    """#660: the line printed the shell that ran it (its command line named ~/ard-demo/), so "nothing printed" failed
+    for a reason that was not the demo. Fed a process list, it keeps the demo's own processes and drops each shell."""
+    import subprocess
+
+    fake = tmp_path / "ps.txt"
+    demo = ("/Users/x/.config/ard-commerce-demo/.venv/bin/python -m uvicorn "
+            "--ssl-keyfile /Users/x/.config/ard-commerce-demo/tls.key")
+    fake.write_text("\n".join([
+        "  101 /bin/zsh -c cd ~/ard-demo/evidencebook-skills; ps -ax",
+        "  102 -zsh",
+        "  103 bash -c cd /Users/x/ard-demo/ && ps -ax",
+        "  104 sh -c ls /Users/x/ard-demo/",
+        "  105 tmux new -s demo cd /Users/x/ard-demo/",
+        f"  106 {demo}",
+        "  107 /Users/x/ard-demo/evidencebook-skills/.venv/bin/python demo/ard/stage.py",
+        "  108 /usr/sbin/cfprefsd agent",
+    ]) + "\n")
+    line = _leftover_check().replace("ps -axo pid=,command=", f"cat {fake}", 1)
+    out = subprocess.run(["/bin/bash", "-c", line], capture_output=True, text=True).stdout.split("\n")
+    assert [l.split()[0] for l in out if l] == ["106", "107"]
+    assert subprocess.run(["/bin/bash", "-c", line.replace(str(fake), "/dev/null")], capture_output=True,
+                          text=True).stdout == ""
+
+
+def test_run_13_names_the_page_as_it_appears():
+    """#660: the page Maya opens is the receipt, not a "Deal report"."""
+    assert "a receipt page for Kestrel" in _run(13)
+    assert "Deal report" not in RUNBOOK
