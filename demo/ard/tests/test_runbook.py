@@ -71,7 +71,7 @@ def test_the_leftover_check_skips_a_shell_that_only_names_the_demo_folder(tmp_pa
         "  104 sh -c ls /Users/x/ard-demo/",
         "  105 tmux new -s demo cd /Users/x/ard-demo/",
         "  111 tmux new -s ard",
-        "  112 tmux new -s ard cd /Users/x/ard-demo/evidencebook-skills",
+        "  112 tmux new -s ard /Users/x/ard-demo/evidencebook-skills/demo/ard/testbed.sh",
         "  113 tmux new -s ardent cd /Users/x/ard-demo/",
         "  109 /bin/bash /Users/x/ard-demo/evidencebook-skills/demo/ard/testbed.sh",
         "  110 tmux -L ard-testbed new-session -d -c /Users/x/ard-demo/evidencebook-skills",
@@ -82,7 +82,7 @@ def test_the_leftover_check_skips_a_shell_that_only_names_the_demo_folder(tmp_pa
     line = _leftover_check().replace("ps -axo pid=,command=", f"cat {fake}", 1)
     out = subprocess.run(["/bin/bash", "-c", line], capture_output=True, text=True).stdout.split("\n")
     # a shell run with -c is the checking shell; a script or tmux server of the demo is a real leftover
-    assert [l.split()[0] for l in out if l] == ["105", "113", "109", "110", "106", "107"]  # #674: the set-up session's own line (111, 112) is skipped too
+    assert [l.split()[0] for l in out if l] == ["105", "112", "113", "109", "110", "106", "107"]  # #674: only the bare set-up line (111) is skipped
     assert subprocess.run(["/bin/bash", "-c", line.replace(str(fake), "/dev/null")], capture_output=True,
                           text=True).stdout == ""
 
