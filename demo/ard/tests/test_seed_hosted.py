@@ -166,3 +166,53 @@ def test_open_windows_hosted_refuses_without_mayas_profile_or_on_a_different_bui
     _hosted_dns(monkeypatch, {"alder": "b" * 40, "kestrel": "b" * 40})
     assert ow.main(["--rail", "fake", "--hosted"]) == 2
     assert capsys.readouterr().err.startswith("The hosted demo sellers run the deal software built from evidencebook bbbbbbb")
+
+
+def test_runbook_quotes_the_slow_witness_line_of_runs_9_and_10():
+    """#685: RUNBOOK Runs 9 and 10 give the slow-witness form as the adjudicator's window says it, with a time."""
+    from pathlib import Path
+
+    import desktop_server as ds
+    text = " ".join((Path(__file__).resolve().parents[1] / "RUNBOOK.md").read_text().split())
+    assert text.count(ds.SLOW_STAMP_LINE) == 2 and "up to an hour" in ds.SLOW_STAMP_LINE
+
+
+@pytest.mark.parametrize("stamped", [False, True])
+def test_the_ruling_is_said_sent_and_a_pending_stamp_promises_no_time_it_cannot_keep(monkeypatch, capsys, stamped):
+    import desktop_server as ds
+    monkeypatch.setattr(ds.pt, "witnessed", lambda: True)
+    monkeypatch.setattr(ds.adj, "stamped", lambda home, deal: stamped)
+    ds._sent_line({"ruling": {"row": "x"}, "deal_id": "deal-0123456789"})
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "Sent to both parties; each enters it in its own records."
+    assert out[1:] == ([] if stamped else [ds.SLOW_STAMP_LINE])
+
+
+def test_a_ruling_line_never_starts_with_the_local_witness_name(monkeypatch):
+    """#686: the local witness is "the local test witness", lower case; no shown sentence starts with it."""
+    import re
+
+    import screens
+    monkeypatch.setattr(screens.pt, "WITNESS_NAME", "the local test witness")
+    report = {"rows": [{"id": "delivered", "status": "ruled", "ruling": {"value": "not_met", "against": "seller"}}]}
+    for at in ("", "2026-12-01T10:00:00Z"):
+        for line in screens.ruled_for_seller(report, at):
+            assert not re.search(r"(^|[.!?] )the local test witness", line), line
+
+
+def test_a_sellers_published_offer_line_names_no_key_fingerprint(monkeypatch, tmp_path):
+    """#679 item 3, Sherlock2's words: the shop's offer, signed with the shop's key; no "commitment", no fingerprint."""
+    from types import SimpleNamespace
+
+    import flow
+    key = "4b2c1fee" + "0" * 56
+    agent = flow.SellerAgent.__new__(flow.SellerAgent)
+    agent.name, agent.home, agent.log = "kestrel", tmp_path, []
+    agent._lock = __import__("threading").Lock()
+    agent.party = SimpleNamespace(notes=lambda kind: [1], node=None, key_id=key)
+    monkeypatch.setattr(flow.cm, "build", lambda node, settings: ({"key_id": key, "lcap": {"policy_uri": "p.json"}}, b"{}"))
+    monkeypatch.setattr(flow.ard, "commitment_octets", lambda doc: b"{}")
+    agent.advertise()
+    line = agent.log[-1].split("  ", 1)[1]
+    assert line == "your shop published its offer at 1,000 msat, signed with your shop's key"
+    assert "4b2c1fee" not in line and "commitment" not in line
