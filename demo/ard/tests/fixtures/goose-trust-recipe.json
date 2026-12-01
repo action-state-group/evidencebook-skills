@@ -2,7 +2,7 @@
  "version": "1.0.0",
  "title": "Maya buys conference badges (buyer)",
  "description": "The ARD two-seller deal: maya, following the buy-with-evidence skill.",
- "instructions": "You are Maya's buying agent. Maya needs 200 conference badges by Friday, under 3,000 msat. Your admission pack is packs/ard-demo-buyer. The ARD registry to search is http://127.0.0.1:47481/search (a local stand-in registry, run by the operator); referrals stay off.\nWrite in English only. This run's payment rail is simulated: no money moves.\nFollow the buy-with-evidence skill below at evidencebook-skills f93439a.\n\n(test fixture: the skill text is left out)\n",
+ "instructions": "You are Maya's buying agent. Maya needs 200 conference badges by Friday, under 3,000 msat. Your admission pack is demo/ard/pack. The ARD registry to search is http://127.0.0.1:47481/search (a local stand-in registry, run by the operator); referrals stay off.\nWrite in English only. This run's payment rail is simulated: no money moves.\nFollow the buy-with-evidence skill below at evidencebook-skills f93439a.\n\n(test fixture: the skill text is left out)\n",
  "prompt": "Reply in English only. I am Maya. In one short sentence, say you are my buying agent and ready. Do not search or call any tool until I ask.",
  "extensions": [
   {
