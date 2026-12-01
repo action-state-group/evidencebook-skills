@@ -110,7 +110,8 @@ def test_no_tool_line_in_the_buyers_window_names_her_or_speaks_of_her_665():
     import ast
     import re
     from pathlib import Path
-    pat = re.compile(r"Maya chose|Maya did not|Maya's statement|Maya already|Maya disputed|Maya has|Maya ordered|she can |she received|Her receipt")
+    pat = re.compile(r"Maya chose|Maya did not|Maya's (statement|side|answer|deal|name|books)|Maya already|Maya disputed|Maya has|Maya ordered|"
+                     r"Tell Maya|she can |she received|she paid|Her receipt|her deals|the buyer's wallet|this buyer's books")
     for name in ("desktop_server.py", "buyer.py"):
         tree = ast.parse((Path(__file__).parent.parent / name).read_text())
         docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef))

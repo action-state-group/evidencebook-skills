@@ -480,7 +480,7 @@ class Session:
         """Maya's agent enters a ruling on her deals as soon as the adjudicator publishes it, as a seller's does."""
         while True:
             for what, step in (
-                    ("answering the adjudicator's request for this buyer's books",
+                    ("answering the adjudicator's request for your books",
                      lambda: adj.answer_requests(self.home, self.maya, BUYER, "buyer", self.say)),
                     ("entering the adjudicator's ruling",
                      lambda: flow.enter_rulings(self.home, self.maya, "buyer", buyer.seller_of(self.maya), self.say)),
@@ -1114,11 +1114,11 @@ def ard_pay(seller: str) -> None:
         if held is not None:
             print(screens.rules_approved(held.reasons, held.over_limit))
             # the skill asks for the reasons after an approval too, and without this line the agent left them out (#591)
-            print("Tell Maya, before the rest, every reason the Everyday Rules gave, each on its own line, in these words:\n"
+            print("Tell the person, before the rest, every reason the Everyday Rules gave, each on its own line, in these words:\n"
                   + "\n".join(screens.reason_lines(held.reasons)))
         deal, payment = made
         s.deals.append(deal)
-        who = ("the simulated rail paid it (no money moved)" if not _real() else "the buyer's wallet paid it")
+        who = ("the simulated rail paid it (no money moved)" if not _real() else "your wallet paid it")
         print(f"invoice {screens.msat(payment.invoice_msat)}; {who}: {payment.status}{screens.fee_note(payment.fee_msat, _real())}")
         print(f"waiting for {name}'s delivery")
         try:  # still under the lock: Maya's agent does not take this delivery while the payment tool waits for it
@@ -1234,7 +1234,7 @@ def ard_countersign(seller: str, deal: str = "") -> None:
         raise RuntimeError(str(exc)) from None
     with s.pay_lock:  # not while another of Maya's steps writes her book
         stamp = s.maya.countersign(target.deal_id, service)
-    print(f"Maya's deal {target.deal_id[5:13]} with {name}: " + receipt.countersign_line(stamp, "Maya", name))
+    print(f"Your deal {target.deal_id[5:13]} with {name}: " + receipt.countersign_line(stamp, "Maya", name))
 
 
 #: One ard_confirm collects a step's outcome at a time.
@@ -1285,7 +1285,7 @@ def ard_dispute(seller: str, deal: str = "") -> None:
     # a payment can move money and still fail to reach the seller's records
     mine = [d for d in s.deals if d.seller == key and buyer.agreed(s.home, d)]
     if not mine:
-        raise RuntimeError(f"You have no deal with {name} that you agreed to in this run, so there is nothing to dispute")
+        raise RuntimeError(f"You have no deal with {name} that {name} agreed to in this run, so there is nothing to dispute")
     if deal:
         found = [d for d in mine if d.deal_id.removeprefix("deal-").startswith(deal.removeprefix("deal-"))]
         if len(found) != 1:
@@ -1629,7 +1629,7 @@ def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
     said = number.strip()
     said = said if len(said) <= 24 else said[:24] + "..."
     why = f"no deal is numbered {said}" if not found else f"more than one deal's number starts with {said}"
-    print(f"{name}: {why}, so no receipt is shown; {'your' if ROLE in SELLERS else 'her'} deals are {have}.")
+    print(f"{name}: {why}, so no receipt is shown; your deals are {have}.")
     return None, ""
 
 

@@ -89,7 +89,7 @@ def test_an_offer_never_paid_is_no_deal_to_dispute(maya, monkeypatch):
                            offer="o", rail="simulated", me="maya")
     maya.deals[:] = [withdrawn]
     monkeypatch.setattr(ds, "dialog_answer", lambda *a, **k: pytest.fail("no dialog"))
-    assert ("REFUSED: You have no deal with Kestrel Print that you agreed to in this run, so there is nothing to dispute"
+    assert ("REFUSED: You have no deal with Kestrel Print that Kestrel Print agreed to in this run, so there is nothing to dispute"
             in ds.ard_dispute("kestrel"))
     maya.deals.append(KESTREL)  # with a paid one too, the paid one is the only choice, and the dialog names it
     monkeypatch.setattr(buyer, "take_delivery", lambda home, m, deal: None)

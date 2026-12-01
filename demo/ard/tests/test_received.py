@@ -90,7 +90,7 @@ def test_her_yes_seals_it_once(session, monkeypatch, sent):
     asked = []
     monkeypatch.setattr(ds, "dialog_answer", lambda title, text, yes, no="Cancel": asked.append(text) or "yes")
     out = ds.ard_confirm_received("alder")
-    assert "Your statement sent to Alder Print Co." in out
+    assert "Your statement sent to Alder Print Co.: you received what you paid for." in out
     # the deal's state in her receipt's words, never "complete" (#457 F10)
     assert ("Your receipt for deal 01234567 now says: payment: met so far, as both sides said; either side can raise a problem; "
             "delivery: met so far, as both sides said; either side can raise a problem.") in out

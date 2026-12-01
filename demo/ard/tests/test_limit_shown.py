@@ -443,9 +443,9 @@ def test_buy_anyway_on_a_held_order_has_maya_tell_every_reason_too(monkeypatch):
 
     out, held = _held_pay(monkeypatch, "yes", approved=True)
     assert screens.rules_approved(held.reasons, held.over_limit) in out
-    assert ("Tell Maya, before the rest, every reason the Everyday Rules gave, each on its own line, in these words:\n"
+    assert ("Tell the person, before the rest, every reason the Everyday Rules gave, each on its own line, in these words:\n"
             + "\n".join(screens.reason_lines(held.reasons))) in out
-    assert "REFUSED" not in out.split("Tell Maya, before")[0]
+    assert "REFUSED" not in out.split("Tell the person, before")[0]
 
 
 def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch):
@@ -470,7 +470,7 @@ def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch)
     assert "Nothing was paid." not in out  # the hold's own sentence says it: not twice (Sherlock2 on #590)
     assert "Want me to order again" not in out and "Ask Maya" not in out
     # #642: what the agent does is ard_pay's description; the result carries no instruction it would repeat to Maya
-    for instruction in ("Never offer to change her spending limit", "call ard_pay again", "Do not retry", "Tell Maya"):
+    for instruction in ("Never offer to change her spending limit", "call ard_pay again", "Do not retry", "Tell the person"):
         assert instruction not in out
         assert instruction.lower() in ds._PAY.lower()
 
@@ -488,7 +488,7 @@ def test_a_declined_payment_no_rule_held_is_told_as_a_statement_and_the_next_cal
 
     out, _ = _held_pay(monkeypatch, ds.NO, hold=False)
     assert "agent.log" not in out and 'Say if you want to order from Alder Print Co. again, or choose the other seller."' in out
-    assert 'The statement: "Nothing was paid. Say if' in out and "Tell Maya" not in out  # no hold, no reasons to list
+    assert 'The statement: "Nothing was paid. Say if' in out and "Tell the person" not in out  # no hold, no reasons to list
     assert "?" not in out and "confirm with her first" not in out
     again = ds.ard_pay("alder")
     assert ds.session().asked == ["Approve this payment", "Approve this payment"]
