@@ -13,6 +13,7 @@ def test_demo_seed_runs_the_full_seed_and_with_hosted_only_mayas_profile(monkeyp
     monkeypatch.setattr(demo.seeding, "seed", lambda home: calls.append(("seed", home)))
     monkeypatch.setattr(demo.seeding, "seed_hosted", lambda home: calls.append(("seed_hosted", home)))
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
+    monkeypatch.setenv("ARD_SELLERS", "local")  # seed --hosted sets it: setenv first so the test restores it (Codex on #681)
     assert demo.main(["seed", *flags]) == 0
     assert calls == [(called, tmp_path)]
 
