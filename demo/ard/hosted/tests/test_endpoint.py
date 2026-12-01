@@ -286,3 +286,103 @@ def test_a_payment_the_seller_could_not_read_comes_back_as_a_plain_refusal(tmp_p
         e.put("deal-00000001", "paid", json.dumps({"record": {"key_id": K1}}), K1)
     (handled / "deal-00000001.paid").write_text("")  # taken: no refusal
     e.put("deal-00000001", "paid", json.dumps({"record": {"key_id": K1}}), K1)
+
+
+def _bound_at(p, deal, t):
+    f = home_of(p) / "stage" / "wire" / "alder" / f"{deal}.key.bound"
+    os.utime(f, (t, t))
+
+
+def _snapshot(home):
+    return {str(f.relative_to(home)): (f.read_bytes(), f.stat().st_mtime) for f in sorted(home.rglob("*")) if f.is_file()}
+
+
+def test_the_allowance_counts_what_the_limit_decides_by(tmp_path):
+    """#678: the read says what `_caps` would decide for this key's next deal: its own deals bound in the last 24 hours, a bare
+    binding only while it is young, never another key's."""
+    e, p = make(tmp_path, starts=limits.NewBooks(per_ip=1000, per_seller=1000))
+    now = time.time()
+    assert json.loads(e.allowance(K1)) == {"limit": 3, "window_s": ep.DAY_S, "remaining": 3, "oldest_leaves_at": None, "refusal": None}
+    e.put("deal-00000001", "from", FROM, K1)
+    _offer(p, "deal-00000001")
+    _bound_at(p, "deal-00000001", now - 3600)
+    e.put("deal-00000009", "from", FROM, K2)  # another key's deal is not counted
+    _offer(p, "deal-00000009")
+    got = json.loads(e.allowance(K1))
+    assert got["remaining"] == 2 and got["refusal"] is None and abs(got["oldest_leaves_at"] - (now - 3600 + ep.DAY_S)) < 2
+    e.put("deal-00000002", "from", FROM, K1)  # a bare binding, still young: counted, as _caps counts it
+    assert json.loads(e.allowance(K1))["remaining"] == 1
+    _bound_at(p, "deal-00000002", now - ep.BARE_BINDING_S - 60)  # past 15 minutes with no offer: _caps would drop it first
+    assert json.loads(e.allowance(K1))["remaining"] == 2
+    e.put("deal-00000003", "from", FROM, K1)
+    _offer(p, "deal-00000003")
+    e.put("deal-00000004", "from", FROM, K1)
+    _offer(p, "deal-00000004")
+    got = json.loads(e.allowance(K1))
+    assert got["remaining"] == 0 and got["refusal"] == ep.KEY_LINE.format(n=3)
+    with pytest.raises(Refused, match="takes 3 deals in 24 hours"):  # the decision agrees with the read
+        ep._caps(home_of(p), "alder", "from", "deal-00000005", K1)
+    _bound_at(p, "deal-00000001", now - ep.DAY_S - 5)  # the oldest left the 24 hours: one free again, for both
+    got = json.loads(e.allowance(K1))
+    assert got["remaining"] == 1 and got["refusal"] is None
+    ep._caps(home_of(p), "alder", "from", "deal-00000005", K1)
+
+
+def test_a_stalled_binding_is_counted_from_the_sellers_binding_time(tmp_path):
+    """Codex's P1 on #677: a deal bound 23 h 50 min ago whose first acknowledgement came hours later. The buyer's own records call it
+    recent; the seller's count, from the binding, lets it go ten minutes later, and says so."""
+    e, p = make(tmp_path)
+    now = time.time()
+    for i, age in enumerate((ep.DAY_S - 600, 3600, 60)):
+        e.put(f"deal-0000000{i}", "from", FROM, K1)
+        _offer(p, f"deal-0000000{i}")
+        _bound_at(p, f"deal-0000000{i}", now - age)
+    got = json.loads(e.allowance(K1))
+    assert got["remaining"] == 0 and abs(got["oldest_leaves_at"] - (now + 600)) < 2
+    assert ep.allowance(home_of(p), "alder", K1, now + 601)["refusal"] is None
+    ep._caps(home_of(p), "alder", "from", "deal-000000aa", K1, now=now + 601)  # and the decision takes it
+
+
+def test_the_allowance_reports_the_books_other_refusals_of_a_new_deal(tmp_path, monkeypatch):
+    """A key with deals left can still be refused a new one: the book full, or the key's file cap. The read says that sentence."""
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    _offer(p, "deal-00000001")
+    monkeypatch.setattr(ep, "MAX_FILES_PER_KEY", 2)
+    (home_of(p) / "stage" / "wire" / "alder" / "deal-00000001.stuff.json").write_text("{}")
+    got = json.loads(e.allowance(K1))
+    assert got["remaining"] == 2 and got["refusal"] == "a guest key may hold at most 2 files"
+    with pytest.raises(Refused, match="at most 2 files"):
+        ep._caps(home_of(p), "alder", "from", "deal-00000002", K1)
+    monkeypatch.setattr(ep, "MAX_GUEST_DEALS", 1)
+    assert json.loads(e.allowance(K2))["refusal"] == ep.LIMIT_LINE.format(n=1)  # another key: the book itself is full
+
+
+def test_the_allowance_read_changes_no_deal(tmp_path):
+    """The read binds, prunes and writes nothing of any deal: a bare binding past 15 minutes stays until a deal call prunes it."""
+    e, p = make(tmp_path)
+    e.put("deal-00000001", "from", FROM, K1)
+    _bound_at(p, "deal-00000001", time.time() - ep.BARE_BINDING_S - 60)
+    wire = home_of(p) / "stage" / "wire"
+    before = _snapshot(wire)
+    for key in (K1, K2, "c" * 64):
+        e.allowance(key)
+    assert _snapshot(wire) == before
+
+
+def test_an_unsigned_allowance_read_is_refused(tmp_path):
+    e, _ = make(tmp_path)
+    with pytest.raises(Refused, match="not signed"):
+        e.allowance(None)
+
+
+def test_a_key_with_no_book_has_its_whole_allowance(tmp_path):
+    store = state.LocalStore(tmp_path / "bucket")
+    make_home(tmp_path / "seed")
+    state.Book(store, "alder", tmp_path / "seed").publish_base()
+    state.unpack(store.get("base/alder.tar")[0], tmp_path / "inst" / "base")
+    p = bk.BookProvider(store, "alder", tmp_path / "inst", FakeAgent, mode="fork")
+    e = ep.HostedEndpoint(p, "alder", lambda path: None)
+    got = json.loads(e.allowance(K1))
+    assert got["remaining"] == 3 and got["refusal"] is None
+    assert store.get(f"fork/alder/{K1}.tar") is None  # the read made no book for it

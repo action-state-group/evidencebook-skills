@@ -82,6 +82,19 @@ async def _call(url: str, tool: str, args: dict, private=None) -> str:
 #: What a hosted seller answers when it cannot take a call now (hosted/endpoint.py): retried, never a refusal of the file.
 BUSY = "REFUSED: busy"
 ARD_GET_TRIES, ARD_GET_PAUSE_S = 4, 3.0  # a page read waits out a busy answer for up to about 18 s in all
+#: :meth:`SellerLink.allowance` for a seller with no ``deal_allowance`` tool (a hosted seller not yet redeployed with it).
+UNSUPPORTED = "unsupported"
+ALLOWANCE_TOOL = "deal_allowance"
+ALLOWANCE_TRIES, ALLOWANCE_PAUSE_S = 2, 3.0
+
+
+def _allowance_ok(doc: object) -> bool:
+    """Whether ``doc`` is a seller's allowance answer: ``{}`` (no per-key limit), or a count with the sentence it would refuse with."""
+    if doc == {}:
+        return True
+    return (isinstance(doc, dict) and isinstance(doc.get("remaining"), int) and not isinstance(doc.get("remaining"), bool)
+            and (doc.get("refusal") is None or isinstance(doc.get("refusal"), str))
+            and (doc.get("oldest_leaves_at") is None or isinstance(doc.get("oldest_leaves_at"), (int, float))))
 
 
 class SellerLink:
@@ -220,6 +233,25 @@ class SellerLink:
                 time.sleep(ARD_GET_PAUSE_S * (attempt + 1))
         raise AssertionError("unreachable")
 
+    def allowance(self, seller: str) -> dict | str | None:
+        """How many more deals ``seller`` takes from Maya's key now, as the seller counts them (hosted/endpoint.py ``allowance``):
+        its answer; :data:`UNSUPPORTED` when the seller has no such tool (it is answered from Maya's own records instead); None when it
+        could not be read, after one retry (busy, down, or an answer that is not one): never read as a limit reached."""
+        for attempt in range(ALLOWANCE_TRIES):
+            if attempt:
+                time.sleep(ALLOWANCE_PAUSE_S)
+            try:
+                doc = json.loads(_run(_call, self._url(seller), ALLOWANCE_TOOL, {}, self.private))
+            except RuntimeError as exc:
+                if str(exc).startswith("Unknown tool"):  # the MCP server's answer for a tool it does not have
+                    return UNSUPPORTED
+                continue
+            except Exception:  # noqa: BLE001 -- a refusal, a timeout or a malformed answer: not an answer
+                continue
+            if _allowance_ok(doc):
+                return doc
+        return None
+
     def withdraw(self, seller: str, deal_id: str) -> str:
         """Take back an offer (and its ``from``): ``withdrawn``, ``already_accepted`` or ``unknown``; ``uncertain``
         when the endpoint could not be asked (the offer may stand). A file still queued for it is dropped first."""
@@ -339,6 +371,11 @@ def ard_get(me: str, seller: str, path: str) -> bytes:
     if me not in links:
         raise Refused("no MCP link is set up")
     return links[me].ard_get(seller, path)
+
+
+def allowance(me: str, seller: str) -> dict | str | None:
+    """:meth:`SellerLink.allowance`; :data:`UNSUPPORTED` with no MCP link (the shared-folder transport has no such limit)."""
+    return links[me].allowance(seller) if me in links else UNSUPPORTED
 
 
 def withdraw(home: Path, me: str, seller: str, deal_id: str) -> str:

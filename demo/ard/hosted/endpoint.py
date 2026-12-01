@@ -37,6 +37,7 @@ LIMIT_LINE = ("This demo seller has reached its limit of {n} guest deals. A new 
               "replaces it; try again once it is listed.")
 KEY_LINE = ("This demo seller takes {n} deals in 24 hours from one buyer, so it will not take another from you until the oldest "
             "of your {n} is more than 24 hours old.")
+FILES_LINE = "a guest key may hold at most {n} files"
 screens_HOSTED_NO_DISPUTE = "The guest run does not include disputes: this is a demo seller."  # screens.HOSTED_NO_DISPUTE (the buyer's)
 CARD = re.compile(r"/cards/([a-z0-9-]+)\.json")
 
@@ -75,6 +76,35 @@ def _prune_bare_bindings(home: Path, seller: str, now: float) -> None:
                 f.unlink(missing_ok=True)
 
 
+def _counted(home: Path, seller: str, caller: str, now: float) -> list[float]:
+    """When each deal this key started in the last :data:`DAY_S` was bound, oldest first: what the per-key limit counts. A bare
+    binding past :data:`BARE_BINDING_S` is left out, as :func:`_prune_bare_bindings` would drop it first; nothing is pruned here."""
+    return sorted(t for d, (k, t) in _bindings(home, seller).items()
+                  if k == caller and now - t < DAY_S and (now - t <= BARE_BINDING_S or _handled(home, seller, d)))
+
+
+def _new_deal_refusal(home: Path, seller: str, caller: str, now: float) -> str | None:
+    """The sentence this seller refuses a NEW deal from ``caller`` with now, or None when it would take one. Reads only: :func:`_caps`
+    decides a new deal by it, and :meth:`HostedEndpoint.allowance` reports it before the buyer asks the person anything."""
+    bound = _bindings(home, seller)
+    if sum(1 for d in bound if _handled(home, seller, d)) >= MAX_GUEST_DEALS:
+        return LIMIT_LINE.format(n=MAX_GUEST_DEALS)
+    if len(_counted(home, seller, caller, now)) >= MAX_DEALS_PER_KEY_DAY:
+        return KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY)
+    if _files_of(home, seller, caller) >= MAX_FILES_PER_KEY:
+        return FILES_LINE.format(n=MAX_FILES_PER_KEY)
+    return None
+
+
+def _files_of(home: Path, seller: str, caller: str) -> int:
+    """How many deal files the book holds from ``caller``'s deals."""
+    wire = home / "stage" / "wire" / seller
+    if not wire.is_dir():
+        return 0
+    bound = _bindings(home, seller)
+    return sum(1 for f in wire.glob("deal-*.json") if bound.get(f.name.split(".")[0], ("",))[0] == caller)
+
+
 def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: float | None = None) -> None:
     """What one guest key may do to the shared book: start at most :data:`MAX_DEALS_PER_KEY_DAY` deals a day and keep at most
     :data:`MAX_FILES_PER_KEY` files; and the book takes :data:`MAX_GUEST_DEALS` guest deals in all (a deal counts once its offer is
@@ -82,18 +112,25 @@ def _caps(home: Path, seller: str, kind: str, deal_id: str, caller: str, now: fl
     now = time.time() if now is None else now
     _prune_bare_bindings(home, seller, now)
     bound = _bindings(home, seller)
-    offered = sum(1 for d in bound if _handled(home, seller, d))
     if kind in ("from", "offer") and not _handled(home, seller, deal_id):
         # the limit is enforced where a deal becomes accepted, not only where it is bound: two bindings made at 99 deals must not both
         # go on to be accepted. A deal already accepted goes on to its end (a retry of its files is not a new deal).
-        if offered >= MAX_GUEST_DEALS:
+        if sum(1 for d in bound if _handled(home, seller, d)) >= MAX_GUEST_DEALS:
             raise Refused(LIMIT_LINE.format(n=MAX_GUEST_DEALS))
-        if deal_id not in bound and sum(1 for k, t in bound.values() if k == caller and now - t < DAY_S) >= MAX_DEALS_PER_KEY_DAY:
+        if deal_id not in bound and len(_counted(home, seller, caller, now)) >= MAX_DEALS_PER_KEY_DAY:
             raise Refused(KEY_LINE.format(n=MAX_DEALS_PER_KEY_DAY))
     wire = home / "stage" / "wire" / seller
-    mine = sum(1 for f in wire.glob("deal-*.json") if bound.get(f.name.split(".")[0], ("",))[0] == caller) if wire.is_dir() else 0
-    if mine >= MAX_FILES_PER_KEY and not (wire / f"{deal_id}.{kind}.json").is_file():  # a retry of a file already held is not a new one
-        raise Refused(f"a guest key may hold at most {MAX_FILES_PER_KEY} files")
+    if _files_of(home, seller, caller) >= MAX_FILES_PER_KEY and not (wire / f"{deal_id}.{kind}.json").is_file():
+        raise Refused(FILES_LINE.format(n=MAX_FILES_PER_KEY))  # a retry of a file already held is not a new one
+
+
+def allowance(home: Path, seller: str, caller: str, now: float) -> dict:
+    """The key's allowance of new deals, read with no effect on any deal (DESIGN.md 3d): ``remaining`` of ``limit`` deals in
+    ``window_s``; ``oldest_leaves_at``, when the oldest counted deal leaves the window (unix seconds, None with none counted); and
+    ``refusal``, the sentence a new deal from this key would be refused with now (None when the seller would take one)."""
+    counted = _counted(home, seller, caller, now)
+    return {"limit": MAX_DEALS_PER_KEY_DAY, "window_s": DAY_S, "remaining": max(0, MAX_DEALS_PER_KEY_DAY - len(counted)),
+            "oldest_leaves_at": counted[0] + DAY_S if counted else None, "refusal": _new_deal_refusal(home, seller, caller, now)}
 
 
 class HostedEndpoint(SellerEndpoint):
@@ -171,6 +208,15 @@ class HostedEndpoint(SellerEndpoint):
             return self._run(caller, False, lambda inner: inner.get(deal_id, kind, buyer, caller))
         except bk.NoBook:
             raise Refused("no such file") from None
+
+    def allowance(self, caller=None):
+        """The signing key's allowance of new deals (:func:`allowance`), asked by the buyer before it asks the person to pay. The work
+        reads only (DESIGN.md 3d); a key with no book of its own has started no deal here."""
+        key = self._caller(caller)
+        try:
+            return self._run(caller, False, lambda inner: json.dumps(allowance(inner.home, self.seller, key, time.time())))
+        except bk.NoBook:
+            return json.dumps(allowance(self.provider.root / "base", self.seller, key, time.time()))
 
     def withdraw(self, deal_id, caller=None):
         def work(inner: SellerEndpoint) -> str:

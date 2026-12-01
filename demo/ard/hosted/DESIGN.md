@@ -352,8 +352,27 @@ already accepted, so every later checkpoint is refused (409) for ever. The reset
 - Nothing expires: the 24-hour lifecycle rule on `fork/` is not needed. Guest text that said a demo book is gone 24 hours after the last write
   is dropped.
 
+**The allowance read, before the payment question (#678).** A refusal after the guest's yes was the UX tester's finding on #677, and nothing
+reaches the seller before that yes (#289), so the buyer asks the seller first with `deal_allowance` (no arguments: the key is the one that
+signed the request). The answer is `{"limit": 3, "window_s": 86400, "remaining": n, "oldest_leaves_at": <unix seconds or null>, "refusal":
+<sentence or null>}`. `refusal` is the sentence a new deal from this key would be refused with now (the book full, the key's 3 deals, or its
+file cap), and `endpoint.py` computes it with the same functions `_caps` decides a new deal by, so the read and the decision cannot drift. The
+read's own work only reads: it binds nothing, prunes nothing and writes no deal file (it goes through the same request path as `deal_list`,
+round included). The on-your-Mac sellers answer `{}`, meaning no such limit.
+
+The buyer (`buyer.hosted_problem`) acts on the answer as follows:
+- It says a `refusal` before any dialog, and logs when the oldest counted deal leaves the window.
+- For a seller with no such tool (the MCP answer `Unknown tool: deal_allowance`, a seller not yet redeployed), it falls back to its own
+  records, an estimate with a 30-minute margin (#677).
+- When the seller has the tool but does not answer after one retry (busy, down, or a malformed answer), it never says the limit. If its own
+  records say the limit may be used up, it says that the seller did not answer and to try again; otherwise it goes on to the question.
+
+Two refusals stay possible after the yes. One is a second payment flow under the same key that takes the last deal meanwhile; a reservation
+before the yes would break #289. The other is the per-address start limit, which is held in memory on each instance and is not reported.
+
 **What a guest can read of other guests' deals** (checked: the paths the endpoint serves, and the card file itself):
 - `deal_list`, `deal_get`, `deal_withdraw` reach only the deals bound to the guest's own signing key (tested with two guests in one book).
+- `deal_allowance` counts only the caller's own deals; its `refusal` can say the book is full, which the card's counts already show.
 - `ard_get` serves only `/.well-known/ard.json`, `/commitments/...` and `/cards/<seller>.json`. The card is the seller's shared card bundle:
   counts, price bands, the witness anchor. A card read from the hosted Kestrel contains no deal id (0 matches of `deal-<hex>` in its 8 kB), and
   `tests/hand_guests.py` asserts that no guest's deal id appears in the card text. The seller's outbox, inbox, receipts and every counterparty copy
