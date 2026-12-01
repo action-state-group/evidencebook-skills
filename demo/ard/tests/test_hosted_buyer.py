@@ -537,3 +537,27 @@ def test_the_demo_leaves_settle_rail_out_for_a_capsulectl_that_has_no_such_flag(
     monkeypatch.setattr(subprocess, "run", lambda cmd, **k: (_ for _ in ()).throw(OSError("no such file")))
     assert party.rail_args("simulated", "missing") == ["--rail", "simulated"]  # cannot be asked: the call says what is wrong
     party._SETTLE_TAKES_RAIL.clear()
+
+
+def test_one_poll_cycle_asks_each_seller_once_however_many_paid_deals_wait(monkeypatch, tmp_path):
+    """The tester saw about 6 /mcp requests per 5 s cycle on one seller: the loop refreshed once for the statements and once PER paid deal
+    still waiting for its delivery. One cycle is one refresh per awaited seller, whatever the number of stuck deals."""
+    import buyer
+    import wire
+    refreshed = []
+    monkeypatch.setattr(link, "refresh", lambda me, sellers: refreshed.append(list(sellers)))
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
+    deals = [SimpleNamespace(deal_id=f"deal-{i:08x}", seller="kestrel", me="maya") for i in range(5)]  # five paid, never delivered
+    monkeypatch.setattr(buyer, "deals_from_notes", lambda m: deals)
+    monkeypatch.setattr(buyer, "paid", lambda home, d: True)
+    monkeypatch.setattr(wire, "path", lambda home, me, deal_id, kind: tmp_path / f"{deal_id}.{kind}")  # no file on the stage
+    monkeypatch.setattr(buyer.wire, "pending", lambda *a: [])
+    maya = SimpleNamespace(name="maya", notes=lambda kind="": [], dir=tmp_path)
+    awaited = buyer.hosted_sellers_awaited(maya, {}, 0.0)
+    assert awaited == ["kestrel"]
+    buyer.seller_statements(tmp_path, maya, awaited)  # what the window's loop does each cycle, in this order
+    assert buyer.pick_up_deliveries(tmp_path, maya, lambda line: None, refresh=False) == []
+    assert refreshed == [["kestrel"]]  # one refresh (one deal_list) per cycle, not one per stuck deal
+    refreshed.clear()
+    assert buyer.pick_up_deliveries(tmp_path, maya, lambda line: None) == []  # called alone, it refreshes once per waiting seller
+    assert refreshed == [["kestrel"]]

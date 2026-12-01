@@ -431,7 +431,7 @@ class Party:
     def payment_failed(self, deal_id: str, check_id: str, rail: str = "") -> None:
         """Close a payment counted as sent that the rail says failed (``deal settle --status failed``): no spend is
         counted for it, and the approval it used stays used."""
-        self.run("settle", "--deal", deal_id, "--check", check_id, "--status", "failed", *rail_args(rail, self.ctl.binary),
+        self.run("settle", "--deal", deal_id, "--check", check_id, "--status", "failed", *rail_args(rail, getattr(getattr(self, "ctl", None), "binary", "")),
                  "--out", self.tmp("failed-leg.json"))
 
     def pay_leg(self, deal_id: str, check_id: str, rail: str = "") -> str:
@@ -439,13 +439,13 @@ class Party:
         written for the seller. The payment reference is the one the check bound."""
         self.sending(deal_id, check_id)
         out = self.tmp("payer-leg.json")
-        self.run("settle", "--deal", deal_id, "--check", check_id, "--status", "settled", *rail_args(rail, self.ctl.binary), "--out", out)
+        self.run("settle", "--deal", deal_id, "--check", check_id, "--status", "settled", *rail_args(rail, getattr(getattr(self, "ctl", None), "binary", "")), "--out", out)
         return out
 
     def received_leg(self, deal_id: str, amount_msat: int, payment_ref: str, rail: str = "") -> str:
         out = self.tmp("payee-leg.json")
         self.run("settle", "--deal", deal_id, "--received", str(amount_msat), "--receive-fee", "0", "--status", "settled",
-                 "--payment-ref-type", "ln.payment_hash", "--payment-ref", payment_ref, *rail_args(rail, self.ctl.binary), "--out", out)
+                 "--payment-ref-type", "ln.payment_hash", "--payment-ref", payment_ref, *rail_args(rail, getattr(getattr(self, "ctl", None), "binary", "")), "--out", out)
         return out
 
     def perform(self, deal_id: str, check_id: str, observed: str, statements: dict[str, str] | None = None) -> str:

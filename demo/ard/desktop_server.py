@@ -497,7 +497,7 @@ class Session:
 
     def _deliveries(self) -> None:
         with self.pay_lock:  # not while ard_pay itself pays or waits for the same delivery
-            buyer.pick_up_deliveries(self.home, self.maya, self.say)
+            buyer.pick_up_deliveries(self.home, self.maya, self.say, refresh=False)  # the statements step just refreshed the sellers it awaits
 
     @property
     def keys(self) -> dict[str, str]:

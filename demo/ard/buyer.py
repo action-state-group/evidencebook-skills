@@ -567,7 +567,7 @@ def open_and_pay(home: Path, maya: pt.Party, seller: str, seller_key: str, chose
     return deal, payment
 
 
-def take_delivery(home: Path, maya: pt.Party, deal: Deal) -> str | None:
+def take_delivery(home: Path, maya: pt.Party, deal: Deal, refresh: bool = True) -> str | None:
     """Keep the seller's payee leg and its delivery record once both are on the stage, and return what the delivery
     record says it shipped; None while either is missing. Each file is kept once, so the payment tool and Maya's agent
     (:func:`pick_up_deliveries`) can both call it."""
@@ -575,7 +575,7 @@ def take_delivery(home: Path, maya: pt.Party, deal: Deal) -> str | None:
     if seen:
         return seen[0]
     files = {k: wire.path(home, deal.me, deal.deal_id, k) for k in ("received", "act")}
-    if not all(f.is_file() for f in files.values()):
+    if refresh and not all(f.is_file() for f in files.values()):
         link.refresh(maya.name, [deal.seller])  # what the seller has for Maya, fetched into her inbox
     if not all(f.is_file() for f in files.values()):
         return None
@@ -615,15 +615,21 @@ def paid(home: Path, deal: Deal) -> bool:
     return link.sent(home, deal.me, deal.seller, deal.deal_id, "paid")
 
 
-def pick_up_deliveries(home: Path, maya: pt.Party, say: Callable[[str], None]) -> list[str]:
+def pick_up_deliveries(home: Path, maya: pt.Party, say: Callable[[str], None], refresh: bool = True) -> list[str]:
     """For each of Maya's paid deals whose delivery the payment tool did not see (the seller's window was closed, say):
     take the delivery once it is on the stage and say what was shipped. Nothing is sent in Maya's name
-    (:func:`after_delivery`; her own yes does that, F10). Returns the deals picked up now."""
+    (:func:`after_delivery`; her own yes does that, F10). Returns the deals picked up now. ``refresh``: ask the sellers first,
+    ONCE per seller however many deals wait on it (the window's loop passes False: it has just refreshed what it wanted, and a hosted
+    seller it is no longer waiting on is not called at all: one deal_list per paid deal per cycle was the tester's ~70 requests a minute)."""
     done = []
+    if refresh:
+        waiting = {d.seller for d in deals_from_notes(maya) if paid(home, d)
+                   and not any(n["statement"]["deal_id"] == d.deal_id for n in maya.notes(flow.DELIVERED_SEEN))}
+        link.refresh(maya.name, sorted(waiting))
     for deal in deals_from_notes(maya):
         if not paid(home, deal) or any(n["statement"]["deal_id"] == deal.deal_id for n in maya.notes(flow.DELIVERED_SEEN)):
             continue
-        observed = take_delivery(home, maya, deal)
+        observed = take_delivery(home, maya, deal, refresh=False)
         if observed is None:
             continue
         done.append(deal.deal_id)
