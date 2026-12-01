@@ -72,7 +72,9 @@ jobs:
   hosted-image:
     # The hosted sellers' image (demo/ard/hosted, evidencebook-skills#526) built on the amd64 runner Cloud Run's platform shares,
     # seeded and served in a container, and smoke-checked; no registry, no credentials, no deploy. Runs only for a change under
-    # demo/ard/hosted/ (the build fetches the latest published releases, which is slow).
+    # demo/ard (outside its tests): the image seeds with the demo's own code against the RELEASE capsulectl, so a change anywhere in the
+    # demo can break it (a `deal settle --rail` the release lacks did, unseen, until a hosted change came along); the build fetches the
+    # latest published releases, which is slow.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -94,13 +96,13 @@ jobs:
             *) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           # A base that cannot be resolved (a rewritten history) runs the check: a failed diff is never "no change".
-          if ! changed=$(git diff --name-only "$from" HEAD -- demo/ard/hosted .github/workflows/fast.yml 2>/dev/null); then
+          if ! changed=$(git diff --name-only "$from" HEAD -- demo/ard ':!demo/ard/tests' .github/workflows/fast.yml 2>/dev/null); then
             echo "the base $from cannot be compared: running the image check"
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ -n "$changed" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "run=false" >> "$GITHUB_OUTPUT"; echo "no change under demo/ard/hosted: skipped"
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "no change under demo/ard (outside its tests): skipped"
           fi
       - name: "Build the image (no layer cache, it resolves the latest releases)"
         if: steps.changed.outputs.run == 'true'
