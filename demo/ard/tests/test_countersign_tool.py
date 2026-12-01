@@ -70,7 +70,7 @@ def test_a_prefix_that_names_no_deal_or_two_is_refused(maya, deal, words):
 def test_no_deal_with_that_seller_is_refused(maya):
     maya.s.deals = [d for d in maya.s.deals if d.seller != "kestrel"]
     out = ds.ard_countersign("kestrel")
-    assert "Maya has no deal with" in out and maya.asked == []
+    assert "You have no deal with" in out and maya.asked == []
 
 
 def test_no_countersigner_running_says_how_to_start_it(maya, monkeypatch):
