@@ -82,7 +82,7 @@ If it prints "could not tile", or the windows are stacked or overlap, run this l
 osascript -e 'tell application "System Events" to set frontmost of process "Goose" to true' -e 'tell application "System Events" to tell process "Goose" to click (first menu item of menu "Move & Resize" of menu item "Move & Resize" of menu "Window" of menu bar 1 whose name is "Quarters" and enabled is true)'
 ```
 
-If that line fails (macOS asks to let your terminal control System Events, or Accessibility is off), allow it in System Settings, Privacy & Security, Accessibility and run it again, or tile by hand: click Maya's window, then Window, Move & Resize, then Quarters under Arrange (the Quarters above Top Left is only a heading).
+If that line fails, allow your terminal in System Settings, Privacy & Security, under Accessibility and under Automation (System Events), then run it again; or tile by hand: click Maya's window, then Window, Move & Resize, then Quarters under Arrange (the Quarters above Top Left is only a heading).
 
 ### 7. Click Trust and Execute in every window
 
