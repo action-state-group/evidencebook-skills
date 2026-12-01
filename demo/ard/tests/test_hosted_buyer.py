@@ -324,3 +324,34 @@ def test_a_hosted_stage_is_up_without_local_seller_ports(monkeypatch):
             stage.stage_up()  # the on-your-Mac path still requires them
     finally:
         srv.shutdown()
+
+
+def test_an_idle_window_does_not_ask_a_hosted_seller_but_an_open_deal_and_its_grace_do(monkeypatch):
+    """The background loop asked both Cloud Run sellers every 3 s while a window was open and idle, so they never scaled to zero."""
+    import buyer
+    import flow
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)  # both sellers hosted
+    deals, seen = [], []
+    maya = SimpleNamespace(name="maya", notes=lambda kind="": [{"statement": {"deal_id": d}} for d in seen])
+    monkeypatch.setattr(buyer, "deals_from_notes", lambda m: deals)
+    done = {}
+    assert buyer.hosted_sellers_awaited(maya, done, 0.0) == []  # no deal: nobody is asked
+    deals.append(SimpleNamespace(deal_id="deal-1", seller="kestrel"))
+    assert buyer.hosted_sellers_awaited(maya, done, 1.0) == ["kestrel"]  # an open deal: only its seller
+    seen.append("deal-1")
+    assert buyer.hosted_sellers_awaited(maya, done, 2.0) == ["kestrel"]  # delivery just seen: the grace
+    assert buyer.hosted_sellers_awaited(maya, done, 2.0 + buyer.HOSTED_GRACE_S + 1) == []  # then nobody
+    monkeypatch.setattr(link, "hosted", lambda me, seller: seller == "kestrel")  # on-your-Mac seller: always asked
+    assert buyer.hosted_sellers_awaited(maya, done, 1000.0) == ["alder"]
+
+
+def test_seller_statements_asks_only_the_sellers_it_is_given(monkeypatch):
+    import buyer
+    asked = []
+    monkeypatch.setattr(link, "refresh", lambda me, sellers: asked.append(list(sellers)))
+    monkeypatch.setattr(buyer.wire, "pending", lambda *a: [])
+    maya = SimpleNamespace(name="maya", dir=None)
+    buyer.seller_statements(None, maya, [])
+    buyer.seller_statements(None, maya, ["kestrel"])
+    buyer.seller_statements(None, maya)
+    assert asked == [[], ["kestrel"], ["alder", "kestrel"]] or asked[:2] == [[], ["kestrel"]] and set(asked[2]) == {"alder", "kestrel"}

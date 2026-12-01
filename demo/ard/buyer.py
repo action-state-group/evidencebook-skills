@@ -650,9 +650,11 @@ def dispute(home: Path, maya: pt.Party, deal: Deal, say: Callable[[str], None]) 
     return d
 
 
-def seller_statements(home: Path, maya: pt.Party) -> None:
-    """Keep any statement or naming statement a seller sent."""
-    link.refresh(maya.name, list(SELLERS))
+def seller_statements(home: Path, maya: pt.Party, sellers: list[str] | None = None) -> None:
+    """Keep any statement or naming statement a seller sent. ``sellers``: whom to ask first (default: every seller); a hosted
+    seller is a billed Cloud Run service that scales to zero only while nobody calls it, so the window asks it only while a deal
+    with it is open (:func:`hosted_sellers_awaited`)."""
+    link.refresh(maya.name, list(SELLERS) if sellers is None else sellers)
     for kind in ("statement", "named"):
         for deal_id, f in wire.pending(home, maya.name, kind):
             mark = maya.dir / "handled" / f"{deal_id}.{kind}"
@@ -660,6 +662,27 @@ def seller_statements(home: Path, maya: pt.Party) -> None:
                 maya.receive(f)
                 mark.parent.mkdir(exist_ok=True)
                 mark.touch()
+
+
+#: How long a hosted seller is still asked, after its deal's delivery was seen, for what it sends last (its statement, a ruling).
+HOSTED_GRACE_S = 180.0
+
+
+def hosted_sellers_awaited(maya: pt.Party, finished_at: dict[str, float], now: float) -> list[str]:
+    """The sellers the window's background loop should ask now: every on-your-Mac seller (it costs nothing), and a HOSTED seller
+    only while Maya has a deal with it that is open (no delivery seen yet) or whose delivery was seen less than
+    :data:`HOSTED_GRACE_S` ago. A guest who walks away with a window open then no longer keeps the sellers' Cloud Run instances
+    awake (an idle window called each of them every 3 s). ``finished_at`` remembers when each deal's delivery was first seen."""
+    seen = {n["statement"]["deal_id"] for n in maya.notes(flow.DELIVERED_SEEN)}
+    waited = set()
+    for deal in deals_from_notes(maya):
+        if deal.deal_id in seen:
+            finished_at.setdefault(deal.deal_id, now)
+            if now - finished_at[deal.deal_id] < HOSTED_GRACE_S:
+                waited.add(deal.seller)
+        else:
+            waited.add(deal.seller)
+    return [s for s in SELLERS if not link.hosted(maya.name, s) or s in waited]
 
 
 def sellers_label(key: str, commitments: dict[str, dict]) -> str:
