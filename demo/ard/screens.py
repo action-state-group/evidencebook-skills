@@ -354,8 +354,8 @@ def hosted_build_mismatch(mine: str, theirs: str) -> str:
     with --main, or a release the sellers are not on yet), so they would refuse its payment (evidencebook-skills#566)."""
     return (f"The hosted demo sellers run the deal software built from evidencebook {theirs[:7]}, and this computer's is built from "
             f"{mine[:7]}, so they would refuse your payment. Nothing was started. The hosted path needs the release set-up: run the "
-            "set-up without --main, then this command again. If you already have the latest release, the demo sellers are being "
-            "updated: try again later.")
+            "set-up without --main, then this command again. If you already have the latest release, the demo sellers are on "
+            "another build: try again later.")
 
 
 #: After a guest's deal with a hosted seller: where it stands, and what this demo cannot show.
