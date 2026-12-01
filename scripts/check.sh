@@ -259,10 +259,11 @@ job_hosted_image() {
   py=$(venv hosted-smoke cryptography "mcp==2.3.0")
   port=$(stage_port)
   # The job runs in its own subshell, so this trap fires when the job ends, a TERM from the runner included; the
-  # names are written into it now.
-  trap "hosted_image_cleanup '$tag' '$TMPDIR'" EXIT
+  # names are written into it now. A cleanup that leaves any of it fails the job.
+  trap "hosted_image_cleanup '$tag' '$TMPDIR' || exit 1" EXIT
   # The build's log is kept for the cleanup: it names the image of each step, the first stage's last one included.
-  docker build --no-cache --build-arg "DEMO_SHA=$sha" -f demo/ard/hosted/Dockerfile -t "$tag" . | tee "$TMPDIR/build.log"
+  # --force-rm: a failed step's container goes too, which no image tag would lead the cleanup to.
+  docker build --no-cache --force-rm --build-arg "DEMO_SHA=$sha" -f demo/ard/hosted/Dockerfile -t "$tag" . | tee "$TMPDIR/build.log"
   # smoke.sh names its volume after its own process id: kept for the cleanup.
   PATH="$py/bin:$PATH" SMOKE_PORT="$port" demo/ard/hosted/smoke.sh "$tag" "$sha" &
   echo $! >"$TMPDIR/smoke.pid"
@@ -271,19 +272,29 @@ job_hosted_image() {
 
 # hosted_image_cleanup TAG DIR: remove what job_hosted_image made, by what it left in DIR: the containers run from image
 # TAG, smoke.sh's volume (named by the process id in DIR/smoke.pid), the image, and the untagged image the build's first
-# stage left (Docker's classic builder keeps it; it is any image DIR/build.log names that is now untagged, so a base
-# image such as golang:1.27 stays). Then the two files, so the job leaves its TMPDIR empty.
+# stage left (Docker's classic builder keeps it; it is any image DIR/build.log names that is untagged now, so a base
+# image such as golang:1.27 stays). Then the two files, so the job leaves its TMPDIR empty. Fails, naming it, when any
+# of these is still there.
 hosted_image_cleanup() {
-  local c pid id dangling
-  c=$(docker ps -aq --filter "ancestor=$1" 2>/dev/null || true)
+  local c pid vol="" id dangling stage=() left=()
+  c=$(docker container ls -aq --filter "ancestor=$1" 2>/dev/null || true)
   [[ -z "$c" ]] || docker rm -f $c >/dev/null 2>&1 || true
-  if pid=$(cat "$2/smoke.pid" 2>/dev/null); then docker volume rm "ard-hosted-smoke-vol-$pid" >/dev/null 2>&1 || true; fi
+  [[ -z "$(docker container ls -aq --filter "ancestor=$1" 2>/dev/null)" ]] || left+=("the containers of $1")
+  if pid=$(cat "$2/smoke.pid" 2>/dev/null); then
+    vol=ard-hosted-smoke-vol-$pid
+    docker volume rm "$vol" >/dev/null 2>&1 || true
+    ! docker volume inspect "$vol" >/dev/null 2>&1 || left+=("volume $vol")
+  fi
   docker image rm -f "$1" >/dev/null 2>&1 || true
+  ! docker image inspect "$1" >/dev/null 2>&1 || left+=("image $1")
   dangling=" $(docker images -q --filter dangling=true 2>/dev/null | tr '\n' ' ') "
   for id in $(sed -n 's/^ ---> \([0-9a-f]\{12\}\)$/\1/p' "$2/build.log" 2>/dev/null | sort -u); do
-    [[ "$dangling" != *" $id "* ]] || docker image rm "$id" >/dev/null 2>&1 || true
+    [[ "$dangling" == *" $id "* ]] || continue
+    docker image rm "$id" >/dev/null 2>&1 || true
+    ! docker image inspect "$id" >/dev/null 2>&1 || left+=("image $id")
   done
   rm -f "$2/smoke.pid" "$2/build.log"
+  ((${#left[@]} == 0)) || { echo "hosted-image: could not remove ${left[*]}" >&2; return 1; }
 }
 
 # stage_port: a free ARD_STAGE_PORT for the demo's end-to-end test. It serves the registry on that port and the

@@ -354,6 +354,64 @@ for j in "${jobs[@]}"; do [[ $j == hosted-image ]] || eval "job_${j//-/_}() { :;
         self.assertNotIn("docker build", (self.dir / "docker-calls").read_text())
 
 
+class HostedImageCleanup(Stubbed):
+    """hosted-image removes what it made, and fails when it could not (#682), against a docker that only logs its calls:
+    a build that leaves a first-stage image, a smoke.sh that passes."""
+
+    # uv is a stub here: the smoke check's Python environment is an empty folder
+    STUBS = HostedImageNeedsDocker.STUBS + 'venv() { mkdir -p "$deps/venv/stub/bin"; echo "$deps/venv/stub"; }\n'
+    DOCKER = r"""#!/bin/sh
+echo "docker $*" >>"$OUT/docker-calls"
+case "$1 $2" in
+  "info "*) exit 0 ;;
+  "build "*) echo " ---> 0123456789ab"; echo " ---> fedcba987654"; exit 0 ;;
+  "images "*) echo 0123456789ab ;;  # the first stage's image is untagged; fedcba987654 (a base image) is not
+  "image rm") [ -z "$FAIL_RM" ] || exit 1 ;;
+  "image inspect" | "volume inspect") [ -n "$FAIL_RM" ] || exit 1 ;;
+esac
+exit 0
+"""
+
+    def setUp(self):
+        super().setUp()
+        docker = self.dir / "tools" / "docker"
+        docker.write_text(self.DOCKER)
+        docker.chmod(0o755)
+        smoke = self.repo / "demo" / "ard" / "hosted" / "smoke.sh"
+        smoke.parent.mkdir(parents=True)
+        smoke.write_text("#!/bin/sh\necho \"SMOKE OK: $1 $2 on port $SMOKE_PORT\"\n")
+        smoke.chmod(0o755)
+
+    def run_check(self, **env):
+        return subprocess.run([str(self.repo / "scripts" / "check.sh")], cwd=self.repo, env={**self.env, **env},
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+
+    def calls(self):
+        return (self.dir / "docker-calls").read_text().splitlines()
+
+    def test_it_removes_its_image_the_stage_image_and_smokes_volume(self):
+        run = self.run_check()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertRegex(run.stdout, r"(?m)^SMOKE OK: ard-hosted-check-[0-9a-f]{12} [0-9a-f]{40} on port \d+$")
+        self.assertRegex(run.stdout, r"(?m)^=== hosted-image: pass  \d+s$")
+        calls = self.calls()
+        build = [c for c in calls if c.startswith("docker build ")]
+        self.assertEqual(len(build), 1, calls)
+        self.assertIn(" --no-cache --force-rm ", build[0])
+        tag = re.search(r"-t (ard-hosted-check-[0-9a-f]{12}) ", build[0]).group(1)
+        self.assertIn(f"docker image rm -f {tag}", calls)
+        self.assertIn("docker image rm 0123456789ab", calls)
+        self.assertNotIn("docker image rm fedcba987654", calls)  # a base image stays
+        self.assertTrue(any(re.fullmatch(r"docker volume rm ard-hosted-smoke-vol-\d+", c) for c in calls), calls)
+
+    def test_what_it_could_not_remove_fails_the_job(self):
+        run = self.run_check(FAIL_RM="1")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertRegex(run.stdout, r"hosted-image: could not remove volume ard-hosted-smoke-vol-\d+ image "
+                                     r"ard-hosted-check-[0-9a-f]{12} image 0123456789ab")
+        self.assertRegex(run.stdout, r"(?m)^=== hosted-image: FAIL  \d+s$")
+
+
 class CIStillRunsIt(unittest.TestCase):
     """What the local check runs only with --full, CI still runs: tests.yml holds both end-to-end jobs, runs nightly,
     and runs on a push to main that changes either demo."""
