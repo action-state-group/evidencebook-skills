@@ -1199,7 +1199,7 @@ def _deal_state(p: pt.Party, deal_id: str) -> None:
     except pt.Refused as exc:
         p.log(f"report of {deal_id} after her statement: {exc!r}")
         print(f"Your receipt for deal {deal_id[5:13]} could not be read, so its state is not shown here: "
-              f"{receipt.unreadable(exc, receipt.whose('Maya'))}.")
+              f"{receipt.unreadable(exc, receipt.whose(receipt.YOU))}.")
         return
     print(f"Your receipt for deal {deal_id[5:13]} now says: " + "; ".join(receipt.row_lines(rep.get("report", rep))) + ".")
 
