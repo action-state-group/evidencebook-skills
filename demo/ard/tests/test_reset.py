@@ -17,7 +17,6 @@ from pathlib import Path
 
 import pytest
 
-import conftest
 import reset
 
 needs_lsof = pytest.mark.skipif(not shutil.which("lsof"), reason="reset finds the home's holders with lsof")
@@ -597,16 +596,8 @@ _MINE: set[int] = set()  # the stand-ins this test process started: the only cou
 @pytest.fixture(autouse=True)
 def _only_my_countersigners(monkeypatch):
     """``reset`` finds orphaned countersigners machine-wide; a test must never stop one it did not start (a live demo's,
-    or another xdist worker's stand-in), and must never look into one's folder: ``orphan_folder`` reads the
-    ``state.json`` of the folder a process runs in, so a person's running demo would trip the real-folder guard (#654).
-    The scan itself is the real one; only a working folder inside a person's own demo folders is not looked into."""
-    real = reset.countersigner._cwd
-
-    def cwd(pid):  # a process working in a person's own demo folder is not looked into: no state.json is read
-        found = real(pid)
-        return None if found and conftest._inside(str(found), [os.path.realpath(r) for r in conftest.REAL_FOLDERS]) else found
-
-    monkeypatch.setattr(reset.countersigner, "_cwd", cwd)
+    or another xdist worker's stand-in). conftest's ``_no_real_folder_lookup`` keeps the scan out of a person's own
+    demo folders (#654)."""
     real_orphans = reset.countersigner.orphans
     monkeypatch.setattr(reset.countersigner, "orphans", lambda: real_orphans() & _MINE)
 
