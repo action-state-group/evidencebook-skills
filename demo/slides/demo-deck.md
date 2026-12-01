@@ -127,7 +127,7 @@ no API key for the live path.
 **Why tau2 needs a step Demo A doesn't:** tau2 is a *dataset*, not a CLL. But
 tau2-bench ships **real recorded runs** (`data/tau2/results/final/*.json`) — an
 agent (claude-3-7-sonnet) against a user simulator (gpt-4.1). We **backfill**
-those real interactions into a local SQLite CLL, then evaluate exactly like A.
+those real interactions into a local JSONL CLL, then evaluate exactly like A.
 This demo uses the **airline** domain (50 tasks).
 
 **Compiler input**
@@ -191,13 +191,13 @@ pressure. This whole exchange is the bound payload of one Capsule.
 
 ---
 
-## Demo B · B1 — create a local SQLite CLL  *(live)*
+## Demo B · B1 — create a local CLL (a JSONL profile)  *(live)*
 
 ```sh
 umask 077
 DEMO=~/.local/share/evaluation-runs/tau2-airline-eval
-# re-runnable: delete the old airline SQLite CLL and profile first
-rm -f "$DEMO"/store.db* ; rm -rf "$DEMO"
+# re-runnable: delete the old airline CLL and profile first
+rm -rf "$DEMO"
 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
 mkdir -p "$DEMO/keys"
 
@@ -205,15 +205,14 @@ mkdir -p "$DEMO/keys"
 PUB=$(capsulectl key generate --output "$DEMO/keys/airline.ed25519" \
       | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
 
-capsulectl profile create --name airlinedemo --type sqlite \
-  --sqlite-path "$DEMO/store.db" \
-  --namespace tau2 --log-id tau2-airline-20260910 \
+capsulectl profile create --name airlinedemo --type jsonl --jsonl-path "$DEMO/store" \
+  --namespace tau2 --log-id tau2-airline-20260910 --log book --operator tau2-demo \
   --signing-key-file "$DEMO/keys/airline.ed25519" --trusted-key "$PUB"
 capsulectl store init --profile airlinedemo
 
 # what got stored (safe to show: identity + backend + key-file PATHS, not the seed)
 cat "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
-#   name/type/log_id/namespace · connection.database (store.db path)
+#   name/type/log_id/namespace · connection.database (store folder)
 #   signing.file (path to the 0600 seed, NOT the secret) · trusted_keys (public)
 ```
 
@@ -226,26 +225,28 @@ TAU2=~/GitHub/tau2-bench
 EC=~/GitHub/evaluation-compiler
 RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json"
 
-# one seal request per task (its trial-0 run) — 50 for airline
-python3 "$EC/demo/backfill/backfill.py" --results "$RES" --out "$DEMO/backfill"
+# import the recorded runs the way an agent host's logs go in: reader → one backfill pass → seal requests
+python3 "$EC/demo/quickstart/tau2_reader.py" rows --results "$RES" --no-handoff --out "$DEMO/tau2"
+capsulectl book backfill run --profile airlinedemo --source "$DEMO/tau2/rows.jsonl" > "$DEMO/tau2/pass.json"
+python3 "$EC/demo/quickstart/tau2_reader.py" cases --plan "$DEMO/tau2" \
+  --import-batch "$(jq -r .import_batch "$DEMO/tau2/pass.json")" --imported-at "$(jq -r .imported_at "$DEMO/tau2/pass.json")"
 
-# publish each as one CLL entry
-for f in "$DEMO"/backfill/*.json; do capsulectl publish --profile airlinedemo --request "$f" >/dev/null; done
+# publish each as one CLL entry (one per task — 50 for airline)
+for f in "$DEMO"/tau2/requests/*.json; do capsulectl publish --profile airlinedemo --request "$f" >/dev/null; done
 
 capsulectl cll list --profile airlinedemo --after 0 --limit 1000 \
-  | python3 -c 'import sys,json;print("CLL entries:",len(json.load(sys.stdin)["entries"]))'
+  | python3 -c 'import sys,json;print("CLL entries:",len([e for e in json.load(sys.stdin)["entries"] if e["record_type"]=="published_capsule"]))'
 ```
 
-Expected: `wrote 50 seal requests …` → `CLL entries: 50`.
-Capsule IDs are content-addressed: **seq 1 = `56b1f95f…`** (task 0),
-**seq 2 = `ec5b0c62…`** (task 1) — same with any signing key.
+Expected: `CLL entries: 50`, each case carrying `provenance_mode: backfilled` and the pass's `import_batch`.
+Capsule IDs are content-addressed, and now include the pass's `imported_at`, so they belong to this import.
 
 ---
 
 ## Demo B · read one back — signed & verifiable  *(live)*
 
 ```sh
-# the seq-1 Capsule id (task 0) — 56b1f95f…
+# the first published Capsule id (task 0)
 ID=$(capsulectl cll list --profile airlinedemo --after 0 --through 1 \
      | python3 -c 'import sys,json;print(json.load(sys.stdin)["entries"][0]["capsule_id"])')
 
@@ -273,7 +274,7 @@ Compilation is a short **dialog** (full script in `DEMO.md`):
    (mainly **access**: the `airlinedemo` CLL + the declared dataset). It generates
    `axes.json`, `references/source.md`, the skill bundle.
 2. **Run the generated skill** — `selection=(1,2]` → verifies the seq-2 Capsule
-   (`ec5b0c62…`, task 1), reads the **declared** desired outcome by `task_id`,
+   (task 1), reads the **declared** desired outcome by `task_id`,
    extracts the **agent** outcome from the transcript in a separate context, judges
    the axes, and **publishes a `case-evaluation/v1` Capsule at seq 51**.
 
@@ -305,7 +306,7 @@ buyer can **verify offline**, no access to the vendor's systems.
 
 ## The report Prompt 2 produces (`case-evaluation/v1`)
 
-For the airline seq-2 case (`ec5b0c62…`, task 1), the generated skill judges each
+For the airline seq-2 case (task 1), the generated skill judges each
 compiled axis against the real transcript and publishes one report:
 
 ```text
