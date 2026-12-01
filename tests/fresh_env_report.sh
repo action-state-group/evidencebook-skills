@@ -65,6 +65,11 @@ step "a book: keys, profile, store"
   --checkpoint-signing-key-file "$work/checkpoint.seed" --checkpoint-trusted-key "$(jq -r .public_key "$work/checkpoint.json")" >/dev/null
 "$CTL" store init --profile report >/dev/null
 
+# the reader needs rfc8785
+python3 -m venv "$work/venv" >/dev/null
+"$work/venv/bin/pip" install --quiet -r "$REPO/requirements.txt"
+export PATH="$work/venv/bin:$PATH"
+
 step "import $CASES recorded tau2 airline runs (a book backfill run pass), then publish them as cases"
 # shellcheck source=tests/tau2_book.sh
 source "$REPO/tests/tau2_book.sh"

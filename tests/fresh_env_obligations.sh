@@ -68,6 +68,11 @@ step "a book: keys, profile, store"
   --signing-key-file "$work/producer.seed" --trusted-key "$(jq -r .public_key "$work/producer.json")" \
   --checkpoint-signing-key-file "$work/checkpoint.seed" --checkpoint-trusted-key "$(jq -r .public_key "$work/checkpoint.json")" >/dev/null
 
+# the reader needs rfc8785, the report pack_compile's pyyaml and the judge's jevals
+python3 -m venv "$work/venv" >/dev/null
+"$work/venv/bin/pip" install --quiet -r "$REPO/requirements.txt"
+export PATH="$work/venv/bin:$PATH"
+
 # The cases go into the previous ISO week's Wednesday: a day that has ended, so the
 # judged path can close its period.
 day=$(python3 -c 'import datetime as d; t=d.date.today(); m=t-d.timedelta(days=t.weekday()+7); print(m+d.timedelta(days=2))')
@@ -89,9 +94,7 @@ listed=$("$CTL" cll list --profile eu --limit 1000 | jq '[.entries[] | select(.r
 printf '%s cases in the book, as capsulectl lists them\n' "$listed"
 
 step "report.sh over the closed day $day: the eu-ai-act-obligations pack, mock judge"
-python3 -m venv "$work/venv" >/dev/null
-"$work/venv/bin/pip" install --quiet -r "$REPO/requirements.txt"
-PATH="$work/venv/bin:$PATH" bash "$REPO/scripts/report.sh" --spec "$SPEC" --profile eu --date "$day" \
+bash "$REPO/scripts/report.sh" --spec "$SPEC" --profile eu --date "$day" \
   --out "$work/report.html" --capsulectl "$CTL" --work "$work/run" --judge-backend mock \
   || fail "report.sh did not build the report"
 [[ -s "$work/report.html" ]] || fail "no page handed over"
