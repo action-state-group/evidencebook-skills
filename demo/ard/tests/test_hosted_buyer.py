@@ -520,3 +520,20 @@ def test_the_per_key_estimate_keeps_a_margin_and_ignores_a_later_touch(monkeypat
     for f in receipts.values():
         os.utime(f, (edge, edge))
     assert buyer.hosted_problem(tmp_path, maya, "kestrel", "k") is None
+
+
+def test_the_demo_leaves_settle_rail_out_for_a_capsulectl_that_has_no_such_flag(monkeypatch):
+    """The v0.1.3 release has no `deal settle --rail` (evidencebook#1185 is in main): the demo must run on it too (a guest's install and the
+    hosted seller image), with the flag left out, and on main with it."""
+    import subprocess
+    import party
+    party._SETTLE_TAKES_RAIL.clear()
+    helps = {"release": "Usage: settle --deal --check --status", "main": "Usage: settle --deal --check --status --rail TOKEN"}
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: SimpleNamespace(stdout=helps[cmd[0]], stderr=""))
+    assert party.rail_args("simulated", "release") == []
+    assert party.rail_args("simulated", "main") == ["--rail", "simulated"]
+    assert party.rail_args("", "main") == []  # a run that does not know its rail says nothing
+    assert party.rail_args("simulated") == ["--rail", "simulated"]  # no binary asked: as before
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: (_ for _ in ()).throw(OSError("no such file")))
+    assert party.rail_args("simulated", "missing") == ["--rail", "simulated"]  # cannot be asked: the call says what is wrong
+    party._SETTLE_TAKES_RAIL.clear()
