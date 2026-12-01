@@ -130,6 +130,13 @@ if not not_met:
     sys.exit("no obligation is read not met in the sealed Result: the finding rows have nothing to show")
 if "The presentation for this bundle failed" in text:
     sys.exit("the viewer refused the presentation")
+# the cases were imported (provenance_mode backfilled), so the Result reads as imported: every source of its
+# coverage_report counts backfilled records only, and the page draws capsule-viewer's Imported stamp
+sources = [s for r in (result.get("coverage_report") or {}).get("requirements", []) for s in r["sources"]]
+if not sources or any(s["contemporaneous_count"] != 0 or s["backfilled_count"] != s["record_count"] for s in sources):
+    sys.exit("the sealed Result is not backfill-only: it has no coverage_report, or a source counts a contemporaneous record")
+if "were all backfilled after the fact" not in text:
+    sys.exit("the page does not carry the Imported stamp")
 problems, shown = [], []
 rows = {row["criterion_id"] for obligation in block["obligations"] for row in obligation["rows"]}
 for ref in sorted(not_met - rows):
