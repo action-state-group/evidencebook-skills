@@ -66,7 +66,7 @@ Takes under a minute; open the windows (step 6) at least two minutes after it en
 (cd ~/ard-demo/evidencebook-skills/demo/ard && ../../.venv/bin/python countersigner.py up)
 ```
 
-**Expect:** it says the demo's countersigner is listening and which four parties it admits; it keeps running until you reset (the first time on a new home it installs capsule-anchor, about 30 s).
+**Expect:** it says the demo's countersigner is listening and which four parties it admits; it keeps running until you reset (the first time on a new home it installs capsule-anchor, about 30 s). It runs in the background, so the terminal comes back to its prompt: run step 6 in the same terminal.
 
 ### 6. Open the four windows
 
