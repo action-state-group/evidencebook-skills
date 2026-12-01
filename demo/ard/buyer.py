@@ -619,17 +619,14 @@ def pick_up_deliveries(home: Path, maya: pt.Party, say: Callable[[str], None], r
     """For each of Maya's paid deals whose delivery the payment tool did not see (the seller's window was closed, say):
     take the delivery once it is on the stage and say what was shipped. Nothing is sent in Maya's name
     (:func:`after_delivery`; her own yes does that, F10). Returns the deals picked up now. ``refresh``: ask the sellers first,
-    ONCE per seller however many deals wait on it (the window's loop passes False: it has just refreshed what it wanted, and a hosted
-    seller it is no longer waiting on is not called at all: one deal_list per paid deal per cycle was the tester's ~70 requests a minute)."""
+    for each deal, as :func:`take_delivery` does by default; the window's loop passes ``refresh=False``: it has just refreshed the
+    sellers it awaits, and a hosted seller it is no longer waiting on is not called at all (one deal_list per paid deal per cycle was the
+    tester's ~70 requests a minute)."""
     done = []
-    if refresh:
-        waiting = {d.seller for d in deals_from_notes(maya) if paid(home, d)
-                   and not any(n["statement"]["deal_id"] == d.deal_id for n in maya.notes(flow.DELIVERED_SEEN))}
-        link.refresh(maya.name, sorted(waiting))
     for deal in deals_from_notes(maya):
         if not paid(home, deal) or any(n["statement"]["deal_id"] == deal.deal_id for n in maya.notes(flow.DELIVERED_SEEN)):
             continue
-        observed = take_delivery(home, maya, deal, refresh=False)
+        observed = take_delivery(home, maya, deal) if refresh else take_delivery(home, maya, deal, refresh=False)
         if observed is None:
             continue
         done.append(deal.deal_id)

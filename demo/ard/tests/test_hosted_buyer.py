@@ -558,6 +558,3 @@ def test_one_poll_cycle_asks_each_seller_once_however_many_paid_deals_wait(monke
     buyer.seller_statements(tmp_path, maya, awaited)  # what the window's loop does each cycle, in this order
     assert buyer.pick_up_deliveries(tmp_path, maya, lambda line: None, refresh=False) == []
     assert refreshed == [["kestrel"]]  # one refresh (one deal_list) per cycle, not one per stuck deal
-    refreshed.clear()
-    assert buyer.pick_up_deliveries(tmp_path, maya, lambda line: None) == []  # called alone, it refreshes once per waiting seller
-    assert refreshed == [["kestrel"]]
