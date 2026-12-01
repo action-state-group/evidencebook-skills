@@ -105,7 +105,7 @@ A person who wants different criteria edits
 
 ```console
 $ python3 scripts/pack_compile.py compile packs/airline-support-outcomes/pack-source.yaml \
-    --out demo/airline-support-outcomes
+    --out packs/airline-support-outcomes/compiled
 ```
 
 Recompiling the unmodified pack source reproduces the committed `demo/` files
@@ -175,7 +175,7 @@ build`, a fresh checkpoint, `disclose`, and `book report build`. Mock backend,
 no key, no network call:
 
 ```console
-$ scripts/report.sh --spec demo/airline-support-outcomes/compiled.json \
+$ scripts/report.sh --spec packs/airline-support-outcomes/compiled/compiled.json \
     --profile tau2 --date "$DAY" --out report.html --capsulectl capsulectl \
     --attach-input-originals
 ```

@@ -11,7 +11,7 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   said. Nothing comes from tau²'s shipped transcripts.
 - **One case, one deal.** The airline offers to a customer who keeps no signed records of its own
   (`to: null`) and agrees alone. The rows are the three checks of the tau² airline rubric
-  (`demo/tau2-outcomes`), owed by the airline. Every turn is a `message` in the airline's
+  (`packs/tau2-outcomes/compiled`), owed by the airline. Every turn is a `message` in the airline's
   journal.
 - **The policy gate.** tau²'s policy needs the customer's explicit "yes" before any booking
   change. The agent's first call to a write tool changes nothing: it records the exact action
