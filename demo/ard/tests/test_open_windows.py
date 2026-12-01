@@ -271,8 +271,9 @@ def test_a_recipe_goose_already_trusts_is_named_before_its_window_opens(calls, c
     assert ow.main(["--rail", "fake"]) == 0
     err = capsys.readouterr().err
     assert err.startswith("Goose already trusts these recipes, so their windows open with no Trust and Execute prompt: "
-                          "maya. To be asked again, do the RUNBOOK's steps 3 to 7 again, \"Quit Goose and reset\" to \"Click "
-                          "Trust and Execute in every window\"; on the real rail, with the changes its \"Each real run\" lists.")
+                          "maya. On the simulated rail that is fine: go on. To be asked again, repeat RUNBOOK steps 3 to 7 "
+                          "(\"Quit Goose and reset\" to \"Click Trust and Execute in every window\"). On the real rail, Maya's "
+                          "window must show the prompt, so repeat them with the changes under \"Each real run\".")
     assert [c[1] for c in calls if c[0] == "open" and c[1].startswith("goose://")][-1].endswith("maya")  # still opens
 
 
@@ -281,7 +282,7 @@ def test_the_steps_the_trusted_message_names_are_the_runbooks_own_headings():
     runbook = (Path(__file__).resolve().parents[1] / "RUNBOOK.md").read_text()
     assert "### 3. Quit Goose and reset\n" in runbook and "### 7. Click Trust and Execute in every window\n" in runbook
     assert "**Each real run.**" in runbook
-    assert "steps 3 to 7 again, \"Quit Goose and reset\" to \"Click Trust and Execute in every window\"" in ow.TRUSTED
+    assert "steps 3 to 7 (\"Quit Goose and reset\" to \"Click Trust and Execute in every window\")" in ow.TRUSTED
     assert "Before each run" not in ow.TRUSTED
 
 
