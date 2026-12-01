@@ -181,7 +181,7 @@ def test_a_hosted_sellers_card_line_says_mayas_deal_is_counted_once_she_has_one(
     before = screens.signed_line("Alder Print Co.", "alder", True, hosted=True)
     after = screens.signed_line("Alder Print Co.", "alder", True, hosted=True, own_deal=True)
     assert "yours included once you have made one" in before and "yours included once you have made one" not in after
-    assert screens.HOSTED_CARD_NOTE_OWN in after and "yours included about a minute after the witness stamps it" in after
+    assert screens.HOSTED_CARD_NOTE_OWN in after and "yours included, each about a minute after the witness stamps it" in after
     assert '"Not final yet" deals are still inside their 7-day dispute window.' in after
     assert screens.signed_line("Alder Print Co.", "alder", True, own_deal=True) == screens.signed_line("Alder Print Co.", "alder", True)
 

@@ -420,8 +420,8 @@ HOSTED_CARD_NOTE = ("The other deals counted are guests' deals with this demo se
                     "\"Not final yet\" deals are still inside their 7-day dispute window.")
 #: The same note once Maya has a deal this seller agreed (evidencebook-skills#693: the line above read as if her deal were not
 #: there yet). Her deal joins the counts about a minute after the witness stamps it (RUNBOOK-DNS.md, Run 3 item 4).
-HOSTED_CARD_NOTE_OWN = ("The other deals counted are guests' deals with this demo seller, yours included about a minute after the "
-                        "witness stamps it. \"Not final yet\" deals are still inside their 7-day dispute window.")
+HOSTED_CARD_NOTE_OWN = ("The other deals counted are guests' deals with this demo seller, yours included, each about a minute "
+                        "after the witness stamps it. \"Not final yet\" deals are still inside their 7-day dispute window.")
 
 
 def signed_line(name: str, seller: str, witness_checked: bool = False, hosted: bool = False, own_deal: bool = False) -> str:
