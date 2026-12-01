@@ -72,15 +72,17 @@ step "a book: keys, profile, store"
 # judged path can close its period.
 day=$(python3 -c 'import datetime as d; t=d.date.today(); m=t-d.timedelta(days=t.weekday()+7); print(m+d.timedelta(days=2))')
 step "seal $CASES recorded tau2 airline runs and seed them into the book on $day"
-python3 "$REPO/demo/backfill/backfill.py" \
-  --results "$REPO/airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json" \
-  --out "$work/requests" >/dev/null
+# shellcheck source=tests/tau2_book.sh
+source "$REPO/tests/tau2_book.sh"
+TAU2_REPO=$REPO
+tau2_pass_scratch "$CTL" "$work/bin/bookfixture" "$REPO/airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json" "$work" "${day}T12:00:00Z" "$CASES"
 mkdir -p "$work/cases"
-for request in $(ls "$work/requests"/task-*.json | sort | head -n "$CASES"); do
+for request in $(ls "$work/tau2/requests"/task-*.json | sort | head -n "$CASES"); do
   "$CTL" seal --profile eu --request "$request" --output "$work/cases/$(basename "$request")" >/dev/null
 done
 "$work/bin/bookfixture" seed --store "$work/store" --log-id tau2-airline --operator tau2-demo --namespace tau2 \
-  --signing-key-file "$work/producer.seed" --checkpoint-key-file "$work/checkpoint.seed" --at "${day}T12:00:00Z" "$work/cases"/*.json
+  --signing-key-file "$work/producer.seed" --checkpoint-key-file "$work/checkpoint.seed" --at "${day}T12:00:00Z" \
+  --import-record "$work/tau2/import-record.json" "$work/cases"/*.json
 "$CTL" store init --profile eu >/dev/null
 listed=$("$CTL" cll list --profile eu --limit 1000 | jq '[.entries[] | select(.record_type=="published_capsule")] | length')
 [[ "$listed" -eq "$CASES" ]] || fail "capsulectl lists $listed cases, not $CASES: the seeded book is not the one this capsulectl reads"

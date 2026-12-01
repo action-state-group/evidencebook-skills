@@ -71,9 +71,9 @@ from run_daily import effective_tier  # noqa: E402
 
 
 def safe_filename(case_id):
-    """Same convention as demo/backfill/backfill.py's own safe_name(): case_id is
+    """Same convention as the file-name rule of demo/quickstart/tau2_reader.py's seal requests: case_id is
     built from fixed literals and dataset fields, plus the agent model when a
-    case was sealed with backfill --case-model (capsulectl_calls.check_agent_model
+    case was sealed with tau2_reader.py rows --case-model (capsulectl_calls.check_agent_model
     restricts it to [A-Za-z0-9._-]+). A report body is still book-sourced data,
     not a trusted literal -- never interpolate it into a filesystem path
     unescaped. scripts/run_weekly.py's blind packet names use this too."""
