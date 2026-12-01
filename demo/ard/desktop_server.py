@@ -1504,8 +1504,8 @@ SLOW_STAMP_LINE = ("Its time-stamp is not taken yet. While this window is open i
                    "an hour.")
 
 #: A ruling sealed but not handed to the parties yet: stamp() first waits a few seconds for the witness (Codex on #681).
-NOT_SENT_LINE = ("Not sent to the parties yet: this window sends it to both in a few seconds, with its time-stamp if the "
-                 "witness has taken it by then. Ask again to see it sent.")
+NOT_SENT_LINE = ("Not sent to the parties yet: while this window is open it keeps sending it to both, with its time-stamp "
+                 "if the witness has taken it by then. Ask again to see it sent.")  # no time: a failed send is only retried
 
 #: How long ard_case waits for the window's loop to rule a case whose answers are both in.
 CASE_WAIT_S = 30
