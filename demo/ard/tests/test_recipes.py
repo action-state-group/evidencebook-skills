@@ -134,8 +134,8 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
         # #665 (Sherlock2): the same session never answers a money or history question in its own words; #703: asked in
         # the tools' words for a deal, so the word "real" never reaches the agent from its own first message
         prompt = _recipe(ow.link(role, "fake"))["prompt"]
-        assert ("If you are asked whether money moved or whether a deal is sample history or made in this run, answer only "
-                "with the tool's own line.") in prompt
+        assert ("If you are asked whether money moved or how a deal came about (sample history or made in this run), answer "
+                "only with the tool's own line.") in prompt
         assert "real" not in prompt.lower(), prompt
     # the adjudicator answers in its own words after the tools' lines (Ethan's ruling on #643, replacing #613's
     # no-sentence rule): at most two sentences, the ruling id, no pasted lines; and still nothing of its own about its
