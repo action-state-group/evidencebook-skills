@@ -6,7 +6,7 @@ the conversation Capsule of each put in by `capsulectl book case publish`). This
 them, with a compiled pack contract, through the whole sequence and calls only capsulectl verbs:
 
     run_case_set.py --profile tickets --spec packs/eu-ai-act-obligations/compiled/compiled.json \\
-        --date 2026-12-02 --generated-at 2026-12-02T23:59:59Z --out RUN_DIR \\
+        --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" --out RUN_DIR \\
         --holder-checkpoint-key <64 hex> [--cases all|person=ID] [--judge-backend mock|live]
 
  1. `book case set seal --payloads none`: one `case_bundle` per case, its records' Capsules and headers
@@ -353,6 +353,10 @@ def wire(args, spec_path, document, work):
 def publish_report(ctl, args, result_path, presentation, card, work, out, plan=None):
     """Step 5: Result, checkpoint, one bundle, its check, the page, the third-party check."""
     sealed = work / "result-sealed.json"
+    # capsulectl will not write over a file an earlier run left (`disclose` and `report build` refuse with
+    # an unreadable "operation failed"), so each output of this run starts from none.
+    for name in ("result-sealed.json", "bundle.json", "bundle-wired.json", "report.html"):
+        (work / name).unlink(missing_ok=True)
     built = run(ctl, "book", "result", "build", "--profile", args.profile, "--result", str(result_path),
                 "--out", str(sealed), *(["--plan", str(plan)] if plan else []))
     record_id = built.get("record_id")
@@ -376,18 +380,27 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
     title_file = work / "presentation-title.json"
     title_file.write_text(json.dumps({"title": json.loads(result_path.read_text())["view"]["title"]}))
     out.parent.mkdir(parents=True, exist_ok=True)
-    # A sealed page is built in the run directory and reaches --out only once `report check` says it is the page
-    # the book sealed (as report.sh --seal does); any earlier page at --out goes first, so a failure leaves none.
-    built = work / "report.html" if args.seal else out
+    # The pack's chart views (calendar, by-period) are drawn from the dataset the plan seals, and only when the
+    # build is given them: `book report build --charts`. Without a plan there is no dataset to draw from.
+    charts = []
+    if presentation is not None and plan is not None:
+        views = json.loads(pathlib.Path(presentation).read_text()).get("chart-views/v1") or {}
+        if views.get("charts"):
+            (work / "charts.json").write_text(json.dumps(views["charts"]))
+            charts = ["--charts", str(work / "charts.json")]
+    # The page is built in the run directory and reaches --out only once it is built (and, with --seal, once
+    # `report check` says it is the page the book sealed, as report.sh --seal does): an earlier page at --out
+    # stays until then, so a run that stops early leaves the previous page, never a half-made one.
+    built = work / "report.html"
     page = run(ctl, "book", "report", "build", "--profile", args.profile, "--bundle", str(bundle), "--card", card,
                "--presentation", str(title_file), "--holder-checkpoint-key", args.holder_checkpoint_key,
-               "--out", str(built), *(["--seal"] if args.seal else []))
+               "--out", str(built), *charts, *(["--seal"] if args.seal else []))
     if args.seal:
         checked = run(ctl, "book", "report", "check", "--profile", args.profile, "--page", str(built), check=False)
         if (checked or {}).get("page") != "match" or checked.get("verification") != "VALID":
             raise EvidenceUnavailable(f"report check did not match (page and verification: "
                                       f"{json.dumps(checked)[:300]}); the page is not handed over, it stays in {built}")
-        built.replace(out)
+    built.replace(out)
     coverage = run(ctl, "book", "report", "coverage", "--bundle", str(bundle),
                    "--holder-checkpoint-key", args.holder_checkpoint_key)
     return {"result_record": record_id, "bundle": str(bundle), "page": str(out),
@@ -419,17 +432,17 @@ def main(argv):
     ap.add_argument("--judge-timeout", type=int, default=DEFAULT_JUDGE_TIMEOUT)
     ap.add_argument("--card", default=None, help="default: the card the pack's presentation selects, else outcome")
     ap.add_argument("--title", default=None)
-    ap.add_argument("--period-label", default="all cases on the shelf")
+    ap.add_argument("--period-label", default=None,
+                    help="what the title says the Result covers; default: the --from/--to period, else all cases on the shelf")
     args = ap.parse_args(argv)
     if bool(args.period_from) != bool(args.period_to):
         ap.error("--from and --to are given together")
     args.period = (args.period_from, args.period_to) if args.period_from else None
+    if args.period_label is None:
+        args.period_label = f"{args.period[0]} to {args.period[1]} (UTC)" if args.period else "all cases on the shelf"
     spec = json.loads(args.spec.read_text())
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)
-    if args.seal:
-        # Before anything can fail: a sealed run that stops early leaves no page at --out to be mistaken for its own.
-        (args.out / "report.html").unlink(missing_ok=True)
     log = {"profile": args.profile, "spec": str(args.spec), "judge_backend": args.judge_backend}
     import os
     os.environ["JEV_JUDGE_BACKEND"] = "mock" if args.judge_backend == "mock" else "jev"

@@ -100,6 +100,9 @@ if verb == ["cll", "checkpoint", "create"]:
     st["checkpoints"] += 1
     out({"ok": True})
 if argv[:1] == ["disclose"]:
+    if os.path.exists(opts["--out"]):  # capsulectl does not write over a file an earlier run left
+        sys.stderr.write("operation failed (sensitive details suppressed)\n")
+        sys.exit(1)
     json.dump({"records": [], "bundle_kind": "evidence-bundle/v2"}, open(opts["--out"], "w"))
     out({"ok": True})
 if argv[:1] == ["verify"]:
@@ -108,6 +111,10 @@ if verb == ["book", "report", "check"]:
     out({"page": "mismatch" if os.environ.get("CHECK_MISMATCH") else "match", "verification": "VALID"})
 if verb == ["book", "report", "build"]:
     st["seal_flags"] = st.get("seal_flags", []) + ["--seal" in argv]
+    st["charts"] = st.get("charts", []) + [json.load(open(opts["--charts"])) if "--charts" in opts else None]
+    if os.path.exists(opts["--out"]):
+        sys.stderr.write("operation failed (sensitive details suppressed)\n")
+        sys.exit(1)
     open(opts["--out"], "w").write("<html>page</html>")
     out({"page": "written", "verdict": "VALID"})
 if verb == ["book", "report", "coverage"]:
@@ -366,16 +373,6 @@ class CalendarRows(unittest.TestCase):
         del bundle["disclosures"]["d"], bundle["disclosures"]["e"]
         self.assertEqual(run_case_set.case_day(bundle, "c" * 64), "2026-12-05", "no timed import row: the conversation's time")
 
-    def test_a_failed_sealed_run_leaves_no_older_page_at_out(self):
-        (self.dir / "early").mkdir()
-        (self.dir / "early" / "report.html").write_text("an older page")
-        st = self.load()
-        st["refuse_seal"] = True  # the first seal fails, before any page could be built
-        self.save(st)
-        code, _ = self.run_case_set("early", "--seal")
-        self.assertNotEqual(code, 0)
-        self.assertFalse((self.dir / "early" / "report.html").exists())
-
     def test_judged_claims_carry_the_judge_pin_and_recomputed_ones_none(self):
         code, log = self.run_case_set("run")
         self.assertEqual(code, 0, log)
@@ -414,7 +411,34 @@ class CalendarRows(unittest.TestCase):
         code, log = self.run_case_set("bad", "--seal")
         self.assertEqual(code, 2, log)
         self.assertIn("did not match", log["evidence_unavailable"])
-        self.assertFalse((self.dir / "bad" / "report.html").exists(), "an earlier page at --out is removed and none written")
+        self.assertEqual((self.dir / "bad" / "report.html").read_text(), "an older page", "the new page is not handed over")
+
+    def test_a_run_that_stops_early_leaves_the_earlier_page_where_it_was(self):
+        (self.dir / "early").mkdir()
+        (self.dir / "early" / "report.html").write_text("an older page")
+        st = self.load()
+        st["refuse_seal"] = True  # the first seal fails, before any page could be built
+        self.save(st)
+        code, _ = self.run_case_set("early", "--seal")
+        self.assertNotEqual(code, 0)
+        self.assertEqual((self.dir / "early" / "report.html").read_text(), "an older page")
+
+    def test_a_second_run_into_the_same_folder_replaces_the_page(self):
+        for seal in ((), ("--seal",)):
+            self.assertEqual(self.run_case_set("again", *seal)[0], 0)
+            self.assertEqual(self.run_case_set("again", *seal)[0], 0, "capsulectl does not write over the earlier run's files")
+        self.assertEqual((self.dir / "again" / "report.html").read_text(), "<html>page</html>")
+
+    def test_the_packs_chart_views_are_passed_to_report_build(self):
+        self.assertEqual(self.run_case_set("charted")[0], 0)
+        charts = self.load()["charts"][-1]
+        self.assertTrue(charts and charts[0]["view"] == "calendar", "report build draws views only when given --charts")
+
+    def test_the_title_names_the_period_asked_for(self):
+        self.assertEqual(self.run_case_set("p", "--from", "2026-11-28", "--to", "2026-12-03")[0], 0)
+        self.assertTrue(self.load()["results"][-1]["view"]["title"].endswith("2026-11-28 to 2026-12-03 (UTC)"))
+        self.assertEqual(self.run_case_set("q")[0], 0)
+        self.assertTrue(self.load()["results"][-1]["view"]["title"].endswith("all cases on the shelf"))
 
     def test_a_period_needs_both_dates(self):
         proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_case_set.py"), "--profile", "p", "--spec",
