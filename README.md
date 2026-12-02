@@ -39,8 +39,10 @@ way.
   record, no model. They show that each record has its request, a result for every action and a
   final reply, not that the task went well. A record that is missing or cannot be read is "cannot tell", not "no", and a
   task that made no tool call does not apply. The ARD demo's admission pack is not
-  a Terms Pack to adopt: it lives at [`demo/ard/pack/`](demo/ard/pack/).
-- [`packs/`](packs/) — Terms Packs (packs): each pack's hand-editable
+  a Terms Pack to adopt: it lives at [`packs/ard-demo-buyer/`](packs/ard-demo-buyer/).
+- [`packs/`](packs/) — Terms Packs (packs), each with its source and compiled files together and
+  listed, with its digest and its `supported` or `example` label, in
+  [`packs/catalog.json`](packs/catalog.json) (`scripts/check_catalog.py` checks it in CI). Each pack's hand-editable
   `pack-source.yaml` (`airline-support-outcomes`, `eu-ai-act-obligations`,
   `everyday-rules`, `inference-deals`, `sticker-sale`). `scripts/pack_compile.py` compiles a
   judged pack into four files:
@@ -50,7 +52,7 @@ way.
   `axes.json`, which `scripts/judge_pin.py` hashes into the judge pin; and
   `presentation.json`, the bundle presentation extension a report viewer
   renders (nothing in this repository reads it). `airline-support-outcomes` and
-  `eu-ai-act-obligations` compile to `demo/<name>/` and run through the two cron
+  `eu-ai-act-obligations` compile to `packs/<name>/compiled/` and run through the two cron
   skills. A person may re-grade a clause report those skills sealed from a
   judge's verdict with `scripts/regrade.py`; the regrade sits beside the report
   and never replaces it
@@ -145,12 +147,12 @@ picks the path; nothing else to choose:
 $ scripts/report.sh --spec scripts/specs/tau2-airline-no-judge.yaml \
     --profile tau2 --date 2026-10-01 --out report.html --capsulectl capsulectl
 
-# judged -- a compiled pack contract, e.g. demo/airline-support-outcomes/compiled.json
-$ scripts/report.sh --spec demo/airline-support-outcomes/compiled.json \
+# judged -- a compiled pack contract, e.g. packs/airline-support-outcomes/compiled/compiled.json
+$ scripts/report.sh --spec packs/airline-support-outcomes/compiled/compiled.json \
     --profile tau2 --date 2026-10-01 --out report.html --capsulectl capsulectl
 
 # judged, EU AI Act obligations -- opens as the contract-report page, with transcripts
-$ scripts/report.sh --spec demo/eu-ai-act-obligations/compiled.json \
+$ scripts/report.sh --spec packs/eu-ai-act-obligations/compiled/compiled.json \
     --profile tau2 --date 2026-10-01 --out report.html --capsulectl capsulectl \
     --attach-input-originals --title "EU AI Act obligations: airline support agent"
 ```
