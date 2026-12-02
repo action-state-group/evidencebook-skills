@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Judge the case books on one shelf and report them as ONE Result, ONE bundle, ONE page (#712).
+
+The shelf holds one book per support ticket (`capsulectl book backfill run --case-books`,
+the conversation Capsule of each put in by `capsulectl book case publish`). This script takes
+them, with a compiled pack contract, through the whole sequence and calls only capsulectl verbs:
+
+    run_case_set.py --profile tickets --spec packs/eu-ai-act-obligations/compiled/compiled.json \\
+        --date 2026-12-02 --generated-at 2026-12-02T23:59:59Z --out RUN_DIR \\
+        --holder-checkpoint-key <64 hex> [--cases all|person=ID] [--judge-backend mock|live]
+
+ 1. `book case set seal --payloads selected`: one `case_bundle` per case, each carrying its
+    records' payloads. It is the only way to read a case book's Capsules (`get` and `cll list`
+    take no --case), so the conversations and any earlier judgments are read from it.
+    Over the bundle size limit capsulectl refuses it; the run then stops, naming the narrower
+    selection (`--cases person=ID`), and judges nothing.
+ 2. Judge each case with scripts/run_daily.py's own functions and publish every judgment into
+    its own case book (`book case publish --case ID`). A clause is judged again only when no
+    report of this contract, judge pin and pack digest names this conversation Capsule as its
+    source, so an interrupted run resumes and a changed pin, source or pack judges afresh.
+ 3. `book case set seal --payloads none`: the case books grew, so this seals the case_bundle
+    records (conversation text withheld by digest) and the case_set the Result cites.
+ 4. Roll up with scripts/rollup_day.py's functions into one Result v0 over the whole shelf, then
+    point every claim's evidence (`evidence`, `presentation.evidence`) at its case's
+    `case_bundle` record and the `case_set`: a Result may not cite a case book's own record
+    (evidencebook docs/design/1210-case-set-result.md). No backfill-only coverage_report is
+    written: the case books now also hold our judgments, which are not imported records, and a
+    Result stating backfill-only over them is refused.
+ 5. `book result build`, `cll checkpoint create`, `disclose --payloads all`, `verify --bundle`
+    (must read VALID), the pack's presentation block wired as report.sh does, `book report
+    build --holder-checkpoint-key` and `book report coverage` (the third-party check).
+
+One window only: a Result per day over one case_set cannot pass capsulectl's check that every
+case of the set is cited, so the day-by-day calendar waits on evidencebook#1219 (a case_set per
+period) and #1217 / #173 (the calendar rows). --judge-backend defaults to mock (no model reads
+the conversation, and the sealed model id says so); live needs the coordinator's go.
+"""
+
+import argparse
+import copy
+import json
+import pathlib
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "judges"))
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
+from capsulectl_calls import EvidenceUnavailable, case_id_of, run, seal_request  # noqa: E402
+from judge_pin import DEFAULT_JUDGE_TIMEOUT, describe_judge, pin_input as build_pin_input  # noqa: E402
+from result_v0 import CASE_SEPARATOR, _digest_ref, report_title, resolve_contract_ref  # noqa: E402
+from rollup import (RollupError, all_criteria_from_clauses, informational_from_clauses,  # noqa: E402
+                    never_out_of_scope_from_clauses)
+from rollup_day import (clause_tiers, day_document, group_reports, report_determinations,  # noqa: E402
+                        require_pin_for_judged_clauses)
+from run_daily import build_report, case_answers, judge_reference_files  # noqa: E402
+
+DEFAULT_JUDGE_CMD = f"python3 {REPO_ROOT / 'scripts' / 'judges' / 'jev_judge.py'}"
+DEVELOPER = "evidencebook-skills/run-case-set"
+
+
+def seal_set(ctl, profile, cases, payloads):
+    """`book case set seal`; returns its JSON (set, cases: [{case, log_id, record}], size)."""
+    return run(ctl, "book", "case", "set", "seal", "--profile", profile, "--cases", cases, "--payloads", payloads)
+
+
+def bundle_of(ctl, profile, record_id):
+    """The evidence bundle a case_bundle record carries as its payload."""
+    record = run(ctl, "get", "--profile", profile, "--capsule-id", record_id)
+    for artifact in record.get("artifacts") or []:
+        content = artifact.get("content")
+        if isinstance(content, dict) and "bundle_kind" in content:
+            return content
+    raise EvidenceUnavailable(f"case_bundle {record_id} carries no bundle payload "
+                              f"(sealed without its text, or its payload was purged)")
+
+
+def read_case(book_case, record_id, bundle):
+    """(conversation capsule id, conversation body, [(capsule id, body)...]) of one case's selected
+    bundle. The conversation is the one record whose payload names a `case` block."""
+    disclosures = bundle.get("disclosures") or {}
+    bodies = []
+    for capsule_id, member in sorted(disclosures.items()):
+        body = (member or {}).get("agent_input")
+        if isinstance(body, dict):
+            bodies.append((capsule_id, body))
+    conversations = [(i, b) for i, b in bodies if isinstance(b.get("case"), dict)]
+    if len(conversations) != 1:
+        raise EvidenceUnavailable(f"case {book_case}: its book holds {len(conversations)} conversation Capsules, "
+                                  "not one; it cannot be judged")
+    conv_id, conv = conversations[0]
+    return conv_id, conv, bodies
+
+
+def publish_into_case(ctl, profile, book_case, request, work, name):
+    """Seal one record into one case book; the request's Timestamp is fixed by the caller, so the same
+    judgment is the same Capsule on a re-run."""
+    path = pathlib.Path(work) / f"{name}.request.json"
+    path.write_text(json.dumps(request, sort_keys=True))
+    return run(ctl, "book", "case", "publish", "--profile", profile, "--case", book_case,
+               "--request", str(path))["capsule_id"]
+
+
+def current_reports(bodies, contract, pin, pack_digest, report_case_id, conv_id):
+    """clause_id -> (verdict, capsule id) of this case's reports under the current contract, judge pin
+    and pack digest that name this conversation Capsule as their source."""
+    grouped = group_reports(bodies, contract, pin, pack_digest, {})
+    return {cid: (v, cap) for cid, (v, cap, src) in (grouped.get(report_case_id) or {}).items() if src == conv_id}
+
+
+def judge_case(ctl, profile, book_case, conv_id, conv, bodies, spec, switches, pin, pin_input, judge_cmd,
+               judge_model_id, day, operator, work, root, timeout):
+    """Judge the clauses of one case no current report covers and publish each into its case book.
+    Returns [(capsule id, report body)] of the new reports."""
+    report_case_id = case_id_of(conv["case"])
+    have = current_reports(bodies, spec["contract"], pin, spec.get("pack_source_digest"), report_case_id, conv_id)
+    todo = [c for c in spec["clauses"] if c["id"] not in have]
+    if not todo:
+        return []
+    allow_oos = bool(switches.get("out_of_scope_verdict"))
+    min_confidence = (spec.get("judge") or {}).get("min_confidence")
+    answers, prechecked = case_answers(conv, dict(spec, clauses=todo), switches, root, judge_cmd, judge_model_id,
+                                       allow_oos, bool(spec.get("judge_batch")), min_confidence, timeout,
+                                       judge_reference_files(spec, root))
+    stamp = f"{day}T23:59:59Z"
+    new = []
+    for clause in todo:
+        if clause["id"] not in answers:
+            continue  # a tier neither judged nor recomputed
+        report = build_report(clause, switches, answers[clause["id"]], spec["contract"], report_case_id, conv_id,
+                              pin, day, contract_ref=spec.get("contract_ref"), judge_pin=pin_input,
+                              pack_source_digest=spec.get("pack_source_digest"),
+                              prechecked=clause["id"] in prechecked)
+        capsule_id = publish_into_case(
+            ctl, profile, book_case,
+            seal_request(f"urn:evidencebook-skills:evaluation-report:{report_case_id}:{clause['id']}", operator,
+                         DEVELOPER, stamp, report), work, f"report-{conv_id[:16]}-{clause['id']}")
+        new.append((capsule_id, report))
+    return new
+
+
+def cite_case_bundles(document, case_records, set_id):
+    """Point every claim's evidence at its case's case_bundle record and the case_set, in `evidence` and
+    `presentation.evidence`, and drop any coverage_report (it would cite case-book records and read
+    backfill-only over books that now hold judgments). `case_records`: report case id -> case_bundle
+    record id. Returns the document; raises when a claim's case has no record."""
+    doc = copy.deepcopy(document)
+    doc.pop("coverage_report", None)
+    for claim in doc["claims"]:
+        report_case_id = claim["id"].split(CASE_SEPARATOR)[0]
+        if report_case_id not in case_records:
+            raise EvidenceUnavailable(f"claim {claim['id']}: its case has no case_bundle record to cite")
+        refs = [_digest_ref(case_records[report_case_id]), _digest_ref(set_id)]
+        claim["evidence"] = copy.deepcopy(refs)
+        if isinstance(claim.get("presentation"), dict):
+            claim["presentation"]["evidence"] = copy.deepcopy(refs)
+    return doc
+
+
+def effective_model_id(spec, args):
+    """The judge model id the pin and the reports carry: mock says no model read the conversation."""
+    model = args.judge_model_id or (spec.get("judge") or {}).get("model_id")
+    if not model:
+        raise EvidenceUnavailable("no judge model id: give --judge-model-id or use a contract whose judge names one")
+    if args.judge_backend == "mock":
+        return f"{model} (mock backend, no model read the conversation)"
+    if args.judge_cmd == DEFAULT_JUDGE_CMD:
+        import jev_judge
+        try:
+            return jev_judge.sealed_model_id(model, jev_judge.resolve_backend())
+        except jev_judge.JudgeError as e:
+            raise EvidenceUnavailable(str(e)) from e
+    return model
+
+
+def collect(ctl, args, spec, work):
+    """Steps 1-3: read the shelf, judge what is not judged, seal the set. Returns
+    (final seal result, {report case id: case_bundle record id}, all report bodies)."""
+    switches = spec.get("switches") or {}
+    day = args.date
+    judge_model_id = effective_model_id(spec, args)
+    pin_input = build_pin_input(spec, REPO_ROOT, judge_model_id, describe_judge(args.judge_cmd, args.judge_timeout))
+    (work / "judge-pin.json").write_text(json.dumps(pin_input))
+    pin = run(ctl, "judge", "pin", str(work / "judge-pin.json"))["judge_pin_digest"]
+    require_pin_for_judged_clauses(spec, pin)
+    operator = run(ctl, "profile", "show", args.profile)["Operator"]
+
+    first = seal_set(ctl, args.profile, args.cases, "selected")
+    if not first.get("cases"):
+        raise EvidenceUnavailable("the shelf selection holds no case books")
+    all_bodies, book_case_of = [], {}
+    for entry in first["cases"]:
+        bundle = bundle_of(ctl, args.profile, entry["record"])
+        conv_id, conv, bodies = read_case(entry["case"], entry["record"], bundle)
+        report_case_id = case_id_of(conv["case"])
+        if report_case_id in book_case_of:
+            raise EvidenceUnavailable(f"two case books are the same case {report_case_id!r}")
+        book_case_of[report_case_id] = entry["case"]
+        new = judge_case(ctl, args.profile, entry["case"], conv_id, conv, bodies, spec, switches, pin, pin_input,
+                         args.judge_cmd, judge_model_id, day, operator, work, REPO_ROOT, args.judge_timeout)
+        all_bodies.extend(bodies)
+        all_bodies.extend(new)
+    final = seal_set(ctl, args.profile, args.cases, "none")
+    records = {cid: next(e["record"] for e in final["cases"] if e["case"] == book) for cid, book in book_case_of.items()}
+    return final, records, all_bodies, pin
+
+
+def build_document(spec, args, final, records, bodies, pin):
+    """Step 4: one Result v0 over the whole shelf, citing the case_bundle records and the case_set."""
+    contract = spec["contract"]
+    all_criteria = all_criteria_from_clauses(spec["clauses"])
+    conflicts = {}
+    by_case = group_reports(bodies, contract, pin, spec.get("pack_source_digest"), conflicts)
+    by_case = {c: v for c, v in by_case.items() if c in records}
+    document, skipped = day_document(
+        f"day:{args.date}", by_case, args.generated_at, all_criteria, resolve_contract_ref(spec),
+        clause_tiers(spec), bool((spec.get("switches") or {}).get("out_of_scope_verdict")),
+        never_out_of_scope_from_clauses(spec["clauses"]), report_determinations(bodies), conflicts or None,
+        informational_from_clauses(spec["clauses"]))
+    if document is None:
+        raise EvidenceUnavailable(f"no case rolls up: {json.dumps(skipped)}")
+    document["view"]["title"] = args.title or report_title(spec, args.period_label)
+    return cite_case_bundles(document, {c: r for c, r in records.items() if c in by_case}, final["set"]), skipped
+
+
+def wire(args, spec_path, document, work):
+    """The pack's presentation block, pinned in the Result before it is sealed (report.sh's way).
+    Returns (result path, presentation path or None, card)."""
+    result = work / "result-v0.json"
+    result.write_text(json.dumps(document, indent=2))
+    candidate = pathlib.Path(str(spec_path).replace("compiled.json", "presentation.json"))
+    if candidate == spec_path or not candidate.is_file():
+        return result, None, args.card
+    sealed = work / "result-v0-with-presentation-digest.json"
+    done = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "wire_presentation.py"), "seal",
+                           "--presentation", str(candidate), "--result", str(result), "--out", str(sealed)],
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        raise EvidenceUnavailable(f"could not pin {candidate}'s digest in the Result: {done.stderr.strip()}")
+    return sealed, candidate, args.card or json.loads(done.stdout)["card"]
+
+
+def publish_report(ctl, args, result_path, presentation, card, work, out):
+    """Step 5: Result, checkpoint, one bundle, its check, the page, the third-party check."""
+    sealed = work / "result-sealed.json"
+    built = run(ctl, "book", "result", "build", "--profile", args.profile, "--result", str(result_path),
+                "--out", str(sealed))
+    record_id = built.get("record_id")
+    if not record_id:
+        raise EvidenceUnavailable("book result build printed no record_id")
+    run(ctl, "cll", "checkpoint", "create", "--profile", args.profile)
+    bundle = work / "bundle.json"
+    run(ctl, "disclose", "--profile", args.profile, "--root", record_id, "--payloads", "all",
+        "--closure-depth", "2", "--out", str(bundle))
+    verified = run(ctl, "verify", "--profile", args.profile, "--bundle", str(bundle))
+    if (verified or {}).get("verdict") != "VALID":
+        raise EvidenceUnavailable(f"verify --bundle did not read VALID: {json.dumps(verified)[:300]}")
+    if presentation is not None:
+        wired = work / "bundle-wired.json"
+        done = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "wire_presentation.py"),
+                               "--bundle", str(bundle), "--presentation", str(presentation),
+                               "--sealed-result", str(sealed), "--out", str(wired)], capture_output=True, text=True)
+        if done.returncode != 0:
+            raise EvidenceUnavailable(f"could not wire {presentation} into the bundle: {done.stderr.strip()}")
+        bundle = wired
+    title_file = work / "presentation-title.json"
+    title_file.write_text(json.dumps({"title": json.loads(result_path.read_text())["view"]["title"]}))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    page = run(ctl, "book", "report", "build", "--profile", args.profile, "--bundle", str(bundle), "--card", card,
+               "--presentation", str(title_file), "--holder-checkpoint-key", args.holder_checkpoint_key,
+               "--out", str(out))
+    coverage = run(ctl, "book", "report", "coverage", "--bundle", str(bundle),
+                   "--holder-checkpoint-key", args.holder_checkpoint_key)
+    return {"result_record": record_id, "bundle": str(bundle), "page": str(out),
+            "report_build": page, "coverage": coverage}
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--profile", required=True, help="a book profile whose case shelf holds the case books")
+    ap.add_argument("--spec", required=True, type=pathlib.Path, help="the compiled pack contract (compiled.json)")
+    ap.add_argument("--date", required=True, help="the judging day, YYYY-MM-DD (UTC): reports are stamped with it")
+    ap.add_argument("--generated-at", required=True, help="RFC3339 time the Result states (caller supplied)")
+    ap.add_argument("--out", required=True, type=pathlib.Path, help="run directory (work files) ; the page is out/report.html")
+    ap.add_argument("--holder-checkpoint-key", required=True,
+                    help="the holder's checkpoint public key (64 hex), obtained independently of the bundle")
+    ap.add_argument("--cases", default="all", help="the selection `case set seal` takes: all or person=ID")
+    ap.add_argument("--capsulectl", default="capsulectl")
+    ap.add_argument("--judge-backend", choices=("mock", "live"), default="mock")
+    ap.add_argument("--judge-cmd", default=DEFAULT_JUDGE_CMD)
+    ap.add_argument("--judge-model-id", default=None, help="default: the contract's own judge.model_id")
+    ap.add_argument("--judge-timeout", type=int, default=DEFAULT_JUDGE_TIMEOUT)
+    ap.add_argument("--card", default=None, help="default: the card the pack's presentation selects, else outcome")
+    ap.add_argument("--title", default=None)
+    ap.add_argument("--period-label", default="all cases on the shelf")
+    args = ap.parse_args(argv)
+    args.card = args.card or None
+    spec = json.loads(args.spec.read_text())
+    work = args.out / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    log = {"profile": args.profile, "spec": str(args.spec), "judge_backend": args.judge_backend}
+    import os
+    os.environ["JEV_JUDGE_BACKEND"] = "mock" if args.judge_backend == "mock" else "jev"
+    try:
+        final, records, bodies, pin = collect(args.capsulectl, args, spec, work)
+        log.update(case_set=final["set"], cases=len(records), judge_pin_digest=pin)
+        document, skipped = build_document(spec, args, final, records, bodies, pin)
+        log["cases_skipped"] = skipped
+        result_path, presentation, card = wire(args, args.spec, document, work)
+        log.update(publish_report(args.capsulectl, args, result_path, presentation, card or "outcome", work,
+                                  args.out / "report.html"))
+    except (EvidenceUnavailable, RollupError, KeyError, TypeError) as e:
+        log["evidence_unavailable"] = str(e) if not isinstance(e, (KeyError, TypeError)) else f"malformed input: missing or mistyped {e}"
+        print(json.dumps(log, indent=2))
+        return 2
+    (args.out / "run.json").write_text(json.dumps(log, indent=2))
+    print(json.dumps(log, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

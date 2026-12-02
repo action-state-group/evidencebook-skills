@@ -1,0 +1,261 @@
+"""Tests for scripts/run_case_set.py over a small case set (three case books), with a stand-in
+capsulectl that keeps the shelf in one JSON file and a stand-in judge that counts its calls.
+The real sequence is checked by hand against capsulectl (docs in the script's own docstring).
+
+    python3 -m unittest discover -s tests -p 'test_run_case_set.py'
+"""
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import run_case_set  # noqa: E402
+from capsulectl_calls import EvidenceUnavailable  # noqa: E402
+from result_v0 import CASE_SEPARATOR  # noqa: E402
+
+SPEC = ROOT / "packs" / "tau2-outcomes" / "compiled" / "compiled.json"
+KEY = "ab" * 32
+
+# The stand-in capsulectl. State: books {case: [{capsule_id, action_id, body}]}, results [...],
+# refuse_selected (the size limit), checkpoint count. A record id is a hash of the case, its
+# length and the payloads mode, so a book that grew has a new case_bundle, as in capsulectl.
+FAKE_CAPSULECTL = r'''
+import hashlib, json, os, sys
+STATE = os.environ["FAKE_STATE"]
+st = json.load(open(STATE))
+argv = sys.argv[1:]
+opts = {}
+for i, a in enumerate(argv):
+    if a.startswith("--") and i + 1 < len(argv):
+        opts[a] = argv[i + 1]
+h = lambda s: hashlib.sha256(s.encode()).hexdigest()
+def save():
+    json.dump(st, open(STATE, "w"))
+def out(o):
+    print(json.dumps(o))
+    save()
+    sys.exit(0)
+verb = argv[:4] if argv[:3] == ["book", "case", "set"] else argv[:3] if argv[:2] in (["book", "case"], ["book", "result"], ["book", "report"], ["cll", "checkpoint"]) else argv[:2] if argv[:2] == ["judge", "pin"] else argv[:2] if argv[:2] == ["profile", "show"] else argv[:1]
+if verb == ["judge", "pin"]:
+    out({"judge_pin_digest": h(open(argv[2]).read())})
+if verb == ["profile", "show"]:
+    out({"Operator": "tau2-demo"})
+if verb == ["book", "case", "set", "seal"]:
+    mode = opts["--payloads"]
+    if mode == "selected" and st.get("refuse_selected"):
+        sys.stderr.write("case bundles 9.4 MiB leave no room under 8 MiB; narrower: --cases person=<id>\n")
+        sys.exit(1)
+    cases = []
+    for case, recs in sorted(st["books"].items()):
+        rid = h(f"{case}|{len(recs)}|{mode}")
+        if mode == "selected":
+            st["bundles"][rid] = {"bundle_kind": "evidence-bundle/v2",
+                                  "disclosures": {r["capsule_id"]: {"agent_input": r["body"]} for r in recs}}
+        cases.append({"case": case, "log_id": "p/case/" + case, "entries": len(recs), "record": rid})
+    out({"set": h("set|" + "|".join(c["record"] for c in cases)), "cases": cases, "payloads": mode,
+         "selection": opts["--cases"]})
+if verb == ["get"]:
+    cid = opts["--capsule-id"]
+    if cid in st["bundles"]:
+        out({"artifacts": [{"name": "payload-1", "content": st["bundles"][cid]}]})
+    sys.stderr.write("no payload\n"); sys.exit(1)
+if verb == ["book", "case", "publish"]:
+    req = json.load(open(opts["--request"]))
+    cid = h(json.dumps(req, sort_keys=True))
+    book = st["books"][opts["--case"]]
+    if not any(r["capsule_id"] == cid for r in book):
+        book.append({"capsule_id": cid, "action_id": req["capsule"]["ActionID"], "body": req["payload"]})
+    out({"capsule_id": cid})
+if verb == ["book", "result", "build"]:
+    doc = json.load(open(opts["--result"]))
+    st["results"].append(doc)
+    json.dump(doc, open(opts["--out"], "w"))
+    out({"record_id": h(json.dumps(doc, sort_keys=True))})
+if verb == ["cll", "checkpoint", "create"]:
+    st["checkpoints"] += 1
+    out({"ok": True})
+if argv[:1] == ["disclose"]:
+    json.dump({"records": [], "bundle_kind": "evidence-bundle/v2"}, open(opts["--out"], "w"))
+    out({"ok": True})
+if argv[:1] == ["verify"]:
+    out({"verdict": "VALID"})
+if verb == ["book", "report", "build"]:
+    open(opts["--out"], "w").write("<html>page</html>")
+    out({"page": "written", "verdict": "VALID"})
+if verb == ["book", "report", "coverage"]:
+    out({"covered": True, "findings": []})
+sys.stderr.write("fake capsulectl: unsupported " + repr(argv) + "\n")
+sys.exit(2)
+'''
+
+# The stand-in judge: every clause "met"; counts its (non-describe) calls in JUDGE_COUNT.
+FAKE_JUDGE = r'''
+import hashlib, json, os, sys
+req = json.load(sys.stdin)
+if req.get("describe") is True:
+    json.dump({"instruction_template_digest": hashlib.sha256(b"test judge").hexdigest()}, sys.stdout)
+    sys.exit(0)
+with open(os.environ["JUDGE_COUNT"], "a") as f:
+    f.write(json.dumps(sorted(c["id"] for c in req["clauses"])) + "\n")
+ans = {"verdict": "met", "rationale": "test judge"}
+json.dump({"answers": {c["id"]: ans for c in req["clauses"]}}, sys.stdout)
+'''
+
+
+def conversation(task_id):
+    return {"case": {"benchmark": "tau2", "domain": "airline", "task_id": str(task_id), "trial": 0},
+            "agent_interaction": {"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]},
+            "provenance": {}}
+
+
+class CaseSetRun(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp(prefix="case-set-test-"))
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+        (self.dir / "ctl.py").write_text(FAKE_CAPSULECTL)
+        (self.dir / "judge.py").write_text(FAKE_JUDGE)
+        wrapper = self.dir / "capsulectl"
+        wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {self.dir / 'ctl.py'} \"$@\"\n")
+        wrapper.chmod(0o755)
+        self.state = self.dir / "state.json"
+        self.books = {}
+        for n in range(3):
+            body = conversation(n)
+            self.books[f"urn:tau2:airline:task-{n}:trial-0"] = [
+                {"capsule_id": hashlib.sha256(json.dumps(body).encode()).hexdigest(),
+                 "action_id": f"urn:tau2:airline:task-{n}:trial-0", "body": body}]
+        self.save({"books": self.books, "bundles": {}, "results": [], "checkpoints": 0})
+        self.count = self.dir / "judge-calls.txt"
+        os.environ["FAKE_STATE"], os.environ["JUDGE_COUNT"] = str(self.state), str(self.count)
+        self.addCleanup(os.environ.pop, "FAKE_STATE", None)
+        self.addCleanup(os.environ.pop, "JUDGE_COUNT", None)
+
+    def save(self, st):
+        self.state.write_text(json.dumps(st))
+
+    def load(self):
+        return json.loads(self.state.read_text())
+
+    def calls(self):
+        return len(self.count.read_text().splitlines()) if self.count.exists() else 0
+
+    def run_case_set(self, out, *extra, model="test-judge/1"):
+        argv = ["--profile", "p", "--spec", str(SPEC), "--capsulectl", str(self.dir / "capsulectl"),
+                "--judge-cmd", f"{sys.executable} {self.dir / 'judge.py'}", "--judge-model-id", model,
+                "--date", "2026-12-02", "--generated-at", "2026-12-02T23:59:59Z",
+                "--out", str(self.dir / out), "--holder-checkpoint-key", KEY, *extra]
+        proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_case_set.py"), *argv],
+                              capture_output=True, text=True)
+        return proc.returncode, json.loads(proc.stdout)
+
+    def test_the_whole_sequence_makes_one_result_one_bundle_one_page(self):
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 0, log)
+        st = self.load()
+        self.assertEqual(len(st["results"]), 1, "one Result over the whole shelf")
+        self.assertEqual(st["checkpoints"], 1)
+        self.assertTrue((self.dir / "run" / "report.html").is_file())
+        self.assertEqual(log["cases"], 3)
+        self.assertEqual(log["coverage"], {"covered": True, "findings": []})
+        for book in st["books"].values():
+            self.assertEqual(len(book), 1 + 9, "the conversation plus nine judgments, published into its own case book")
+
+    def test_every_claim_cites_its_case_bundle_and_the_set_and_no_case_book_digest(self):
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 0, log)
+        doc = self.load()["results"][0]
+        none_seal = run_case_set.seal_set(str(self.dir / "capsulectl"), "p", "all", "none")
+        records = {c["case"]: c["record"] for c in none_seal["cases"]}
+        in_case_books = {r["capsule_id"] for book in self.load()["books"].values() for r in book}
+        self.assertNotIn("coverage_report", doc, "judgments make the books not backfill-only")
+        self.assertEqual(len(doc["claims"]), 27)
+        for claim in doc["claims"]:
+            case = claim["id"].split(CASE_SEPARATOR)[0]
+            book_case = "urn:" + case
+            want = [records[book_case], none_seal["set"]]
+            self.assertEqual([e["digest"] for e in claim["evidence"]], want)
+            self.assertEqual([e["digest"] for e in claim["presentation"]["evidence"]], want)
+        self.assertFalse(in_case_books & set(json.dumps(doc).replace('"', " ").split()),
+                         "no case-book Capsule id remains anywhere in the document")
+
+    def test_a_rerun_judges_nothing_and_publishes_nothing_new(self):
+        self.assertEqual(self.run_case_set("a")[0], 0)
+        first_calls, first_books = self.calls(), self.load()["books"]
+        self.assertEqual(first_calls, 3, "one batched judge call per case")
+        code, log = self.run_case_set("b")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.calls(), first_calls)
+        self.assertEqual(self.load()["books"], first_books)
+
+    def test_a_changed_judge_pin_judges_every_case_again(self):
+        self.assertEqual(self.run_case_set("a")[0], 0)
+        code, log = self.run_case_set("b", model="another-judge/2")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.calls(), 6, "a report under the old pin is not reused")
+
+    def test_an_interrupted_run_judges_only_what_is_missing(self):
+        self.assertEqual(self.run_case_set("a")[0], 0)
+        st = self.load()
+        case = "urn:tau2:airline:task-1:trial-0"
+        st["books"][case] = st["books"][case][:4]  # the publishing stopped after three judgments
+        self.save(st)
+        code, log = self.run_case_set("b")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.calls(), 4)
+        asked = json.loads(self.count.read_text().splitlines()[-1])
+        self.assertEqual(len(asked), 6, "only the six clauses without a report were asked")
+        self.assertEqual(len(self.load()["books"][case]), 10)
+
+    def test_a_report_of_another_conversation_capsule_is_not_reused(self):
+        self.assertEqual(self.run_case_set("a")[0], 0)
+        st = self.load()
+        case = "urn:tau2:airline:task-0:trial-0"
+        st["books"][case][0]["capsule_id"] = "f" * 64  # the conversation Capsule changed
+        self.save(st)
+        self.assertEqual(self.run_case_set("b")[0], 0)
+        self.assertEqual(self.calls(), 4, "the reports naming the old Capsule are judged again")
+
+    def test_a_size_refused_selected_seal_stops_the_run_and_judges_nothing(self):
+        st = self.load()
+        st["refuse_selected"] = True
+        self.save(st)
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 2)
+        self.assertIn("narrower", log["evidence_unavailable"])
+        self.assertEqual(self.calls(), 0)
+        self.assertEqual(self.load()["results"], [])
+
+    def test_cases_on_two_days_still_make_one_valid_result(self):
+        # The day a case was committed does not split the Result: one case_set is cited whole.
+        for n, day in enumerate(("2026-11-30", "2026-12-01", "2026-12-01")):
+            book = self.load()
+            book["books"][f"urn:tau2:airline:task-{n}:trial-0"][0]["body"]["provenance"] = {"imported_at": day}
+            self.save(book)
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(len(self.load()["results"]), 1)
+
+    def test_a_conversationless_case_book_is_refused(self):
+        st = self.load()
+        st["books"]["urn:tau2:airline:task-2:trial-0"] = []
+        self.save(st)
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 2)
+        self.assertIn("conversation", log["evidence_unavailable"])
+
+    def test_cite_case_bundles_refuses_a_claim_whose_case_has_no_record(self):
+        doc = {"claims": [{"id": f"tau2:x{CASE_SEPARATOR}c", "evidence": [], "presentation": {"evidence": []}}]}
+        with self.assertRaises(EvidenceUnavailable):
+            run_case_set.cite_case_bundles(doc, {}, "s" * 64)
+
+
+if __name__ == "__main__":
+    unittest.main()
