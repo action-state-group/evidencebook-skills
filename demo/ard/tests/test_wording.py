@@ -32,14 +32,25 @@ def _squash(s: str) -> str:
     return re.sub(r"\s+", " ", s)
 
 
+def _flat(text: str) -> str:
+    """A file's text as a reader meets it: adjacent Python string literals joined and every wrap of a line undone, so a
+    phrase split across lines or literals is still one phrase."""
+    return _squash(re.sub(r"([\"'])\s*\n\s*[fr]?\1", "", text))
+
+
 def test_no_prompt_skill_recipe_or_doc_uses_a_retired_count_phrasing():
     found = []
     for p in _scanned():
-        for n, line in enumerate(p.read_text().splitlines(), 1):
-            for label, rx in wording.RETIRED:
-                if rx.search(line):
-                    found.append(f"{p.relative_to(ROOT)}:{n}: {label}: {line.strip()[:120]}")
+        flat = _flat(p.read_text())
+        for label, rx in wording.RETIRED:
+            for m in rx.finditer(flat):
+                found.append(f"{p.relative_to(ROOT)}: {label}: ...{flat[max(0, m.start() - 30):m.end() + 30]}...")
     assert not found, "retired count wording:\n" + "\n".join(found)
+
+
+def test_the_scan_sees_a_phrase_split_across_lines_and_literals():
+    for text in ("a card of 2 still open\nto dispute", '"2 still " \n  "open to dispute"'):
+        assert any(rx.search(_flat(text)) for _, rx in wording.RETIRED), text
 
 
 @pytest.mark.parametrize("line", [
@@ -49,6 +60,8 @@ def test_no_prompt_skill_recipe_or_doc_uses_a_retired_count_phrasing():
     "the deals that are still open to dispute",
     "you fell short on none, 2 not final yet",
     "2 can still be disputed, still open",
+    "2 deals · you fell short on none · 2 open",
+    "you did not fall short on the 1 decided deal · 1 not final yet",
 ])
 def test_the_scan_catches_each_retired_phrasing(line):
     assert any(rx.search(line) for _, rx in wording.RETIRED), line
@@ -66,21 +79,25 @@ def test_the_scan_allows_the_pages_own_open_and_a_deals_own_line(line):
     assert not any(rx.search(line) for _, rx in wording.RETIRED), line
 
 
-def test_the_card_line_is_built_from_the_module():
+def test_the_card_line_reads_the_module(monkeypatch):
+    """Change a word in the module and the tool's line changes: the tool holds no copy of its own."""
+    monkeypatch.setattr(wording, "CAN_STILL_BE_DISPUTED", "SENTINEL-OWN")
+    monkeypatch.setattr(wording, "NOT_FINAL_YET", "SENTINEL-OTHER")
+    monkeypatch.setattr(wording, "DEAL_STILL_OPEN", "SENTINEL-DEAL")
     card = {"outcomes": {"of": 2, "did_not_hold": 0, "undecided": 2}, "disputes": {}}
-    own = screens.card_line(card, own=True)
-    assert wording.own_counts(card["outcomes"]) in own and wording.CAN_STILL_BE_DISPUTED in own
-    assert wording.NOT_FINAL_YET not in own
-    other = screens.card_line(card)
-    assert wording.third_party_counts(card["outcomes"]) in other and wording.NOT_FINAL_YET in other
-    assert wording.CAN_STILL_BE_DISPUTED not in other
+    assert "2 SENTINEL-OWN" in screens.card_line(card, own=True)
+    assert "2 SENTINEL-OTHER" in screens.card_line(card)
+    ruled = {"rows": [{"id": "paid_as_agreed", "status": "waiting"},
+                      {"id": "delivered", "status": "ruled", "ruling": {"value": "not_met", "against": "seller"}}]}
+    assert "SENTINEL-DEAL" in screens.ruled_for_buyer(ruled, "Kestrel Print")[0]
+    assert "SENTINEL-OTHER" in screens.open_disputes_line("Kestrel Print", {"disputes": {"received": {"by_outcome": {"open": 1}}}})
 
 
 def test_the_hosted_lines_are_the_modules():
-    assert screens.HOSTED_AFTER_DEAL == wording.HOSTED_AFTER_DEAL
+    assert screens.HOSTED_AFTER_DEAL is wording.HOSTED_AFTER_DEAL
+    assert screens.HOSTED_CARD_NOTE is wording.HOSTED_CARD_NOTE and screens.HOSTED_CARD_NOTE_OWN is wording.HOSTED_CARD_NOTE_OWN
     assert wording.HOSTED_AFTER_DEAL.startswith("Your deal is on this seller's card within about a minute and "
                                                 f"{wording.CAN_STILL_BE_DISPUTED} for 7 days.")
-    assert wording.NOT_FINAL_YET.capitalize() in screens.HOSTED_CARD_NOTE
     assert screens.HOSTED_CARD_NOTE_OWN.endswith(wording.HOSTED_NOT_FINAL_NOTE)
 
 

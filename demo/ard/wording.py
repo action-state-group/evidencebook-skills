@@ -81,9 +81,9 @@ _NUM = r"(?:\d+|N|one|two|three|none)"
 RETIRED = (
     ("a count with 'still open to dispute'", re.compile(rf"\b{_NUM}\s+(?:deals?\s+)?(?:with terms\s+)?(?:still\s+)?open to dispute", re.I)),
     ("'with terms still open'", re.compile(r"with terms still open", re.I)),
-    ("a deal count called 'open' on the owner's card", re.compile(rf"(?:fell short on[^\n.]*?|·)\s*{_NUM}\s+(?:deals?\s+)?still open\b", re.I)),
+    ("a deal count called 'open' on the owner's card", re.compile(rf"(?:fell short on[^\n.]*?|fall short on[^\n.]*?|·)\s*{_NUM}\s+(?:deals?\s+)?(?:still\s+)?open\b(?!\s+(?:deal|dispute))", re.I)),
     ("'open to dispute' for several deals", re.compile(r"\bdeals\s+(?:that are |which are )?(?:still )?open to dispute", re.I)),
-    ("'not final yet' on the owner's own card", re.compile(r"\bfell short\b[^\n.]*\bnot final yet", re.I)),
+    ("'not final yet' on the owner's own card", re.compile(r"\b(?:fell|fall) short\b[^\n.]*\bnot final yet", re.I)),
     ("'still open' for the can-still-be-disputed count", re.compile(r"\bcan still be disputed\b[^\n.]{0,12}\bopen\b", re.I)),
 )
 
