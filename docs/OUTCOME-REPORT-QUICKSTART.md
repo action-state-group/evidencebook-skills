@@ -261,7 +261,7 @@ airline month and week both use `selected`. The month's bundle, with the text
 of 50 conversations, is 8.9 MiB, over the old 8 MiB limit; it needs a
 `capsulectl` that carries the raised limit (64 MiB,
 [evidencebook#1224](https://github.com/action-state-group/evidencebook/issues/1224)),
-which a release after v0.1.3 does. The mock backend needs no key and makes no
+which `capsulectl` builds from evidencebook#1225 on do; a release that predates it refuses the month. The mock backend needs no key and makes no
 network call. First the whole of November 2025, all 50 conversations:
 
 ```console
