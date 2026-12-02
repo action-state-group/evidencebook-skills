@@ -124,10 +124,14 @@ class Dates(unittest.TestCase):
         edited["checks"][0]["criteria"][0]["text"] += " changed"
         self.assertNotEqual(pack_compile.source_digest(edited), base)
 
-    def test_a_malformed_date_is_refused(self):
+    def test_a_malformed_or_impossible_date_is_refused_and_a_leap_day_is_not(self):
+        for bad in ("2 Dec 2027", "2027-13-02", "2027-02-30", "2027-02-29", 20271202):
+            s = load()
+            s["checks"][0]["criteria"][0]["effective_from"] = bad
+            self.assertTrue(any("effective_from" in i for i in pack_compile.validate_source(s)), bad)
         s = load()
-        s["checks"][0]["criteria"][0]["effective_from"] = "2 Dec 2027"
-        self.assertTrue(any("effective_from" in i for i in pack_compile.validate_source(s)))
+        s["checks"][0]["criteria"][0]["effective_from"] = "2028-02-29"
+        self.assertEqual(pack_compile.validate_source(s), [])
 
 
 class Checkers(unittest.TestCase):

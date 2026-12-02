@@ -64,6 +64,7 @@ pinned artifact the evaluator reads.
         --out packs/airline-support-outcomes/compiled
 """
 import argparse
+import datetime
 import hashlib
 import json
 import pathlib
@@ -512,8 +513,7 @@ def validate_source(source, base_dir=None):
                 seen_rule_ids.add(crit["rule_id"])
             # The date the obligation binds (#46): compiled into the contract's
             # clause.effective_from, left out of source_digest.
-            if "effective_from" in crit and not (isinstance(crit["effective_from"], str)
-                                                 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", crit["effective_from"])):
+            if "effective_from" in crit and not _is_iso_date(crit["effective_from"]):
                 issues.append(f"{cwhere}.effective_from must be a date, YYYY-MM-DD")
             if "measurability" in crit and crit["measurability"] not in MEASURABILITY:
                 issues.append(f"{cwhere}.measurability must be one of {sorted(MEASURABILITY)}, "
@@ -700,6 +700,17 @@ def validate_source(source, base_dir=None):
         issues.append("sample_policy must be a mapping")
 
     return issues
+
+
+def _is_iso_date(value):
+    """A real calendar date written YYYY-MM-DD (2027-02-30 is not one)."""
+    if not (isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def source_digest(source):
