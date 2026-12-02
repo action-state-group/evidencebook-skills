@@ -42,15 +42,22 @@ def guide_runs():
     return runs
 
 
-def script_runs():
-    """Each run_pack call of the script, resolved the way the script resolves its variables."""
-    spec = {"$AIRLINE": "packs/airline-support-outcomes/compiled/compiled.json",
-            "$EU": "packs/eu-ai-act-obligations/compiled/compiled.json"}
-    period = {"$WEEK_FROM": "2025-11-03", "$WEEK_TO": "2025-11-09"}
+def script_runs(script=None):
+    """Each run_pack call of the script, with the values read from its own text: the variable assignments, and the
+    run_case_set.py command inside run_pack (which flags it passes)."""
+    script = SCRIPT if script is None else script
+    body = re.search(r"^run_pack\(\) \{\n(.*?)\n\}\n", script, flags=re.S | re.M).group(1)
+    command = re.sub(r"\\\n\s*", " ", re.search(r"python3 \"\$REPO/scripts/run_case_set\.py\".*", body, flags=re.S).group(0))
+    command = command.split("\n")[0]
+    assigned = dict(re.findall(r"^([A-Z_]+)=\$REPO/(\S+)$", script, flags=re.M))
+    assigned.update({k: v for line in re.findall(r"^(WEEK_FROM=\S+ WEEK_TO=\S+)$", script, flags=re.M)
+                     for k, v in (kv.split("=") for kv in line.split())})
     runs = []
-    for name, sp, a, b in re.findall(r'^run_pack (\S+) "(\$\w+)" (\S+) (\S+) ', SCRIPT, flags=re.M):
-        a, b = a.strip('"'), b.strip('"')
-        runs.append((spec[sp], period.get(a, a), period.get(b, b), True, f"./{name}"))
+    for name, sp, a, b in re.findall(r'^run_pack (\S+) "\$(\w+)" (\S+) (\S+) ', script, flags=re.M):
+        a, b = a.strip('"').lstrip("$"), b.strip('"').lstrip("$")
+        runs.append((assigned[sp], assigned.get(a, a), assigned.get(b, b),
+                     '--from "$from" --to "$to"' in command and "--seal" in command.split(), f"./{name}"
+                     if '--out "./$name"' in command else None))
     return runs
 
 
@@ -58,6 +65,15 @@ class GuideAndScript(unittest.TestCase):
     def test_the_guide_runs_what_the_script_runs(self):
         self.assertEqual(guide_runs(), script_runs())
         self.assertEqual(len(guide_runs()), 3)
+
+    def test_the_comparison_sees_a_change_on_either_side(self):
+        base = script_runs()
+        self.assertEqual(base, guide_runs())
+        for old, new in (('--seal --capsulectl', '--capsulectl'), ('AIRLINE=$REPO/packs/airline-support-outcomes',
+                         'AIRLINE=$REPO/packs/other'), ('--from "$from" --to "$to"', '--from "$from"'),
+                         ('run_pack airline-week', 'run_pack airline-wk')):
+            with self.subTest(change=old):
+                self.assertNotEqual(script_runs(SCRIPT.replace(old, new)), base)
 
     def test_every_shared_command_is_in_both(self):
         for fragment in SHARED:
