@@ -121,8 +121,8 @@ def test_step_1_labels_each_of_its_three_commands_and_says_which_one_to_run():
     step = re.search(r"^### 1\. .*?(?=^### )", RUNBOOK, re.M | re.S).group(0)
     assert "\nAnyone outside Action State:\n\n```" in step
     assert "Action State's own runs, on a new Mac:\n\n```" in step
-    assert "already has `~/ard-demo/evidencebook-skills` (run only this one):\n\n```" in step
-    assert "checks it with a `hello`" in step
+    assert "already has `~/ard-demo/evidencebook-skills` (on that Mac, run only this one):\n\n```" in step
+    assert "has you check it by typing `hello` in the chat" in step
     assert "Set-up is done at evidencebook-skills" in step and "provider" in step.split("**Expect:**")[1]
     assert len(re.findall(r"^```$", step, re.M)) == 6  # three commands, each fenced once
 
@@ -134,4 +134,5 @@ def test_the_steps_run_1_to_8_then_the_runs_and_the_shut_down_is_not_a_third_num
     assert re.search(r"^### Shut down and reset \(after Run 16\)$", RUNBOOK, re.M)
     dns = (Path(__file__).resolve().parents[1] / "RUNBOOK-DNS.md").read_text()
     assert 'shut down with "Shut down and reset" in RUNBOOK.md' in dns and "step 9" not in dns
+    assert "the model answered your `hello`" in RUNBOOK
     assert not re.search(r"\bsteps? (?:\d+ to )?9\b", RUNBOOK + dns), "step 9 no longer exists"
