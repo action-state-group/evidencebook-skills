@@ -8,10 +8,15 @@ one editable `pack-source.yaml` from a value proposition, `scripts/pack_compile.
 
 ## Prerequisites
 
+In a stock macOS zsh a pasted `# comment` line prints a harmless `command not found: #`, unless
+`setopt interactive_comments` is on. No command line in this file carries an inline comment, so every
+command still runs either way.
+
 ```sh
 # capsulectl and its capsulectl-book plugin, from the latest release both capsule-cli and evidencebook have published
 # (needs gh signed in). The script stops, and installs nothing, if GitHub cannot say which release or a checksum fails.
-EC=~/GitHub/evidencebook-skills     # this repo
+# this repo
+EC=~/GitHub/evidencebook-skills
 bash "$EC/demo/quickstart/install_capsulectl.sh" && export PATH=~/.local/bin:$PATH
 capsulectl --version
 ```
@@ -22,8 +27,10 @@ capsulectl --version
   install them first, in one terminal that stays open for B1 on:
 
   ```sh
-  EC=~/GitHub/evidencebook-skills     # this repo
-  VENV=~/.local/share/evaluation-runs/venv   # outside B1's $DEMO, which B1 clears
+  # this repo
+  EC=~/GitHub/evidencebook-skills
+  # outside B1's $DEMO, which B1 clears
+  VENV=~/.local/share/evaluation-runs/venv
   mkdir -p "$VENV" && python3 -m venv "$VENV" && grep -v '^capsule-engine' "$EC/requirements.txt" | "$VENV/bin/pip" install -q -r /dev/stdin
   export PATH="$VENV/bin:$PATH"
   ```
@@ -65,11 +72,14 @@ a closed day in one step (it needs a new folder, and no profile named `airlinede
 deletes none), run this instead and go on to B3:
 
 ```sh
-EC=~/GitHub/evidencebook-skills     # this repo
-DEMO=~/.local/share/evaluation-runs/tau2-airline-eval-closed   # a new folder
+# this repo
+EC=~/GitHub/evidencebook-skills
+# a new folder
+DEMO=~/.local/share/evaluation-runs/tau2-airline-eval-closed
 TAU2=~/GitHub/tau2-bench
 RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json"
-"$EC/demo/quickstart/closed_day_book.sh" "$RES" "$DEMO"   # needs Go; prints DAY=YYYY-MM-DD for B3
+# needs Go; prints DAY=YYYY-MM-DD for B3
+"$EC/demo/quickstart/closed_day_book.sh" "$RES" "$DEMO"
 ```
 
 Otherwise go on with B1:
@@ -79,12 +89,14 @@ DEMO=~/.local/share/evaluation-runs/tau2-airline-eval
 # the rest runs in a subshell that stops at the first failure, so a missing plugin or a failed step is not passed over
 (
 set -euo pipefail
-umask 077   # new key/config files are created owner-only, no world-readable window
+# new key/config files are created owner-only, no world-readable window
+umask 077
 capsulectl plugin ls | jq -e '.plugins[] | select(.name == "book")' >/dev/null \
   || { echo "Stop: the capsulectl-book plugin is not installed (Prerequisites)"; exit 1; }
 # re-runnable clean slate (store init / profile create are not idempotent):
 # delete the old airline CLL and the airlinedemo profile first
-rm -rf "$DEMO"                                                      # keys/, tau2/, any prior run
+# keys/, tau2/, any prior run
+rm -rf "$DEMO"
 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
 mkdir -p "$DEMO/keys"
 # generate the producer signing key (CLI writes the seed file 0600; prints the public key)
@@ -102,7 +114,8 @@ capsulectl profile create --name airlinedemo --type jsonl --jsonl-path "$DEMO/st
   --checkpoint-signing-key-file "$CKEY" --checkpoint-trusted-key "$CPUB"
 # one book over the store's whole history (a `store init` alone splits a new store by month)
 capsulectl book window init --profile airlinedemo --period none
-capsulectl store init --profile airlinedemo   # generates + pins store_id into the profile
+# generates + pins store_id into the profile
+capsulectl store init --profile airlinedemo
 
 # inspect what the profile stored (safe to print: identity, backend, key-file PATHS)
 cat "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
@@ -144,8 +157,10 @@ instead and `capsulectl book case list --person ID` lists one person's tickets
 until one Result over many case books exists (evidencebook#1210).
 
 ```sh
-TAU2=~/GitHub/tau2-bench            # cloned tau2-bench repo
-EC=~/GitHub/evidencebook-skills     # this repo
+# cloned tau2-bench repo
+TAU2=~/GitHub/tau2-bench
+# this repo
+EC=~/GitHub/evidencebook-skills
 RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json"
 python3 "$EC/demo/quickstart/tau2_reader.py" rows --results "$RES" --no-handoff --out "$DEMO/tau2"
 capsulectl book backfill run --profile airlinedemo --source "$DEMO/tau2/rows.jsonl" > "$DEMO/tau2/pass.json"
@@ -195,11 +210,15 @@ Then check the source, compile it and judge the 50 cases. `PACK` is the `pack_id
 
 ```sh
 cd "$EC"
-ls -t packs/*/pack-source.yaml | head -3                    # the skill printed the pack it wrote; normally the first line
-PACK=                                                       # type that pack_id here (the skill's printed name), then paste the rest
-DAY=YYYY-MM-DD                                              # closed_day_book.sh printed it, or the day B2 ran
+# the skill printed the pack it wrote; normally the first line
+ls -t packs/*/pack-source.yaml | head -3
+# type that pack_id here (the skill's printed name), then paste the rest
+PACK=
+# closed_day_book.sh printed it, or the day B2 ran
+DAY=YYYY-MM-DD
 (
-set -euo pipefail                                           # stops at the first failure
+# stops at the first failure
+set -euo pipefail
 : "${PACK:?set PACK to the pack_id the skill printed}"
 [ -f "packs/$PACK/pack-source.yaml" ] || { echo "no packs/$PACK/pack-source.yaml (run from $EC)"; exit 1; }
 python3 "$EC/scripts/pack_compile.py" validate "packs/$PACK/pack-source.yaml"
@@ -251,8 +270,10 @@ checkpoint over the current MMR and stores it; no network, no witness. Verify it
 offline (optionally with a Capsule inclusion proof):
 
 ```sh
-STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")   # reuse the create above
-mkdir -p "$DEMO/run"   # owner-only (umask 077); avoids a shared /tmp symlink target
+# reuse the create above
+STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")
+# owner-only (umask 077); avoids a shared /tmp symlink target
+mkdir -p "$DEMO/run"
 python3 -c "import json,sys;open(sys.argv[1],'w').write(json.dumps({'checkpoint':sys.argv[2]}))" "$DEMO/run/proof.json" "$STMT"
 capsulectl cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
 # -> checkpoint_signature_and_trust=passed, log_id=passed, embedded_consistency=passed
@@ -294,9 +315,11 @@ append one more entry (`cll append`, or run B3) before this `create`. With the
 endpoint configured (C2) and a fresh size, deliver by MMR size:
 
 ```sh
-CP=$(capsulectl cll checkpoint create --profile airlinedemo)   # the only create at this size
+# the only create at this size
+CP=$(capsulectl cll checkpoint create --profile airlinedemo)
 SIZE=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['checkpoint'])")
-STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")   # reused in C4
+# reused in C4
+STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")
 capsulectl cll checkpoint publish --profile airlinedemo --checkpoint "$SIZE"
 # -> {"state":"verified","receipt":{...}}   (pending/failed otherwise)
 capsulectl cll checkpoint status  --profile airlinedemo --checkpoint "$SIZE"
@@ -357,8 +380,10 @@ an `airlinedemo` Capsule id.
 ### C5. Query the witness endpoint directly
 
 ```sh
-curl -s https://witness.agentactioncapsule.org/health        # {"ok":true,"key_id":...,"tree_size":...,"latest_root_hash":...}
-curl -s https://witness.agentactioncapsule.org/.well-known/did.json   # authority Ed25519 key (JWK)
+# {"ok":true,"key_id":...,"tree_size":...,"latest_root_hash":...}
+curl -s https://witness.agentactioncapsule.org/health
+# authority Ed25519 key (JWK)
+curl -s https://witness.agentactioncapsule.org/.well-known/did.json
 # interactive API docs: https://witness.agentactioncapsule.org/docs
 ```
 
