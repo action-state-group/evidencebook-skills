@@ -85,7 +85,7 @@ only as the field shape. Never put a profile name, date range or secret in the s
 ### Write it, show it, check it
 
 Write the file where the person says, by default `packs/<pack_id>/pack-source.yaml` (compiled
-files then sit beside it in `compiled/`). Show the criteria in plain words (each check's question and
+files then sit beside it in `compiled/`). Tell the person about any placeholder you copied (`counterparty` is a marked placeholder, not a party). Show the criteria in plain words (each check's question and
 each criterion's label and text, its tier, and which conversation facts or reference file it rests on) and say it is theirs to
 edit. Wait for their read-through; do not compile on silence.
 
@@ -132,11 +132,11 @@ environment.
 
 ```sh
 python3 scripts/skill_action.py --profile NAME --skill outcome-pack-author --action pack-validate \
-    --at 2026-12-02T12:00:00Z --input source=packs/NAME/pack-source.yaml \
+    --at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --input source=packs/NAME/pack-source.yaml \
     -- python3 scripts/pack_compile.py validate packs/NAME/pack-source.yaml
 ```
 
-`--at` fixes the capsule's timestamp, so a re-run with the same `--at` seals nothing new. A failed action is
+`--at` is required and is the capsule's timestamp: pass the time the action ran, read from the clock when you run it (never a time copied from an example), because the same `--at` on a re-run seals nothing new. To retry one action without sealing twice, repeat the `--at` you used for it. A failed action is
 sealed too (`outcome: failed`). If its record cannot be sealed, the action reports `evidence unavailable`
 and the skill stops there. See `docs/skill-action-capsules.md`.
 

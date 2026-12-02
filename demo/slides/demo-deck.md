@@ -76,7 +76,7 @@ brew install go git python3
 BIN="$(go env GOBIN)"; export PATH="$PATH:${BIN:-$(go env GOPATH)/bin}"
 ```
 
-No API key: `capsulectl` generates the signing keys itself. B3's compile step needs a Python venv with `requirements.txt` (pyyaml, rfc8785, jevals); `DEMO.md` B3 shows it, and `DAY` is the day B2 committed the cases.
+No API key: `capsulectl` generates the signing keys itself. B2 and B3 need a Python venv with `requirements.txt` (pyyaml, rfc8785, jevals); `DEMO.md` Prerequisites shows it. `report.sh` judges only a day that has ended: `demo/quickstart/closed_day_book.sh` builds the book on one.
 
 ---
 
@@ -269,12 +269,13 @@ You lead with the **value proposition**; the skill asks only for what it can't i
 Everything after that is a command:
 
 ```sh
-DAY=YYYY-MM-DD   # a closed day holding the cases (see DEMO.md B3); venv as in DEMO.md B3
-python3 "$EC/scripts/pack_compile.py" validate packs/tau2-customer-experience/pack-source.yaml
-python3 "$EC/scripts/pack_compile.py" compile packs/tau2-customer-experience/pack-source.yaml \
-    --out packs/tau2-customer-experience/compiled
-python3 "$EC/scripts/evidence_contract.py" compile packs/tau2-customer-experience/pack-source.yaml
-"$EC/scripts/report.sh" --spec packs/tau2-customer-experience/compiled/compiled.json \
+PACK=...   # the pack_id the skill printed
+DAY=YYYY-MM-DD   # a closed day holding the cases: demo/quickstart/closed_day_book.sh prints it (DEMO.md B3)
+python3 "$EC/scripts/pack_compile.py" validate "packs/$PACK/pack-source.yaml"
+python3 "$EC/scripts/pack_compile.py" compile "packs/$PACK/pack-source.yaml" \
+    --out "packs/$PACK/compiled"
+python3 "$EC/scripts/evidence_contract.py" compile "packs/$PACK/pack-source.yaml"
+"$EC/scripts/report.sh" --spec "packs/$PACK/compiled/compiled.json" \
     --profile airlinedemo --date "$DAY" --out report.html
 ```
 

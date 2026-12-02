@@ -19,6 +19,18 @@ BIN="$(go env GOBIN)"; GOPATH="$(go env GOPATH)"; rm -f "${BIN:-${GOPATH%%:*}/bi
 capsulectl --version    # capsulectl version 0.1.0-dev
 ```
 
+- The scripts need Python packages (pyyaml, rfc8785, jevals), and B2 already needs rfc8785, so
+  install them first, in one terminal that stays open for B1 on:
+
+  ```sh
+  EC=~/GitHub/evidencebook-skills     # this repo
+  VENV=~/.local/share/evaluation-runs/venv   # outside B1's $DEMO, which B1 clears
+  mkdir -p "$VENV" && python3 -m venv "$VENV" && "$VENV/bin/pip" install -q -r "$EC/requirements.txt"
+  export PATH="$VENV/bin:$PATH"
+  ```
+
+- Claude Code, for B3's first step, with the skill installed where Claude Code finds user skills:
+  `mkdir -p ~/.claude/skills && ln -s "$EC/skills/outcome-pack-author" ~/.claude/skills/outcome-pack-author`.
 - No database server — the JSONL store is a local folder. tau2 dataset at
   `~/GitHub/tau2-bench/data/tau2/domains/…` and the shipped benchmark runs at
   `~/GitHub/tau2-bench/data/tau2/results/final/…` (plain-tracked JSON; the airline
@@ -139,29 +151,41 @@ in the bound payload.
 Step 1 is presenter-driven: it runs inside **Claude Code** with the `outcome-pack-author`
 skill (agent host + model access), in a **fresh** context. You lead with the value
 proposition; the skill derives what it can, asks one focused question at a time for what it
-cannot infer (where the runs are recorded, which reference files the judge reads), writes
-`packs/tau2-customer-experience/pack-source.yaml` and shows its criteria in plain words for
-you to read and edit. The value proposition used here: *"Give the customer a clear,
+cannot infer (where the runs are recorded: the book profile `airlinedemo`), writes
+`packs/<pack_id>/pack-source.yaml`, naming the pack from the value proposition (it prints the
+name), and shows its criteria in plain words for you to read and edit. Start Claude Code in
+`$EC`, in a fresh context, and type: *Use the outcome-pack-author skill. Value proposition: ...
+The runs are already in the book `airlinedemo`.* The draft carries
+`counterparty: SAMPLE-PLACEHOLDER-no-counterparty`: the pack has no counterparty and `capsulectl close`
+requires the field today, so it is a marked placeholder, not a party. The value proposition used here: *"Give the customer a clear,
 empathetic service experience that fully resolves their request in a single interaction
 with minimal effort."* The judge sees each case's conversation and the airline policy
 (`airline-data/policy.md`), so the criteria ask only what those can decide;
 it is not given the task's declared scenario, and tau2's own `reward_info` is not used.
 
-Everything after step 1 is a command. Check the source, compile it, and judge the 50 cases
-of the book B2 built (the cases' day must have ended, so seal them on a past day as
-`tests/fresh_env_outcomes.sh` does, or judge a day that has closed):
+Everything after step 1 is a command. `report.sh` judges only a day that has ended, and B2 commits
+the cases at the wall clock, so either run the commands below the next day with `DAY` set to the day B2
+ran (UTC), or build the book on a closed day in one step instead of B1 and B2:
 
 ```sh
-# the scripts need pyyaml, rfc8785 and jevals
-python3 -m venv "$DEMO/venv" && "$DEMO/venv/bin/pip" install -q -r "$EC/requirements.txt" && export PATH="$DEMO/venv/bin:$PATH"
-DAY=YYYY-MM-DD   # the day B2 committed the cases (UTC); report.sh refuses a day that has not ended, so run this the next day
-python3 "$EC/scripts/pack_compile.py" validate packs/tau2-customer-experience/pack-source.yaml
-python3 "$EC/scripts/pack_compile.py" compile packs/tau2-customer-experience/pack-source.yaml \
-    --out packs/tau2-customer-experience/compiled
-python3 "$EC/scripts/evidence_contract.py" compile packs/tau2-customer-experience/pack-source.yaml
-"$EC/scripts/report.sh" --spec packs/tau2-customer-experience/compiled/compiled.json \
+# instead of B1 and B2: the same book `airlinedemo`, its 50 cases committed on last week's Wednesday
+"$EC/demo/quickstart/closed_day_book.sh" "$RES" "$DEMO"   # needs $RES from B2; prints DAY=YYYY-MM-DD
+```
+
+Then check the source, compile it and judge the 50 cases. `PACK` is the name the skill printed:
+
+```sh
+PACK=airline-service-experience   # the pack_id the skill chose; packs/$PACK/pack-source.yaml is its file
+DAY=YYYY-MM-DD                    # closed_day_book.sh printed it, or the day B2 ran
+python3 "$EC/scripts/pack_compile.py" validate "packs/$PACK/pack-source.yaml"
+python3 "$EC/scripts/pack_compile.py" compile "packs/$PACK/pack-source.yaml" --out "packs/$PACK/compiled"
+python3 "$EC/scripts/evidence_contract.py" compile "packs/$PACK/pack-source.yaml"
+"$EC/scripts/report.sh" --spec "packs/$PACK/compiled/compiled.json" \
     --profile airlinedemo --date "$DAY" --out report.html --capsulectl capsulectl
 ```
+
+Run these from `$EC` (the pack folder is under it). Run `report.sh` only for a day that has ended: today it
+judges and seals every case before it refuses a day that has not (tracked with `report.sh`, not here).
 
 `validate` prints `{"valid": true, "issues": []}` or every issue; a failing source stops
 here. `report.sh` runs the mock judge unless `--judge-backend live` is passed, which spends
