@@ -329,7 +329,13 @@ class Maya:
         verdict = self.verdicts.get(deal_id, "VALID")
         if isinstance(verdict, Exception):
             raise verdict
-        return self.tmp_path / f"{deal_id}.json"
+        path = self.tmp_path / f"{deal_id}.json"  # a buyer's own copy carries the seller's sealed opening (#674)
+        path.write_text(json.dumps({"extensions": {"x-deal-v1": {"book": {"opening": {"seller": {
+            "name": {"text": "Alder Print Co."}, "domain": {"text": "alder.test"}}}}}}}))
+        return path
+
+    def report(self, deal_id):
+        return {"report": {"rows": [{"id": pages.pt.PAID, "owed": {"amount_minor": 1000, "currency": "BTC"}}]}}
 
     def verify(self, bundle, report_on_fail=False):
         assert report_on_fail  # an INVALID copy is a failed check, never an unread one (#713)
@@ -381,6 +387,7 @@ def test_a_page_for_the_main_viewer_sends_the_raw_members_and_no_words(maya_page
         # the owner's own page keeps the exact money; the band is for pages other people see (#674, capsule-viewer#713 step 8)
         assert "value_band" not in r and r["money"]
         assert r["other_side"] == {"side": "seller", "result": "met", "record": r["record"]}
+        assert r["money"] == "1,000 msat" and r["counterparty"] == "Alder Print Co."  # #674: from the book, not the listing
     for c in got["checks"]:  # every check that ran names capsulectl and its time (#713, capsule-viewer#790)
         assert c["status"] == "pass" and c["by"] == "capsulectl" and c["at"]
     # the witness check is named now: the owner's own capsulectl ran it (reverses #656); both checks reach the viewer
@@ -466,60 +473,112 @@ def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, st
     the count are the viewer's and change with it (a partly countersigned book read "not checked here" before capsule-viewer
     #690), so only the countersign line and its count are pinned."""
     import re
-    price = {"summary": {"amount": {"amount_minor": 100000, "currency": "BTC", "basis": "offer_terms"}}}
     # the two deals are 20 seconds apart: a deal joins its listing only when the two pick each other alone (_joined)
-    listing = [{**listed(n, AT.format(n * 20), AT.format(n * 20), role="buyer"), **price} for n in (1, 2)]
+    listing = [listed(n, AT.format(n * 20), AT.format(n * 20), role="buyer") for n in (1, 2)]
     rows = view([deal(1, role="bought", at=AT.format(20)), deal(2, role="bought", at=AT.format(40))],
                 countersigns={deal(2, role="bought")["deal"]: stamps[0], deal(1, role="bought")["deal"]: stamps[1]},
-                listing=listing, v5={"site": None, "disputes": {"open": 0, "decided": 0}})
+                listing=listing, sealed={deal(n, role="bought")["deal"]: {"msat": 100000} for n in (1, 2)},
+                v5={"site": None, "disputes": {"open": 0, "decided": 0}})
     text = _drawn_text(rows, tmp_path)
     line = text[text.index("Another key also signed"):]
     assert count in line.split("Each deal's own report")[0] and "0 of 2" not in line.split("Each deal's own report")[0]
     assert "or more" not in text and "100,000 msat" in text  # the owner's own page says the deal's own price (#674)
 
 
-def _owner_rows(listing, **kw):
+def live_listed(n: int, role="buyer", key="ab" * 32):
+    """One deal as the live ``deal list --json`` prints it (evidencebook capsulectl deal_list.go): the summary says "not
+    recorded" and no amount for every live x-deal-v1 deal, and the counterparty is known by key (#674 hand run of 1a63e02)."""
+    return {**listed(n, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z", role=role), "state": "open", "version": "x-deal-v1",
+            "summary": {"what": "badges", "counterparty": "not recorded", "amount": None, "outcome": "open", "text": ""},
+            "counterparty_key": key, "counterparty_fingerprint": key[:16]}
+
+
+def _owner_rows(listing, sealed=None):
     return pages.history_input([deal(1)], name="Kestrel Print", built_at="2026-11-29T11:00:00Z", witnessed=None,
-                               listing=listing, v5={"site": None, "disputes": {"open": 0, "decided": 0}}, **kw)["rows"]
+                               listing=listing, sealed=sealed, v5={"site": None, "disputes": {"open": 0, "decided": 0}})["rows"]
 
 
-def test_an_owner_row_names_the_other_side_by_the_name_its_deal_sealed_674():
-    # Sherlock2 (#674, capsule-viewer#713 step 8): the owner's own page says who the deal was with, raw, and the exact money
-    row = _owner_rows([{**listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z"), "summary": {"counterparty": "Alder Print Co."},
-                        "counterparty_key": "ab" * 32}])[0]
-    assert row["counterparty"] == "Alder Print Co." and row["money"] and "value_band" not in row
-    assert row["money"].endswith("or more")  # no amount in the listing: the card's own band text, which claims no more
+def test_an_owner_row_names_the_sellers_name_and_price_its_own_book_carries_674():
+    # Sherlock2 (#674, capsule-viewer#713 step 8): the owner's own page says who the deal was with and what it cost
+    row = _owner_rows([live_listed(1)], sealed={deal(1)["deal"]: {"name": "Alder Print Co.", "msat": 2000}})[0]
+    assert row["counterparty"] == "Alder Print Co." and row["money"] == "2,000 msat" and "value_band" not in row
 
 
-def test_an_owner_row_says_the_deals_own_price_and_a_band_floor_only_when_the_book_has_none_674():
-    base = listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z")
-    price = lambda basis, cur="BTC", minor=2000: {**base, "summary": {"amount": {"amount_minor": minor, "currency": cur, "basis": basis}}}  # noqa: E731
-    assert _owner_rows([price("offer_terms")])[0]["money"] == "2,000 msat"
-    assert _owner_rows([price("opening_terms", minor=1000)])[0]["money"] == "1,000 msat"
-    for other in (price("paid"), price("offer_terms", cur="USD"), price("offer_terms", minor=-1), base):
-        assert _owner_rows([other])[0]["money"] == "100 sat or more"  # the card's band text, as before
-
-
-def test_an_owner_row_without_a_recorded_name_says_the_key_reference_and_never_a_guess_674():
-    base = listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z")
-    named_by_key = _owner_rows([{**base, "summary": {"counterparty": "not recorded"}, "counterparty_key": "ab" * 32}])[0]
-    assert named_by_key["counterparty"] == "abababababababab"  # the first 16 characters, as `deal list` shortens a key
-    assert "counterparty" not in _owner_rows([{**base, "summary": {"counterparty": "not recorded"}}])[0]
-    assert "counterparty" not in _owner_rows([base])[0]  # no summary, no key
+def test_a_live_listing_alone_gives_the_key_reference_and_the_card_band_never_a_guess_674():
+    row = _owner_rows([live_listed(1)])[0]  # the book gave nothing: only `deal list --json`'s own members
+    assert row["counterparty"] == "abababababababab"  # the first 16 characters, as `deal list` shortens a key
+    assert row["money"] == "100 sat or more"  # the card's band text, which claims no more than the card does
+    assert "counterparty" not in _owner_rows([{k: v for k, v in live_listed(1).items() if k != "counterparty_key"}])[0]
     assert "counterparty" not in _owner_rows([])[0]  # the entry joins to no listed deal
 
 
-def test_a_page_that_is_not_the_owners_sends_no_counterparty_674():
-    listing = [{**listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z"), "summary": {"counterparty": "Alder Print Co."}}]
-    rows = view([deal(1)], listing=listing)["rows"]  # no v5: the released viewer's page
-    assert "counterparty" not in rows[0] and rows[0]["money"]
+def test_the_sealed_price_must_be_a_non_negative_whole_number_674():
+    for bad in ({"msat": -1}, {"msat": "2000"}, {}):
+        assert _owner_rows([live_listed(1)], sealed={deal(1)["deal"]: bad})[0]["money"] == "100 sat or more"
 
 
-def test_a_sample_row_never_carries_the_other_side_or_the_deals_price_even_when_its_listing_has_them_674():
+def test_a_page_that_is_not_the_owners_sends_no_counterparty_and_keeps_the_band_674():
+    rows = view([deal(1)], listing=[live_listed(1)], sealed={deal(1)["deal"]: {"name": "Alder Print Co.", "msat": 2000}})["rows"]
+    assert "counterparty" not in rows[0] and rows[0]["money"] == "100 sat or more"  # no v5: the released viewer's page
+
+
+def test_a_sample_row_never_carries_the_other_side_or_the_deals_price_even_when_its_book_has_them_674():
     # the viewer refuses `counterparty` on a sample row; a sample deal keeps the card's own band text
-    listing = [{**listed(1, AT.format(10), AT.format(10)), "summary": {"counterparty": "Alder Print Co.",
-               "amount": {"amount_minor": 2000, "currency": "BTC", "basis": "offer_terms"}}, "counterparty_key": "ab" * 32}]
     row = pages.history_input([deal(1, at=AT.format(10))], name="Kestrel Print", built_at="2026-11-29T11:00:00Z", witnessed=None,
-                              listing=listing, sample_before=pages._when(AT.format(30)).timestamp(),
+                              listing=[{**live_listed(1), "opened_at": AT.format(10), "last_record_at": AT.format(10)}],
+                              sealed={deal(1)["deal"]: {"name": "Alder Print Co.", "msat": 2000}},
+                              sample_before=pages._when(AT.format(30)).timestamp(),
                               v5={"site": None, "disputes": {"open": 0, "decided": 0}})["rows"][0]
     assert row["sample"] is True and "counterparty" not in row and row["money"] == "100 sat or more"
+
+
+class Book:
+    """A party's own book as capsulectl reads it: the report's payment row, a copy and its verdict."""
+    def __init__(self, tmp_path, *, owed=None, seller=("Alder Print Co.", "alder.test"), verdict="VALID", refuse=False):
+        self.tmp_path, self.owed, self.seller, self.verdict, self.refuse, self.logged = tmp_path, owed, seller, verdict, refuse, []
+
+    def log(self, text):
+        self.logged.append(text)
+
+    def report(self, deal_id):
+        if self.refuse:
+            raise pages.pt.Refused("no report")
+        rows = [{"id": pages.pt.PAID, "owed": self.owed}] if self.owed else []
+        return {"report": {"rows": rows}}
+
+    def bundle(self, deal_id):
+        opening = {"seller": {"name": {"text": self.seller[0]}, "domain": {"text": self.seller[1]}}}
+        path = self.tmp_path / f"{deal_id}.json"
+        path.write_text(json.dumps({"extensions": {"x-deal-v1": {"book": {"opening": opening}}}}))
+        return path
+
+    def verify(self, bundle, report_on_fail=False):
+        return {"verdict": self.verdict}
+
+
+def test_the_sealed_details_are_read_where_the_receipt_reads_them_674(tmp_path):
+    book = Book(tmp_path, owed={"amount_minor": 2000, "currency": "BTC"})
+    got, key = pages._sealed_details(book, [deal(1, role="bought")], [live_listed(1)], None), deal(1)["deal"]
+    assert got == {key: {"msat": 2000, "name": "Alder Print Co."}}  # the name alone, not "(alder.test)"
+    # a seller's book holds no buyer name: its row has the price and the key reference only
+    seller = pages._sealed_details(book, [deal(1, role="provided")], [live_listed(1, role="seller")], None)
+    assert seller == {key: {"msat": 2000}}
+
+
+def test_the_sealed_details_leave_out_what_cannot_be_read_and_log_it_674(tmp_path):
+    key = deal(1)["deal"]
+    args = ([deal(1, role="bought")], [live_listed(1)], None)
+    assert pages._sealed_details(Book(tmp_path, refuse=True), *args) == {key: {"name": "Alder Print Co."}}
+    assert pages._sealed_details(Book(tmp_path, owed={"amount_minor": 2000}, verdict="INVALID"), *args) == {key: {"msat": 2000}}
+    refused = Book(tmp_path, refuse=True)
+    pages._sealed_details(refused, *args)
+    assert any("report of" in line for line in refused.logged)
+    usd = Book(tmp_path, owed={"amount_minor": 2000, "currency": "USD"}, seller=("", ""))
+    assert pages._sealed_details(usd, *args) == {key: {}}  # another currency is no msat; a blank name is no name
+
+
+def test_a_sealed_sample_deal_is_skipped_674(tmp_path):
+    before = pages._when(AT.format(30)).timestamp()
+    book = Book(tmp_path, owed={"amount_minor": 2000, "currency": "BTC"})
+    listing = [{**live_listed(1), "opened_at": AT.format(10), "last_record_at": AT.format(10)}]
+    assert pages._sealed_details(book, [deal(1, role="bought", at=AT.format(10))], listing, before) == {}
