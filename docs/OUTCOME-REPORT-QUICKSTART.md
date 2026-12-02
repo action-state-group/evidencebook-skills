@@ -89,6 +89,10 @@ $ python3 -m venv .venv && . .venv/bin/activate
 $ pip install --quiet -r requirements.txt
 ```
 
+A profile name is taken once per machine: to run this page again from the top,
+start with a new `HOME` or pick another `--name`, because `profile create`
+refuses a profile that already exists.
+
 Steps 2 onward all run from inside this checkout. Stay there:
 `capsulectl profile create` records its key-file paths exactly as given, so
 generating keys in one directory and sealing from another breaks the profile
@@ -173,11 +177,19 @@ interactions here instead.
 ```console
 $ python3 demo/quickstart/tau2_reader.py rows \
     --results airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json \
-    --case-books --no-handoff --out ./tau2
+    --case-books --no-handoff --spread-month 2025-11 --seed 1 --out ./tau2
 $ capsulectl book backfill run --profile tau2 --case-books --source ./tau2/rows.jsonl > ./tau2/pass.json
 $ capsulectl book case list --profile tau2 | jq '.cases | length'
 50
 ```
+
+The shipped file recorded all 50 conversations on one day. `--spread-month
+2025-11 --seed 1` gives each day of November 2025 (an ended month) a random 0 to
+3 of them, 50 in all, so the week and month reports below have days to show;
+the same seed gives the same days on every run, and another seed gives another
+spread. Each conversation keeps its clock time, and its case record states the
+replay and keeps the original time. The replayed time is the host time the
+backfill records, self-attested.
 
 `--no-handoff` marks no row as a handoff, so the pass retains no Capsule of
 its own. The reader writes one seal request per conversation, each naming the
