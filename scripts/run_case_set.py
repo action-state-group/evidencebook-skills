@@ -18,7 +18,7 @@ them, with a compiled pack contract, through the whole sequence and calls only c
     its own case book (`book case publish --case ID`). A clause is judged again only when no
     report of this contract, judge pin and pack digest names this conversation Capsule as its
     source, so an interrupted run resumes and a changed pin, source or pack judges afresh.
- 3. `book case set seal --payloads none` again: the case books grew, so this seals the new case_bundle
+ 3. `book case set seal --payloads none` (or `--payloads selected`, the caller's choice) again: the case books grew, so this seals the new case_bundle
     records and the case_set the Result cites.
  4. Roll up with scripts/rollup_day.py's functions into one Result v0 over the whole shelf, then
     point every claim's evidence (`evidence`, `presentation.evidence`) at its case's
@@ -267,7 +267,7 @@ def collect(ctl, args, spec, work):
                          args.judge_cmd, judge_model_id, day, operator, work, REPO_ROOT, args.judge_timeout)
         all_bodies.extend(bodies)
         all_bodies.extend(new)
-    final = seal_set(ctl, args.profile, args.cases, "none", args.period)
+    final = seal_set(ctl, args.profile, args.cases, args.payloads, args.period)
     records = {cid: next(e["record"] for e in final["cases"] if e["case"] == book) for cid, book in book_case_of.items()}
     return final, records, all_bodies, pin, days
 
@@ -436,6 +436,10 @@ def main(argv):
     ap.add_argument("--seal", action="store_true",
                     help="grade 2 (sealed and checked): `book report build --seal`, then `book report check` must "
                          "say the page matches with the evidence VALID before the page reaches --out")
+    ap.add_argument("--payloads", choices=("none", "selected"), default="none",
+                    help="what the sealed case bundles the Result cites carry: none (default) withholds the "
+                         "conversation text by digest; selected carries it, so the page can show it (a larger "
+                         "bundle). Listing the cases and reading them always uses a headers-only seal")
     ap.add_argument("--capsulectl", default="capsulectl")
     ap.add_argument("--judge-backend", choices=("mock", "live"), default="mock")
     ap.add_argument("--judge-cmd", default=DEFAULT_JUDGE_CMD)

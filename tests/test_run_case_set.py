@@ -50,7 +50,7 @@ if verb == ["profile", "show"]:
     out({"Operator": "tau2-demo"})
 if verb == ["book", "case", "set", "seal"]:
     mode = opts["--payloads"]
-    st["seal_args"].append({k: v for k, v in opts.items() if k in ("--from", "--to", "--cases")})
+    st["seal_args"].append({k: v for k, v in opts.items() if k in ("--from", "--to", "--cases", "--payloads")})
     if st.get("refuse_seal"):
         sys.stderr.write("case bundles 9.4 MiB leave no room under 8 MiB; narrower: --cases person=<id>\n")
         sys.exit(1)
@@ -451,6 +451,17 @@ class CalendarRows(unittest.TestCase):
         self.assertTrue(self.load()["results"][-1]["view"]["title"].endswith("2026-11-28 to 2026-12-03 (UTC)"))
         self.assertEqual(self.run_case_set("q")[0], 0)
         self.assertTrue(self.load()["results"][-1]["view"]["title"].endswith("all cases on the shelf"))
+
+    def test_payloads_selected_goes_to_the_final_seal_only_and_none_is_the_default(self):
+        self.assertEqual(self.run_case_set("d")[0], 0)
+        self.assertEqual([a["--payloads"] for a in self.load()["seal_args"]], ["none", "none"])
+        st = self.load()
+        st["seal_args"] = []
+        self.save(st)
+        code, log = self.run_case_set("sel", "--payloads", "selected")
+        self.assertEqual(code, 0, log)
+        self.assertEqual([a["--payloads"] for a in self.load()["seal_args"]], ["none", "selected"],
+                         "the cases are listed from a headers-only seal; the Result cites the one the caller chose")
 
     def test_a_period_needs_both_dates(self):
         proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_case_set.py"), "--profile", "p", "--spec",
