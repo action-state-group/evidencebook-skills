@@ -93,7 +93,7 @@ def append_rows(run, capsulectl, profile, rows):
         if record_type == DAILY_RUN:
             args = ["daily-run", "--at", at, "--judgment", statement["judgment"]]
         else:
-            args = ["case", "--at", at, "--requirement", statement.get("case", ""), "--verdict", statement["verdict"]]
+            args = ["case", "--at", at, "--case", statement["case"], "--verdict", statement["verdict"]]
         last = run(capsulectl, "book", "record", "append", *args, "--profile", profile)
     return last
 
