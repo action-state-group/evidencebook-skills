@@ -29,6 +29,9 @@ capsulectl --version    # capsulectl version 0.1.0-dev
   export PATH="$VENV/bin:$PATH"
   ```
 
+- The `capsulectl-book` plugin, which B1's `book window init` and `store init` and `report.sh` need: install it as
+  [`docs/quickstart.md`](../docs/quickstart.md) shows (`capsulectl plugin install`), and check it with
+  `capsulectl plugin ls`.
 - Claude Code, for B3's first step, with the skill installed where Claude Code finds user skills:
   `mkdir -p ~/.claude/skills && ln -s "$EC/skills/outcome-pack-author" ~/.claude/skills/outcome-pack-author`.
 - No database server — the JSONL store is a local folder. tau2 dataset at
@@ -185,7 +188,8 @@ cases are committed today, so run the commands below the next day with `DAY` set
 Then check the source, compile it and judge the 50 cases. `PACK` is the name the skill printed:
 
 ```sh
-PACK=airline-service-experience   # the pack_id the skill chose; packs/$PACK/pack-source.yaml is its file
+PACK=PACK_ID_THE_SKILL_PRINTED    # the pack_id the skill chose; packs/$PACK/pack-source.yaml is its file
+[ -f "packs/$PACK/pack-source.yaml" ] || { echo "set PACK to the pack_id the skill printed (run from $EC)"; false; }
 DAY=YYYY-MM-DD                    # closed_day_book.sh printed it, or the day B2 ran
 python3 "$EC/scripts/pack_compile.py" validate "packs/$PACK/pack-source.yaml"
 python3 "$EC/scripts/pack_compile.py" compile "packs/$PACK/pack-source.yaml" --out "packs/$PACK/compiled"
