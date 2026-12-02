@@ -135,9 +135,28 @@ reads `packs/eu-ai-act-obligations/compiled/compiled.json` as it is.
 `packs/eu-ai-act-obligations/README.md` lists what a transcript can and cannot
 show, and the clauses the report marks "could not be checked".
 
-## 5. Set the Jev key (real runs only)
+## 5. Choose a judge (real runs only)
 
-Skip this step for the mock path below. For a real run against Jev (the
+Skip this step for the mock path below. A real run judges with Jev or with
+your own Claude Code or Codex login.
+
+**Your own Claude Code or Codex login.** No Jev account or API key needed: add
+the CLI judge to the judge calls in steps 8 and 9, with the model you want
+and its matching id (the CLI must be installed and signed in, `claude auth
+status` or `codex login status`):
+
+```console
+    --judge-backend live \
+    --judge-cmd "python3 scripts/judges/cli_judge.py --cli claude --model claude-sonnet-5-5" \
+    --judge-model-id "claude-cli:claude-sonnet-5-5"
+```
+
+For Codex use `--cli codex --model <codex model>` and `--judge-model-id
+codex-cli:<codex model>`. The calls run on your account's quota, not a Jev
+bill; [`cli-judge.md`](cli-judge.md) says how each CLI is called and what the
+judge pin covers.
+
+**Jev.** For a real run against Jev (the
 hosted judge model service this pack's rubric runs on), set the key you got
 from Jev onboarding, and never commit it:
 
@@ -236,8 +255,8 @@ cases of a UTC period (the cases whose first source row falls in it), and the
 page states the period. The holder's checkpoint key is the public key of
 `checkpoint.seed`, which you hold: the page checks the bundle against it, so it
 does not come from the bundle. `--payloads selected` seals each conversation's
-text into its case bundle, so a page shows the conversation beside each
-verdict; the default, `--payloads none`, withholds the text by digest. The
+text into its case bundle, so the sealed bundle carries the conversation
+text; the default, `--payloads none`, withholds the text by digest. The
 airline week uses `selected`; the month does not, because with the text the 50
 conversations make a bundle of 8.9 MiB, over the 8 MiB limit
 ([evidencebook#1224](https://github.com/action-state-group/evidencebook/issues/1224)
