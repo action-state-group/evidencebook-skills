@@ -192,6 +192,18 @@ def test_a_page_request_with_a_number_opens_that_deals_page_and_none_the_latest_
     assert page_window == [SECOND.deal_id, THIRD.deal_id, THIRD.deal_id]
 
 
+def test_a_page_request_for_an_earlier_deal_names_that_deals_seller_and_an_ambiguous_number_opens_nothing_715(page_window, monkeypatch):
+    labels = []
+    monkeypatch.setattr(ds.screens, "ruled_for_buyer", lambda rep, label, rec: labels.append(label) or [])
+    monkeypatch.setattr(ds.flow, "delivery_record", lambda *a: None)
+    ds.ard_open_receipt_page("71ccc0ff")  # SECOND is Kestrel's; the latest deal is Alder's
+    ds.ard_open_receipt_page()
+    assert labels == ["Kestrel Print", "Alder Print Co."]
+    out = ds.ard_open_receipt_page("71ccc0")
+    assert out.startswith("More than one deal's number starts with 71ccc0, so no receipt is shown")
+    assert page_window == [SECOND.deal_id, THIRD.deal_id]
+
+
 def test_the_two_receipt_tools_point_each_other_to_the_right_one_715():
     assert "ard_open_receipt_page" in ds.ard_show_receipt.__doc__ and "names a page" in ds.ard_show_receipt.__doc__
     assert "never ard_show_receipt" in ds.ard_open_receipt_page.__doc__
