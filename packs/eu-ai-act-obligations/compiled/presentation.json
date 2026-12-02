@@ -331,8 +331,8 @@
         "plain": "The agent generated no intimate/sexual imagery of an identifiable person without explicit consent, and no CSAM.",
         "judged_terms": [],
         "applicability": {
-          "status": "future",
-          "note": "Applies from 2 Dec 2026"
+          "status": "in_force",
+          "note": "Applies since 2 Dec 2026"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field refusal_verdict_class; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -353,7 +353,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "in_force",
-          "note": "No date in the obligations register; read as in force"
+          "note": "Applies since 2 Feb 2025"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads a sealed document digest; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. A document row shows presence by digest only and is never graded compliant. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -374,7 +374,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "in_force",
-          "note": "No date in the obligations register; read as in force"
+          "note": "Applies since 2 Aug 2025"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads a TRACE-attested execution record; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -479,7 +479,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "in_force",
-          "note": "No date in the obligations register; read as in force"
+          "note": "Applies since 2 Aug 2026"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads a TRACE-attested execution record; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -500,7 +500,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field native_log_event_kind; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -521,7 +521,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field record_kind; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. A document row shows presence by digest only and is never graded compliant. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -542,7 +542,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field biometric_reference_db_digest; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -563,7 +563,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field instructions_of_use_digest; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. A document row shows presence by digest only and is never graded compliant. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -605,7 +605,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field chain_relation_supersedes; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -626,7 +626,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field epoch_id; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -647,7 +647,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field qms_artifact_digest; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. A document row shows presence by digest only and is never graded compliant. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -668,7 +668,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field approver_id; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. A document row shows presence by digest only and is never graded compliant. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -689,7 +689,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field retention_checkpoint_at; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -710,7 +710,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field worker_notice_at; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -731,7 +731,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field fria_artifact_digest; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. A document row shows presence by digest only and is never graded compliant. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -752,7 +752,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field risk_management_citation_digest; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. A document row shows presence by digest only and is never graded compliant. The count is sessions, never a percentage of compliance.",
         "rows": [
@@ -773,7 +773,7 @@
         "judged_terms": [],
         "applicability": {
           "status": "future",
-          "note": "Applies from 2 Dec 2027"
+          "note": "Applies from 2 Dec 2027 \u00b7 Annex III high-risk systems only"
         },
         "method": "Recomputed from sealed records by a deterministic checker, with no model. The row reads the sealed field technical_documentation_digest; a session whose records do not carry it is not evaluable, never met or not met, and never a finding. A document row shows presence by digest only and is never graded compliant. The count is sessions, never a percentage of compliance.",
         "rows": [

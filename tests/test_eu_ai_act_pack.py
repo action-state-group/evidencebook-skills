@@ -35,9 +35,9 @@ REGISTER_DETERMINISTIC = {
 # The judged rows (rule_id) and the rows in both sets.
 JUDGED = {"EU-05a", "EU-05b", "EU-05c", "EU-50-1", "EU-26-1", "EU-26-5", "EU-26-11", "EU-14-4e", "EU-14-4b", "EU-86"}
 IN_BOTH = {"EU-50-1", "EU-14-4e", "EU-26-5", "EU-26-11"}
-# Dates the register gives no row for, kept from the pack's own earlier applicability notes (and Art 14's
-# other rows for EU-14-3); EU-04, EU-53 and EU-75 state none and read as in force (evidence-result-v0 4.3).
-UNDATED_IN_REGISTER = {"EU-04", "EU-53", "EU-75"}
+# Rows the register gives no date: EU-14-3 takes Art 14's from the pack's other Art 14 rows; EU-04, EU-53 and
+# EU-75 take the Art 113 dates Sherlock2 gave on PR 721 (2 Feb 2025, 2 Aug 2025, 2 Aug 2026).
+PACK_DATES_REGISTER_LACKS = {"EU-04": "2025-02-02", "EU-53": "2025-08-02", "EU-75": "2026-08-02"}
 
 
 def load():
@@ -105,8 +105,8 @@ class Dates(unittest.TestCase):
         for rid, date in REGISTER_DETERMINISTIC.items():
             check_id = next(c["id"] for c, k in rows(s) if k is recomputed_register_rows(s)[rid])
             req = reqs[f"{check_id}.{rid.lower().replace('-', '_')}"]
-            if rid in UNDATED_IN_REGISTER:
-                self.assertNotIn("effective_from", req["clause"], rid)
+            if rid in PACK_DATES_REGISTER_LACKS:
+                self.assertEqual(req["clause"]["effective_from"], PACK_DATES_REGISTER_LACKS[rid], rid)
             elif date is not None:
                 self.assertEqual(req["clause"]["effective_from"], date, rid)
 
@@ -132,6 +132,16 @@ class Dates(unittest.TestCase):
         s = load()
         s["checks"][0]["criteria"][0]["effective_from"] = "2028-02-29"
         self.assertEqual(pack_compile.validate_source(s), [])
+
+
+class Applicability(unittest.TestCase):
+    def test_a_2027_row_names_its_scope_and_a_past_date_is_not_future(self):
+        for check in load()["checks"]:
+            note = check["applicability"]["note"]
+            if "2 Dec 2027" in note and "contested" not in note:
+                self.assertIn("Annex III high-risk systems only", note, check["id"])
+            if note.startswith("Applies since"):
+                self.assertEqual(check["applicability"]["status"], "in_force", check["id"])
 
 
 class Checkers(unittest.TestCase):

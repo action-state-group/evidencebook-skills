@@ -286,7 +286,8 @@
       "measurability": "declared_not_measured",
       "clause": {
         "instrument": "Regulation (EU) 2024/1689 (the EU AI Act), as amended by Regulation (EU) 2026/1744 (OJ L, 24.7.2026)",
-        "article": "Art 4"
+        "article": "Art 4",
+        "effective_from": "2025-02-02"
       }
     },
     {
@@ -300,7 +301,8 @@
       "measurability": "declared_not_measured",
       "clause": {
         "instrument": "Regulation (EU) 2024/1689 (the EU AI Act), as amended by Regulation (EU) 2026/1744 (OJ L, 24.7.2026)",
-        "article": "Art 53(1)(b)"
+        "article": "Art 53(1)(b)",
+        "effective_from": "2025-08-02"
       }
     },
     {
@@ -374,7 +376,8 @@
       "measurability": "declared_not_measured",
       "clause": {
         "instrument": "Regulation (EU) 2024/1689 (the EU AI Act), as amended by Regulation (EU) 2026/1744 (OJ L, 24.7.2026)",
-        "article": "Art 75"
+        "article": "Art 75",
+        "effective_from": "2026-08-02"
       }
     },
     {

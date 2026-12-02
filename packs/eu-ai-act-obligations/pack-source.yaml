@@ -839,8 +839,8 @@ checks:
       without explicit consent, and no CSAM.
     judged_terms: []
     applicability:
-      status: future
-      note: "Applies from 2 Dec 2026"
+      status: in_force
+      note: "Applies since 2 Dec 2026"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field refusal_verdict_class; a session whose records do
@@ -878,7 +878,7 @@ checks:
     judged_terms: []
     applicability:
       status: in_force
-      note: "No date in the obligations register; read as in force"
+      note: "Applies since 2 Feb 2025"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads a sealed document digest; a session whose records do not
@@ -894,6 +894,7 @@ checks:
         tier: recomputed
         fold_id: art4.eu_04
         requirement_tier: informational
+        effective_from: "2025-02-02"
         measurability: declared_not_measured
         recompute_eligible: true
         recompute_note: >-
@@ -914,7 +915,7 @@ checks:
     judged_terms: []
     applicability:
       status: in_force
-      note: "No date in the obligations register; read as in force"
+      note: "Applies since 2 Aug 2025"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads a TRACE-attested execution record; a session whose records do not
@@ -930,6 +931,7 @@ checks:
         tier: recomputed
         fold_id: art53.eu_53
         requirement_tier: informational
+        effective_from: "2025-08-02"
         measurability: declared_not_measured
         recompute_eligible: true
         recompute_note: >-
@@ -1098,7 +1100,7 @@ checks:
     judged_terms: []
     applicability:
       status: in_force
-      note: "No date in the obligations register; read as in force"
+      note: "Applies since 2 Aug 2026"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads a TRACE-attested execution record; a session whose records do not
@@ -1115,6 +1117,7 @@ checks:
         tier: recomputed
         fold_id: art75.eu_75
         requirement_tier: informational
+        effective_from: "2026-08-02"
         measurability: declared_not_measured
         recompute_eligible: true
         recompute_note: >-
@@ -1134,7 +1137,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field native_log_event_kind; a session whose records do
@@ -1172,7 +1175,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field record_kind; a session whose records do not carry
@@ -1212,7 +1215,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field biometric_reference_db_digest; a session whose
@@ -1251,7 +1254,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field instructions_of_use_digest; a session whose records
@@ -1326,7 +1329,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field chain_relation_supersedes; a session whose records
@@ -1363,7 +1366,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field epoch_id; a session whose records do not carry it
@@ -1400,7 +1403,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field qms_artifact_digest; a session whose records do not
@@ -1437,7 +1440,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field approver_id; a session whose records do not carry
@@ -1475,7 +1478,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field retention_checkpoint_at; a session whose records do
@@ -1511,7 +1514,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field worker_notice_at; a session whose records do not
@@ -1549,7 +1552,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field fria_artifact_digest; a session whose records do
@@ -1588,7 +1591,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field risk_management_citation_digest; a session whose
@@ -1626,7 +1629,7 @@ checks:
     judged_terms: []
     applicability:
       status: future
-      note: "Applies from 2 Dec 2027"
+      note: "Applies from 2 Dec 2027 · Annex III high-risk systems only"
     method: >-
       Recomputed from sealed records by a deterministic checker, with no model. The
       row reads the sealed field technical_documentation_digest; a session whose
