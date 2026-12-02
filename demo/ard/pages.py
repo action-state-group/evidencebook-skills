@@ -198,11 +198,6 @@ def _joined(entries: list[dict], listing: list[dict]) -> dict[str, dict]:
             for deal, ids in fits.items() if len(ids) == 1 and taken.count(ids[0]) == 1}
 
 
-def _deal_times(entries: list[dict], listing: list[dict]) -> dict[str, tuple[str, str]]:
-    """Each card entry's real ``(opened_at, last_record_at)`` from ``deal list --json`` (see :func:`_joined`)."""
-    return {deal: (x["opened_at"], x["last_record_at"]) for deal, x in _joined(entries, listing).items()}
-
-
 def countersign_slot(stamp: dict | None) -> dict:
     """The row's ``second_signature`` slot from capsulectl's countersign stamp for the deal (``deal report --read-only``,
     ``countersign``), the same stamp the receipt line says: passed only for the rung ``countersigned`` or
@@ -220,19 +215,18 @@ def countersign_slot(stamp: dict | None) -> dict:
     return slot
 
 
-def value_band(amount: dict) -> dict | None:
-    """A /3 entry's amount as the viewer's raw ``value_band`` (``currency``, ``decade``): the power of ten of the band's floor
-    in the asset's own unit (a BTC amount of 1,000 sats is ``{"BTC", -5}``). A /3 entry's ``amount`` is already the book's band
-    floor (:func:`_money`), so this is the book's own band, not a second derivation; the card entry carries no separate band
-    member. None when the amount is not a positive number."""
-    code, scale = amount.get("assetCode", ""), amount.get("assetScale")
-    try:
-        value = Decimal(amount.get("value", "")).scaleb(-int(scale))
-    except (ArithmeticError, TypeError, ValueError):
+def _counterparty(listed: dict | None) -> str | None:
+    """The other side of a deal as the owner's own page names it (the viewer's ``counterparty``, owner rows only): the name
+    the deal's opening step sealed (``deal list --json`` ``summary.counterparty``), or the counterparty's key reference
+    (``counterparty_key``, the first 16 characters as ``deal list`` itself shortens it) when no name was recorded. None
+    when the entry has no listed deal (:func:`_joined`) or the listing says neither: nothing is guessed or made up."""
+    if not listed:
         return None
-    if not code or value <= 0:
-        return None
-    return {"currency": code, "decade": value.adjusted()}
+    name = (listed.get("summary") or {}).get("counterparty")
+    if isinstance(name, str) and name.strip() and name != "not recorded":
+        return name.strip()[:200]
+    key = listed.get("counterparty_key")
+    return key[:16] if isinstance(key, str) and key else None
 
 
 def _other_side(rows: list[dict], role: str, record: str) -> dict | None:
@@ -270,7 +264,8 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
     False for any other verdict; a deal whose copy could not be read is absent). It makes the ``deal_report`` check: ``pass``
     when every read deal verified, ``fail`` when any did not, ``not_run`` when none was read (evidencebook-skills#713)."""
     countersigns = countersigns or {}
-    times = _deal_times(deals, listing or [])
+    joined = _joined(deals, listing or [])
+    times = {deal: (x["opened_at"], x["last_record_at"]) for deal, x in joined.items()}
     oldest_first = sorted(deals, key=lambda d: _when(d["agreed_at"]))
     sampled = {d["deal"] for d in oldest_first
                if sample_before is not None and _when(d["agreed_at"]).timestamp() < sample_before}
@@ -288,10 +283,11 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
         if d["deal"] in sampled:
             row["sample"] = True
         elif v5 is not None:  # a sample deal's line draws neither (the viewer refuses them there)
-            band = value_band(d["amount"])
-            if band:
-                del row["money"]
-                row["value_band"] = band
+            # The owner's own page keeps the row's exact ``money``: the band is for pages other people see (Sherlock2,
+            # capsule-viewer#713 step 8, evidencebook-skills#674); ``value_band`` is not sent here.
+            who = _counterparty(joined.get(d["deal"]))
+            if who:
+                row["counterparty"] = who
             side = _other_side(d.get("rows", []), d.get("role", ""), row["record"])
             if side:
                 row["other_side"] = side

@@ -266,12 +266,6 @@ def test_a_stamp_that_names_no_signer_or_time_is_not_a_pass(stamp):
     assert pages.countersign_slot(stamp) == {"state": "none"}
 
 
-@pytest.mark.parametrize("sats, decade", [("1", -8), ("10", -7), ("100", -6)])
-def test_the_value_band_of_a_sat_floor_is_its_own_power_of_ten(sats, decade):
-    # a /3 entry's amount is the book's band floor (_money), so the demo's 1,000 msat prices (1 sat) are {BTC, -8}
-    assert pages.value_band({"value": sats, "assetCode": "BTC", "assetScale": 8}) == {"currency": "BTC", "decade": decade}
-
-
 def test_a_countersigned_deal_is_a_passed_second_signature_with_who_when_and_how_far():
     assert pages.countersign_slot(STAMP) == {"state": "passed", "by": "the demo's countersigner",
                                              "at": "2026-11-29T10:30:00.731966Z", "through": {"k": 3, "n": 3}}
@@ -384,7 +378,8 @@ def test_a_page_for_the_main_viewer_sends_the_raw_members_and_no_words(maya_page
     assert got["disputes"] == {"open": 2, "decided": 4}  # received and raised: no ruling yet / a ruling of any outcome
     assert got["holder"] == {"name": "Maya"}  # a buyer has no site
     for r in got["rows"]:
-        assert r["value_band"] == {"currency": "BTC", "decade": -6} and "money" not in r  # 100 sat, one of them, never both
+        # the owner's own page keeps the exact money; the band is for pages other people see (#674, capsule-viewer#713 step 8)
+        assert "value_band" not in r and r["money"]
         assert r["other_side"] == {"side": "seller", "result": "met", "record": r["record"]}
     for c in got["checks"]:  # every check that ran names capsulectl and its time (#713, capsule-viewer#790)
         assert c["status"] == "pass" and c["by"] == "capsulectl" and c["at"]
@@ -415,8 +410,9 @@ def test_a_main_page_for_a_seller_says_its_demo_site_and_leaves_sample_rows_with
                               v5={"site": "kestrel.test", "disputes": {"open": 0, "decided": 0}})
     assert got["holder"] == {"name": "Kestrel Print", "site": "kestrel.test", "demo": True}
     real, sample = got["rows"]
-    assert "value_band" in real and "other_side" in real
+    assert "value_band" not in real and "money" in real and "other_side" in real
     assert sample["sample"] is True and "value_band" not in sample and "other_side" not in sample and "money" in sample
+    assert "counterparty" not in sample  # the viewer refuses it on a sample row
 
 
 def test_an_empty_card_sends_no_member_the_viewer_refuses_without_a_row():
@@ -424,18 +420,6 @@ def test_an_empty_card_sends_no_member_the_viewer_refuses_without_a_row():
                               v5={"site": None, "disputes": {"open": 0, "decided": 0}})
     assert got["rows"] == [] and "disputes" not in got and set(got["holder"]) == {"name"}
     assert all("by" not in c for c in got["checks"])
-
-
-@pytest.mark.parametrize("amount, band", [
-    ({"value": "1", "assetCode": "BTC", "assetScale": 8}, {"currency": "BTC", "decade": -8}),  # 1 sat
-    ({"value": "1000", "assetCode": "BTC", "assetScale": 8}, {"currency": "BTC", "decade": -5}),  # 1,000 sat
-    ({"value": "1000", "assetCode": "USD", "assetScale": 2}, {"currency": "USD", "decade": 1}),  # $10
-    ({"value": "0", "assetCode": "BTC", "assetScale": 8}, None),
-    ({"value": "x", "assetCode": "BTC", "assetScale": 8}, None),
-    ({}, None),
-])
-def test_the_value_band_is_the_power_of_ten_of_the_floor_in_the_assets_own_unit(amount, band):
-    assert pages.value_band(amount) == band
 
 
 @pytest.mark.parametrize("rows, said", [
@@ -489,3 +473,30 @@ def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, st
     line = text[text.index("Another key also signed"):]
     assert count in line.split("Each deal's own report")[0] and "0 of 2" not in line.split("Each deal's own report")[0]
     assert "or more" not in text  # a 100 sat deal reads as its tier, never as "or more"
+
+
+def _owner_rows(listing, **kw):
+    return pages.history_input([deal(1)], name="Kestrel Print", built_at="2026-11-29T11:00:00Z", witnessed=None,
+                               listing=listing, v5={"site": None, "disputes": {"open": 0, "decided": 0}}, **kw)["rows"]
+
+
+def test_an_owner_row_names_the_other_side_by_the_name_its_deal_sealed_674():
+    # Sherlock2 (#674, capsule-viewer#713 step 8): the owner's own page says who the deal was with, raw, and the exact money
+    row = _owner_rows([{**listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z"), "summary": {"counterparty": "Alder Print Co."},
+                        "counterparty_key": "ab" * 32}])[0]
+    assert row["counterparty"] == "Alder Print Co." and row["money"] and "value_band" not in row
+
+
+def test_an_owner_row_without_a_recorded_name_says_the_key_reference_and_never_a_guess_674():
+    base = listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z")
+    named_by_key = _owner_rows([{**base, "summary": {"counterparty": "not recorded"}, "counterparty_key": "ab" * 32}])[0]
+    assert named_by_key["counterparty"] == "abababababababab"  # the first 16 characters, as `deal list` shortens a key
+    assert "counterparty" not in _owner_rows([{**base, "summary": {"counterparty": "not recorded"}}])[0]
+    assert "counterparty" not in _owner_rows([base])[0]  # no summary, no key
+    assert "counterparty" not in _owner_rows([])[0]  # the entry joins to no listed deal
+
+
+def test_a_page_that_is_not_the_owners_sends_no_counterparty_674():
+    listing = [{**listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z"), "summary": {"counterparty": "Alder Print Co."}}]
+    rows = view([deal(1)], listing=listing)["rows"]  # no v5: the released viewer's page
+    assert "counterparty" not in rows[0] and rows[0]["money"]
