@@ -9,30 +9,35 @@ them, with a compiled pack contract, through the whole sequence and calls only c
         --date 2026-12-02 --generated-at 2026-12-02T23:59:59Z --out RUN_DIR \\
         --holder-checkpoint-key <64 hex> [--cases all|person=ID] [--judge-backend mock|live]
 
- 1. `book case set seal --payloads selected`: one `case_bundle` per case, each carrying its
-    records' payloads. It is the only way to read a case book's Capsules (`get` and `cll list`
-    take no --case), so the conversations and any earlier judgments are read from it.
-    Over the bundle size limit capsulectl refuses it; the run then stops, naming the narrower
-    selection (`--cases person=ID`), and judges nothing.
+ 1. `book case set seal --payloads none`: one `case_bundle` per case, its records' Capsules and headers
+    (conversation text withheld by digest). `get` and `cll list` take no --case, so this bundle is how a
+    case book's records are listed; each conversation and earlier judgment is then read by its own
+    `get --capsule-id`, which has no size limit. Over the bundle size limit capsulectl refuses the seal;
+    the run then stops, naming the narrower selection (`--cases person=ID`), and judges nothing.
  2. Judge each case with scripts/run_daily.py's own functions and publish every judgment into
     its own case book (`book case publish --case ID`). A clause is judged again only when no
     report of this contract, judge pin and pack digest names this conversation Capsule as its
     source, so an interrupted run resumes and a changed pin, source or pack judges afresh.
- 3. `book case set seal --payloads none`: the case books grew, so this seals the case_bundle
-    records (conversation text withheld by digest) and the case_set the Result cites.
+ 3. `book case set seal --payloads none` again: the case books grew, so this seals the new case_bundle
+    records and the case_set the Result cites.
  4. Roll up with scripts/rollup_day.py's functions into one Result v0 over the whole shelf, then
     point every claim's evidence (`evidence`, `presentation.evidence`) at its case's
     `case_bundle` record and the `case_set`: a Result may not cite a case book's own record
     (evidencebook docs/design/1210-case-set-result.md). No backfill-only coverage_report is
     written: the case books now also hold our judgments, which are not imported records, and a
     Result stating backfill-only over them is refused.
- 5. `book result build`, `cll checkpoint create`, `disclose --payloads all`, `verify --bundle`
+ 5. When the pack declares a calendar view and this capsulectl has `book record append`
+    (evidencebook#1217), append the days' `daily_run` and `case` rows (scripts/calendar_rows.py's own
+    functions, each case on the UTC day its conversation says it happened) and build the Result over
+    the dataset plan that selects them, so the page draws the calendar. Then `book result build`, `cll checkpoint create`, `disclose --payloads all`, `verify --bundle`
     (must read VALID), the pack's presentation block wired as report.sh does, `book report
     build --holder-checkpoint-key` and `book report coverage` (the third-party check).
 
-One window only: a Result per day over one case_set cannot pass capsulectl's check that every
-case of the set is cited, so the day-by-day calendar waits on evidencebook#1219 (a case_set per
-period) and #1217 / #173 (the calendar rows). --judge-backend defaults to mock (no model reads
+One Result over the whole selection, never one per day: a Result must cite every case of its
+case_set, so the calendar is drawn from the appended rows, not from per-day Results. Choosing the
+cases of a period waits on evidencebook#1219; until then --cases is all or person=ID. The whole
+selection must fit one bundle (8 MiB, about 44 EU cases at headers only; capsulectl refuses a larger
+one and names the size). --judge-backend defaults to mock (no model reads
 the conversation, and the sealed model id says so); live needs the coordinator's go.
 """
 
@@ -46,7 +51,8 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "judges"))
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-from capsulectl_calls import EvidenceUnavailable, case_id_of, run, seal_request  # noqa: E402
+import calendar_rows  # noqa: E402
+from capsulectl_calls import EvidenceUnavailable, case_id_of, payload, run, seal_request  # noqa: E402
 from judge_pin import DEFAULT_JUDGE_TIMEOUT, describe_judge, pin_input as build_pin_input  # noqa: E402
 from result_v0 import CASE_SEPARATOR, _digest_ref, report_title, resolve_contract_ref  # noqa: E402
 from rollup import (RollupError, all_criteria_from_clauses, informational_from_clauses,  # noqa: E402
@@ -76,24 +82,47 @@ def bundle_of(ctl, profile, record_id):
                               f"(sealed without its text, or its payload was purged)")
 
 
-def read_case(book_case, record_id, bundle):
-    """(conversation capsule id, conversation body, [(capsule id, body)...]) of one case's selected
-    bundle. The conversation is the one record whose payload names a `case` block."""
-    disclosures = bundle.get("disclosures") or {}
-    bodies = []
-    for capsule_id, member in sorted(disclosures.items()):
-        body = (member or {}).get("agent_input")
-        if isinstance(body, dict):
-            bodies.append((capsule_id, body))
-    conversations = [(i, b) for i, b in bodies if isinstance(b.get("case"), dict)]
+REPORT_ACTION = "urn:evidencebook-skills:evaluation-report:"
+
+
+def read_case(ctl, profile, book_case, bundle):
+    """(conversation capsule id, conversation body, [(capsule id, body)...], day) of one case. The bundle
+    (sealed without text, so it always fits) lists the book's records; the payloads of the conversation and of
+    our own reports are read one by one with `get --capsule-id`, which has no size limit. The conversation is
+    the one record whose payload names a `case` block."""
+    bodies, conversations = [], []
+    for record in bundle.get("records") or []:
+        action_id = record.get("action_id") or ""
+        if "/case/" in action_id:
+            continue  # the book's own root, import and index records
+        body = payload(ctl, profile, record["capsule_id"])
+        if not isinstance(body, dict):
+            continue
+        if action_id.startswith(REPORT_ACTION):
+            bodies.append((record["capsule_id"], body))
+        elif isinstance(body.get("case"), dict):
+            conversations.append((record["capsule_id"], body))
     if len(conversations) != 1:
         raise EvidenceUnavailable(f"case {book_case}: its book holds {len(conversations)} conversation Capsules, "
                                   "not one; it cannot be judged")
     conv_id, conv = conversations[0]
+    day = case_day(bundle, conv_id)
     # A report that names another conversation Capsule judged a conversation this book no longer holds:
     # it takes no part in reuse, the rollup or the determinations, whatever its verdict.
     bodies = [(i, b) for i, b in bodies if not is_clause_report(b) or b.get("source_capsule_id") == conv_id]
-    return conv_id, conv, bodies
+    bodies.append((conv_id, conv))
+    return conv_id, conv, bodies, day
+
+
+def case_day(bundle, conv_id):
+    """The UTC day a case is about: when its source says it happened (provenance_mode.source_asserted_at
+    of the conversation Capsule), else the Capsule's own timestamp. Never today's date."""
+    for record in bundle.get("records") or []:
+        if record.get("capsule_id") == conv_id:
+            stated = (record.get("provenance_mode") or {}).get("source_asserted_at") or record.get("timestamp")
+            if isinstance(stated, str) and len(stated) >= 10:
+                return stated[:10]
+    raise EvidenceUnavailable(f"conversation Capsule {conv_id} states no time, so its day on the calendar is unknown")
 
 
 def publish_into_case(ctl, profile, book_case, request, work, name):
@@ -189,24 +218,25 @@ def collect(ctl, args, spec, work):
     require_pin_for_judged_clauses(spec, pin)
     operator = run(ctl, "profile", "show", args.profile)["Operator"]
 
-    first = seal_set(ctl, args.profile, args.cases, "selected")
+    first = seal_set(ctl, args.profile, args.cases, "none")
     if not first.get("cases"):
         raise EvidenceUnavailable("the shelf selection holds no case books")
-    all_bodies, book_case_of = [], {}
+    all_bodies, book_case_of, days = [], {}, {}
     for entry in first["cases"]:
         bundle = bundle_of(ctl, args.profile, entry["record"])
-        conv_id, conv, bodies = read_case(entry["case"], entry["record"], bundle)
+        conv_id, conv, bodies, day_of_case = read_case(ctl, args.profile, entry["case"], bundle)
         report_case_id = case_id_of(conv["case"])
         if report_case_id in book_case_of:
             raise EvidenceUnavailable(f"two case books are the same case {report_case_id!r}")
         book_case_of[report_case_id] = entry["case"]
+        days[report_case_id] = day_of_case
         new = judge_case(ctl, args.profile, entry["case"], conv_id, conv, bodies, spec, switches, pin, pin_input,
                          args.judge_cmd, judge_model_id, day, operator, work, REPO_ROOT, args.judge_timeout)
         all_bodies.extend(bodies)
         all_bodies.extend(new)
     final = seal_set(ctl, args.profile, args.cases, "none")
     records = {cid: next(e["record"] for e in final["cases"] if e["case"] == book) for cid, book in book_case_of.items()}
-    return final, records, all_bodies, pin
+    return final, records, all_bodies, pin, days
 
 
 def build_document(spec, args, final, records, bodies, pin):
@@ -227,6 +257,36 @@ def build_document(spec, args, final, records, bodies, pin):
     return cite_case_bundles(document, {c: r for c, r in records.items() if c in by_case}, final["set"]), skipped
 
 
+def calendar(ctl, args, spec, document, days, work):
+    """The calendar's rows and the dataset plan the Result is built over (scripts/calendar_rows.py's own
+    functions): each case's rows are dated by the day its conversation says, so the calendar shows the days
+    the cases happened on and "not run" between them. Returns the plan's path, or None when the pack
+    declares no calendar view or this capsulectl cannot append rows (the page is then built without one)."""
+    decl = calendar_rows.calendar_decl(args.spec)
+    if decl is None:
+        return None
+    probe = subprocess.run([ctl, "book", "record", "append", "--help"], capture_output=True, text=True)
+    if probe.returncode != 0:
+        return None
+    _, good = decl
+    contract_ref = spec.get("contract_ref") or spec["contract"]
+    by_day = {}
+    for claim in document["claims"]:
+        by_day.setdefault(days[claim["id"].split(CASE_SEPARATOR)[0]], []).append(claim)
+    rows = []
+    for day in sorted(by_day):
+        rows += calendar_rows.day_rows(day, {"claims": by_day[day]}, good)
+    last = calendar_rows.append_rows(run, ctl, args.profile, rows, contract_ref)
+    plan = calendar_rows.dataset_plan(last["book_id"], last["seq"], min(by_day), max(by_day),
+                                      contract_ref, contract_ref)
+    # capsulectl's plan schema takes a planner_id of `local:` or `remote:` and [A-Za-z0-9_-]; calendar_rows.py
+    # writes a `/` (reported to the lane that owns it), so this script states its own.
+    plan["header"]["planner_id"] = "local:evidencebook-skills-run-case-set"
+    path = work / "calendar-plan.json"
+    path.write_text(json.dumps(plan, indent=2))
+    return path
+
+
 def wire(args, spec_path, document, work):
     """The pack's presentation block, pinned in the Result before it is sealed (report.sh's way).
     Returns (result path, presentation path or None, card)."""
@@ -244,11 +304,11 @@ def wire(args, spec_path, document, work):
     return sealed, candidate, args.card or json.loads(done.stdout)["card"]
 
 
-def publish_report(ctl, args, result_path, presentation, card, work, out):
+def publish_report(ctl, args, result_path, presentation, card, work, out, plan=None):
     """Step 5: Result, checkpoint, one bundle, its check, the page, the third-party check."""
     sealed = work / "result-sealed.json"
     built = run(ctl, "book", "result", "build", "--profile", args.profile, "--result", str(result_path),
-                "--out", str(sealed))
+                "--out", str(sealed), *(["--plan", str(plan)] if plan else []))
     record_id = built.get("record_id")
     if not record_id:
         raise EvidenceUnavailable("book result build printed no record_id")
@@ -298,7 +358,6 @@ def main(argv):
     ap.add_argument("--title", default=None)
     ap.add_argument("--period-label", default="all cases on the shelf")
     args = ap.parse_args(argv)
-    args.card = args.card or None
     spec = json.loads(args.spec.read_text())
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)
@@ -306,13 +365,15 @@ def main(argv):
     import os
     os.environ["JEV_JUDGE_BACKEND"] = "mock" if args.judge_backend == "mock" else "jev"
     try:
-        final, records, bodies, pin = collect(args.capsulectl, args, spec, work)
+        final, records, bodies, pin, days = collect(args.capsulectl, args, spec, work)
         log.update(case_set=final["set"], cases=len(records), judge_pin_digest=pin)
         document, skipped = build_document(spec, args, final, records, bodies, pin)
         log["cases_skipped"] = skipped
+        plan = calendar(args.capsulectl, args, spec, document, days, work)
+        log["calendar"] = "rows appended" if plan else "none (no calendar view declared, or no `book record append`)"
         result_path, presentation, card = wire(args, args.spec, document, work)
         log.update(publish_report(args.capsulectl, args, result_path, presentation, card or "outcome", work,
-                                  args.out / "report.html"))
+                                  args.out / "report.html", plan))
     except (EvidenceUnavailable, RollupError, KeyError, TypeError) as e:
         log["evidence_unavailable"] = str(e) if not isinstance(e, (KeyError, TypeError)) else f"malformed input: missing or mistyped {e}"
         print(json.dumps(log, indent=2))

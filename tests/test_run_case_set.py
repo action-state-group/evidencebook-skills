@@ -50,15 +50,17 @@ if verb == ["profile", "show"]:
     out({"Operator": "tau2-demo"})
 if verb == ["book", "case", "set", "seal"]:
     mode = opts["--payloads"]
-    if mode == "selected" and st.get("refuse_selected"):
+    if st.get("refuse_seal"):
         sys.stderr.write("case bundles 9.4 MiB leave no room under 8 MiB; narrower: --cases person=<id>\n")
         sys.exit(1)
     cases = []
     for case, recs in sorted(st["books"].items()):
         rid = h(f"{case}|{len(recs)}|{mode}")
-        if mode == "selected":
-            st["bundles"][rid] = {"bundle_kind": "evidence-bundle/v2",
-                                  "disclosures": {r["capsule_id"]: {"agent_input": r["body"]} for r in recs}}
+        st["bundles"][rid] = {"bundle_kind": "evidence-bundle/v2",
+                              "records": [{"capsule_id": r["capsule_id"], "action_id": r["action_id"],
+                                           "timestamp": "2026-12-02T00:00:00Z",
+                                           "provenance_mode": {"source_asserted_at": r.get("day", "2026-12-02") + "T10:00:00Z"}}
+                                          for r in recs]}
         cases.append({"case": case, "log_id": "p/case/" + case, "entries": len(recs), "record": rid})
     out({"set": h("set|" + "|".join(c["record"] for c in cases)), "cases": cases, "payloads": mode,
          "selection": opts["--cases"]})
@@ -66,6 +68,10 @@ if verb == ["get"]:
     cid = opts["--capsule-id"]
     if cid in st["bundles"]:
         out({"artifacts": [{"name": "payload-1", "content": st["bundles"][cid]}]})
+    for recs in st["books"].values():
+        for r in recs:
+            if r["capsule_id"] == cid:
+                out({"artifacts": [{"name": "payload", "content": r["body"]}]})
     sys.stderr.write("no payload\n"); sys.exit(1)
 if verb == ["book", "case", "publish"]:
     req = json.load(open(opts["--request"]))
@@ -74,8 +80,16 @@ if verb == ["book", "case", "publish"]:
     if not any(r["capsule_id"] == cid for r in book):
         book.append({"capsule_id": cid, "action_id": req["capsule"]["ActionID"], "body": req["payload"]})
     out({"capsule_id": cid})
+if argv[:3] == ["book", "record", "append"]:
+    if "--help" in argv:
+        out({})
+    row = {"kind": argv[3], "at": opts["--at"], "case": opts.get("--case-id"), "verdict": opts.get("--verdict")}
+    if row not in st["rows"]:
+        st["rows"].append(row)
+    out({"book_id": "p", "seq": 100 + len(st["rows"]), "record_id": h(json.dumps(row))})
 if verb == ["book", "result", "build"]:
     doc = json.load(open(opts["--result"]))
+    st["plans"].append(json.load(open(opts["--plan"])) if "--plan" in opts else None)
     st["results"].append(doc)
     json.dump(doc, open(opts["--out"], "w"))
     out({"record_id": h(json.dumps(doc, sort_keys=True))})
@@ -110,6 +124,10 @@ json.dump({"answers": {c["id"]: ans for c in req["clauses"]}}, sys.stdout)
 '''
 
 
+DAYS = ("2026-11-30", "2026-12-01", "2026-12-01")
+AIRLINE = ROOT / "packs" / "airline-support-outcomes" / "compiled" / "compiled.json"
+
+
 def conversation(task_id):
     return {"case": {"benchmark": "tau2", "domain": "airline", "task_id": str(task_id), "trial": 0},
             "agent_interaction": {"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]},
@@ -130,9 +148,9 @@ class CaseSetRun(unittest.TestCase):
         for n in range(3):
             body = conversation(n)
             self.books[f"urn:tau2:airline:task-{n}:trial-0"] = [
-                {"capsule_id": hashlib.sha256(json.dumps(body).encode()).hexdigest(),
+                {"capsule_id": hashlib.sha256(json.dumps(body).encode()).hexdigest(), "day": DAYS[n],
                  "action_id": f"urn:tau2:airline:task-{n}:trial-0", "body": body}]
-        self.save({"books": self.books, "bundles": {}, "results": [], "checkpoints": 0})
+        self.save({"books": self.books, "bundles": {}, "results": [], "checkpoints": 0, "rows": [], "plans": []})
         self.count = self.dir / "judge-calls.txt"
         os.environ["FAKE_STATE"], os.environ["JUDGE_COUNT"] = str(self.state), str(self.count)
         self.addCleanup(os.environ.pop, "FAKE_STATE", None)
@@ -147,8 +165,10 @@ class CaseSetRun(unittest.TestCase):
     def calls(self):
         return len(self.count.read_text().splitlines()) if self.count.exists() else 0
 
+    spec = SPEC
+
     def run_case_set(self, out, *extra, model="test-judge/1"):
-        argv = ["--profile", "p", "--spec", str(SPEC), "--capsulectl", str(self.dir / "capsulectl"),
+        argv = ["--profile", "p", "--spec", str(self.spec), "--capsulectl", str(self.dir / "capsulectl"),
                 "--judge-cmd", f"{sys.executable} {self.dir / 'judge.py'}", "--judge-model-id", model,
                 "--date", "2026-12-02", "--generated-at", "2026-12-02T23:59:59Z",
                 "--out", str(self.dir / out), "--holder-checkpoint-key", KEY, *extra]
@@ -238,25 +258,15 @@ class CaseSetRun(unittest.TestCase):
         self.assertEqual(log["cases_skipped"], [])
         self.assertEqual(len(self.load()["results"][-1]["claims"]), 27)
 
-    def test_a_size_refused_selected_seal_stops_the_run_and_judges_nothing(self):
+    def test_a_size_refused_seal_stops_the_run_and_judges_nothing(self):
         st = self.load()
-        st["refuse_selected"] = True
+        st["refuse_seal"] = True
         self.save(st)
         code, log = self.run_case_set("run")
         self.assertEqual(code, 2)
         self.assertIn("narrower", log["evidence_unavailable"])
         self.assertEqual(self.calls(), 0)
         self.assertEqual(self.load()["results"], [])
-
-    def test_cases_on_two_days_still_make_one_valid_result(self):
-        # The day a case was committed does not split the Result: one case_set is cited whole.
-        for n, day in enumerate(("2026-11-30", "2026-12-01", "2026-12-01")):
-            book = self.load()
-            book["books"][f"urn:tau2:airline:task-{n}:trial-0"][0]["body"]["provenance"] = {"imported_at": day}
-            self.save(book)
-        code, log = self.run_case_set("run")
-        self.assertEqual(code, 0, log)
-        self.assertEqual(len(self.load()["results"]), 1)
 
     def test_a_conversationless_case_book_is_refused(self):
         st = self.load()
@@ -270,6 +280,36 @@ class CaseSetRun(unittest.TestCase):
         doc = {"claims": [{"id": f"tau2:x{CASE_SEPARATOR}c", "evidence": [], "presentation": {"evidence": []}}]}
         with self.assertRaises(EvidenceUnavailable):
             run_case_set.cite_case_bundles(doc, {}, "s" * 64)
+
+
+class CalendarRows(unittest.TestCase):
+    """A pack that declares a calendar view gets its rows, dated by the day each case happened on, and
+    the Result is built over the dataset plan that selects them; cases on two days stay one Result."""
+    run_case_set = CaseSetRun.run_case_set
+    setUp = CaseSetRun.setUp
+    save, load, calls = CaseSetRun.save, CaseSetRun.load, CaseSetRun.calls
+    spec = AIRLINE
+
+    def test_rows_are_dated_by_the_days_of_the_cases_and_the_result_cites_a_plan(self):
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 0, log)
+        st = self.load()
+        self.assertEqual(len(st["results"]), 1, "cases on two days are still one Result")
+        self.assertEqual(log["calendar"], "rows appended")
+        runs = sorted(r["at"] for r in st["rows"] if r["kind"] == "daily-run")
+        self.assertEqual(runs, ["2026-11-30T23:59:59Z", "2026-12-01T23:59:59Z"])
+        cases = sorted((r["at"][:10], r["case"]) for r in st["rows"] if r["kind"] == "case")
+        self.assertEqual([d for d, _ in cases], ["2026-11-30", "2026-12-01", "2026-12-01"])
+        window = [n for n in st["plans"][0]["nodes"] if n["operator"] == "traditional.window"][0]["params"]
+        self.assertEqual((window["from"], window["to"]), ("2026-11-30", "2026-12-01"))
+        self.assertRegex(st["plans"][0]["header"]["planner_id"], r"^(local|remote):[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+    def test_a_pack_without_a_calendar_view_builds_no_plan(self):
+        self.spec = SPEC
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.load()["plans"], [None])
+        self.assertEqual(self.load()["rows"], [])
 
 
 if __name__ == "__main__":
