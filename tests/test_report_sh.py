@@ -98,6 +98,8 @@ elif argv[:3] == ["book", "report", "build"]:
         print("--receipts" if os.environ.get("STUB_NO_CHARTS") else "--receipts --charts")
         sys.exit(0)
     if "--charts" in argv:
+        if os.environ.get("STUB_REFUSE_CHARTS"):
+            sys.exit(os.environ["STUB_REFUSE_CHARTS"])
         shutil.copy(opt("--charts"), os.path.join(cap, "charts.json"))
     shutil.copy(opt("--presentation"), os.path.join(cap, "page-presentation.json"))
     open(opt("--out"), "w").write("<html></html>")
@@ -244,6 +246,23 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertFalse((self.capture / "charts.json").exists())
         self.assertIn("has no --charts", proc.stderr)
+
+    def test_a_viewer_that_refuses_the_window_gets_a_page_without_the_calendar_and_a_warning(self):
+        self.calendar_pack()
+        refusal = "charts[0]: the filled view is refused: view-window-not-months: 2026-10-01 to 2026-10-01"
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", env_extra={"STUB_REFUSE_CHARTS": refusal})
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertTrue((self.tmp / "report.html").exists())
+        self.assertIn("cannot draw the calendar", proc.stderr)
+        self.assertFalse((self.capture / "charts.json").exists())
+
+    def test_any_other_chart_refusal_stops_the_run(self):
+        self.calendar_pack()
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01",
+                               env_extra={"STUB_REFUSE_CHARTS": "chart-unsupported-member: /usermeta/capsule/values"})
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("chart-unsupported-member", proc.stderr)
+        self.assertFalse((self.tmp / "report.html").exists())
 
     def test_no_chart_views_are_passed_without_the_calendar_plan(self):
         proc = self.run_report("--date", "2026-10-01", days="2026-10-01")  # the stub pack declares no calendar

@@ -518,7 +518,7 @@ json.dump({'title': json.load(open(sys.argv[1]))['view']['title']}, open(sys.arg
 
 mkdir -p "$(dirname "$OUT")"
 # A sealed page is built in the run directory and reaches --out only once it checks.
-PAGE=$OUT REPORT_EXTRA=() WORDING_ARGS=() RECEIPTS_ARGS=()
+PAGE=$OUT REPORT_EXTRA=() WORDING_ARGS=() RECEIPTS_ARGS=() CHARTS_ARGS=()
 if [[ "$RECEIPTS_GIVEN" -eq 1 ]]; then RECEIPTS_ARGS=(--receipts "$RECEIPTS"); fi
 if [[ -n "$WORDING" ]]; then WORDING_ARGS=(--wording "$WORDING" --wording-digest "$WORDING_DIGEST"); fi
 if [[ "$SEAL" -eq 1 ]]; then PAGE="$WORK/report.html"; REPORT_EXTRA+=(--seal); fi
@@ -528,16 +528,31 @@ if [[ "$SEAL" -eq 1 ]]; then PAGE="$WORK/report.html"; REPORT_EXTRA+=(--seal); f
 if [[ ${#PLAN_ARGS[@]} -gt 0 ]]; then
   if python3 "$REPO/scripts/calendar_rows.py" charts --spec "$SPEC" --out "$WORK/charts.json"; then
     if "$CAPSULECTL" book report build --help 2>&1 | grep -q -e '--charts'; then
-      REPORT_EXTRA+=(--charts "$WORK/charts.json")
+      CHARTS_ARGS=(--charts "$WORK/charts.json")
     else
       echo "report.sh: $CAPSULECTL's 'book report build' has no --charts; the page is built without the calendar" >&2
     fi
   fi
 fi
-step "capsulectl book report build: render $PAGE (--card $CARD${REPORT_EXTRA[@]+ ${REPORT_EXTRA[*]}})"
-"$CAPSULECTL" book report build --profile "$PROFILE" --bundle "$BUNDLE" --card "$CARD" \
-  --presentation "$PRESENTATION_FILE" --out "$PAGE" ${REPORT_EXTRA[@]+"${REPORT_EXTRA[@]}"} \
-  ${WORDING_ARGS[@]+"${WORDING_ARGS[@]}"} ${RECEIPTS_ARGS[@]+"${RECEIPTS_ARGS[@]}"} | tee "$WORK/report-build.json"
+step "capsulectl book report build: render $PAGE (--card $CARD${REPORT_EXTRA[@]+ ${REPORT_EXTRA[*]}}${CHARTS_ARGS[@]+ ${CHARTS_ARGS[*]}})"
+build_page() {
+  "$CAPSULECTL" book report build --profile "$PROFILE" --bundle "$BUNDLE" --card "$CARD" \
+    --presentation "$PRESENTATION_FILE" --out "$PAGE" ${REPORT_EXTRA[@]+"${REPORT_EXTRA[@]}"} \
+    ${WORDING_ARGS[@]+"${WORDING_ARGS[@]}"} ${RECEIPTS_ARGS[@]+"${RECEIPTS_ARGS[@]}"} "$@"
+}
+if ! build_page ${CHARTS_ARGS[@]+"${CHARTS_ARGS[@]}"} 2>"$WORK/report-build.err" | tee "$WORK/report-build.json"; then
+  cat "$WORK/report-build.err" >&2
+  # A viewer that only draws whole-month calendar windows (capsule-viewer#819 lifts it) refuses a week or
+  # an open month: the page is then built without the calendar, and says so; any other refusal stops the run.
+  if [[ ${#CHARTS_ARGS[@]} -gt 0 ]] && grep -q "view-window-not-months" "$WORK/report-build.err"; then
+    echo "report.sh: this capsulectl's viewer cannot draw the calendar over ${DATES[0]} to $LAST_DATE (view-window-not-months); the page is built without it" >&2
+    build_page 2>"$WORK/report-build.err" | tee "$WORK/report-build.json" || { cat "$WORK/report-build.err" >&2; fail "book report build failed"; }
+  else
+    fail "book report build failed"
+  fi
+else
+  cat "$WORK/report-build.err" >&2
+fi
 [[ -f "$PAGE" ]] || fail "report.html was not written"
 
 if [[ "$SEAL" -eq 1 ]]; then
