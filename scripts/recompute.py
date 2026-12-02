@@ -1012,7 +1012,7 @@ def applies_gate(clause):
     if classification is None:
         # Sherlock2 (buzz 3e0d0751, 2026-12-02): nobody has declared it, so the row says not applicable and why, never met.
         return {"verdict": "out_of_scope", "gate": True,
-                "rationale": "not applicable (Art 6(2)): this row binds high-risk systems only, and no classification "
+                "rationale": "not applicable: this row binds high-risk systems only, and no classification "
                              "has been declared, so it is not treated as applying"}
     if classification != "not_high_risk":
         raise ValueError(f"clause {clause.get('id')!r} is gated by applies_if high_risk but its declared "

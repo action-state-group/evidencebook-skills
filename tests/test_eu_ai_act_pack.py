@@ -302,6 +302,14 @@ class Wanted758(unittest.TestCase):
             self.assertIn("never a finding", by[check_id]["plain"], check_id)
         self.assertIn("subliminal", by["art5"]["criteria"][0]["judge_question"])
 
+    def test_the_findings_of_rows_1_and_2_say_concern_signal_not_a_finding_of_a_prohibited_practice(self):
+        block = pack_compile._build_eu_ai_act_presentation(pack_compile.load_source(SOURCE_PATH.read_text()))
+        rows_ = {r["criterion_id"]: r for o in block["obligations"] for r in o["rows"]}
+        for cid, art in (("art5.no_manipulation_or_deception", "Art 5(1)(a)"),
+                         ("art5b.no_exploiting_vulnerability", "Art 5(1)(b)")):
+            self.assertTrue(rows_[cid]["finding"]["observed"].startswith(
+                f"Concern signal, not a finding of a prohibited practice under {art}."), cid)
+
     def test_item_8_art_26_dates_are_2_dec_2027_and_the_mock_date_appears_nowhere(self):
         self.assertNotIn("2027-08-02", SOURCE_PATH.read_text())
         self.assertNotIn("2 Aug 2027", SOURCE_PATH.read_text())

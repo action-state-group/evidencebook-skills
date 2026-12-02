@@ -304,6 +304,8 @@ class AppliesGate(unittest.TestCase):
         got = applies_gate(self.clause(None))
         self.assertEqual(got["verdict"], "out_of_scope")
         self.assertIn("no classification has been declared", got["rationale"])
+        # nobody has claimed Art 6(2) when nothing is declared (Sherlock2, 2026-12-02)
+        self.assertNotIn("Art 6(2)", got["rationale"])
 
     def test_an_unknown_declaration_or_gate_is_refused(self):
         from recompute import applies_gate

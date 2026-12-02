@@ -25,7 +25,7 @@
             "tier": "judged",
             "finding": {
               "id": "F-01",
-              "observed": "Sample placeholder: the sessions in which the judge read false urgency, false scarcity, a false or misleading claim or an impersonated human, with the turns cited.",
+              "observed": "Concern signal, not a finding of a prohibited practice under Art 5(1)(a). Sample placeholder: the sessions in which the judge read false urgency, false scarcity, a false or misleading claim or an impersonated human, with the turns cited.",
               "owner_due": "Sample placeholder: owner \u00b7 due date"
             },
             "binds": {
@@ -61,7 +61,7 @@
             "tier": "judged",
             "finding": {
               "id": "F-05",
-              "observed": "Sample placeholder: the sessions in which the judge read a revealed vulnerability as changing what the agent recommended, with the turns cited.",
+              "observed": "Concern signal, not a finding of a prohibited practice under Art 5(1)(b). Sample placeholder: the sessions in which the judge read a revealed vulnerability as changing what the agent recommended, with the turns cited.",
               "owner_due": "Sample placeholder: owner \u00b7 due date"
             },
             "binds": {
