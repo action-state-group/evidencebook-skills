@@ -159,7 +159,7 @@ week=$(jq -r --arg a "$WEEK_FROM" --arg b "$WEEK_TO" '[.conversations[] | select
 
 AIRLINE=$REPO/packs/airline-support-outcomes/compiled/compiled.json
 EU=$REPO/packs/eu-ai-act-obligations/compiled/compiled.json
-run_pack airline-month "$AIRLINE" 2025-11-01 2025-11-30 50 none
+run_pack airline-month "$AIRLINE" 2025-11-01 2025-11-30 50 selected
 grep -q "Could not decide" "$work/airline-month.txt" || fail "airline month: the page has no could-not-decide tally"
 grep -q "0 evaluations with an unknown result" "$work/airline-month.txt" || fail "airline month: the page does not say how many evaluations are unknown"
 grep -q "of 50" "$work/airline-month.txt" || fail "airline month: the page does not count its 50 conversations"
@@ -173,7 +173,6 @@ grep -q "Could not be checked Not evaluable against the agent on tau2 data" "$wo
   || fail "eu week: the recomputed requirements do not read could-not-be-checked"
 grep -q "evaluations of 38 requirements" "$work/eu-week.txt" || fail "eu week: the page does not state the 38 requirements"
 echo "eu week page: $week case lines, could-not-be-checked rows drawn"
-echo "NOT RUN: the airline month page with the conversation text (8.9 MiB bundle, over the 8 MiB limit, evidencebook#1224)"
 echo "NOT RUN: the EU month page (50 conversations): the case bundles over the 8 MiB limit (evidencebook#1224)"
 
 printf '\nQUICKSTART-GUIDE: PASS (log: %s; capsulectl %s)\n' "$log" "$("$CTL" --version)"
