@@ -1418,7 +1418,7 @@ def ard_seller_activity() -> None:
     elif ruled and _card_lags(card, len(entered)):
         # the checkpoint is later than the ruling's entry and the card still holds the dispute open (#727): only what
         # the card's own counts show is said, never why
-        print("  A ruling above is not on this card yet, so the card's open count still includes that dispute.")
+        print("  A ruling shown above is not on this card yet, so the card still counts that dispute as open.")
     print("  " + screens.own_sample_note(sel.name, flow.deals_made(sel.party), _real()))
 
 

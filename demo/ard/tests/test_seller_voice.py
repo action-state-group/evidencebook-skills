@@ -279,7 +279,7 @@ LAG = ("A ruling above was entered after that checkpoint, and Action State's wit
        "this card does not count it yet.")
 
 
-NOT_ON_CARD = "A ruling above is not on this card yet, so the card's open count still includes that dispute."
+NOT_ON_CARD = "A ruling shown above is not on this card yet, so the card still counts that dispute as open."
 
 
 @pytest.mark.parametrize("entered,stamped,lags", [

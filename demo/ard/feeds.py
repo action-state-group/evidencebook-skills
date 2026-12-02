@@ -197,7 +197,7 @@ def _folded(opening: str, hs: list[Hash], witness: str, backlog: bool = False) -
             line += f"; {len(waiting)} waiting" + (f" ({nos})" if nos else "")
         return line + "."
     parts = []
-    for name, group in (("sent, no time-stamp back yet", [h for h in hs if not h.taken and h.tried]),
+    for name, group in (("sent with no time-stamp back yet", [h for h in hs if not h.taken and h.tried]),
                         ("waiting to send", [h for h in hs if not h.taken and not h.tried])):
         if group:
             nos = _nos(group)
@@ -282,7 +282,7 @@ HEADINGS = {
                "record), and it signs back the time it saw that hash. The names are this demo's labels: the witness "
                "sees only each book's key and log id. A stamp a deal step asks for gets its own line; each party's "
                "routine stamps share one line per party at the bottom, and so do stamps cut again while the witness "
-               "was slow to take one.",
+               "was slow.",
     "rail": "The payment rail, as the buyer's agent reports each invoice and payment.",
     "countersigner": "The countersigner, as each party's book reports it: a party sends it its own records of one deal "
                      "as digests with their seal times, and for each of its own payments whether it sent or received "
