@@ -485,7 +485,7 @@ def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, st
     assert "or more" not in text and "100,000 msat" in text  # the owner's own page says the deal's own price (#674)
 
 
-def live_listed(n: int, role="buyer", key="ab" * 32):
+def live_listed(n: int, role="seller", key="ab" * 32):
     """One deal as the live ``deal list --json`` prints it (evidencebook capsulectl deal_list.go): the summary says "not
     recorded" and no amount for every live x-deal-v1 deal, and the counterparty is known by key (#674 hand run of 1a63e02)."""
     return {**listed(n, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z", role=role), "state": "open", "version": "x-deal-v1",
@@ -558,7 +558,7 @@ class Book:
 
 def test_the_sealed_details_are_read_where_the_receipt_reads_them_674(tmp_path):
     book = Book(tmp_path, owed={"amount_minor": 2000, "currency": "BTC"})
-    got, key = pages._sealed_details(book, [deal(1, role="bought")], [live_listed(1)], None), deal(1)["deal"]
+    got, key = pages._sealed_details(book, [deal(1, role="bought")], [live_listed(1, role="buyer")], None), deal(1)["deal"]
     assert got == {key: {"msat": 2000, "name": "Alder Print Co."}}  # the name alone, not "(alder.test)"
     # a seller's book holds no buyer name: its row has the price and the key reference only
     seller = pages._sealed_details(book, [deal(1, role="provided")], [live_listed(1, role="seller")], None)
@@ -567,7 +567,7 @@ def test_the_sealed_details_are_read_where_the_receipt_reads_them_674(tmp_path):
 
 def test_the_sealed_details_leave_out_what_cannot_be_read_and_log_it_674(tmp_path):
     key = deal(1)["deal"]
-    args = ([deal(1, role="bought")], [live_listed(1)], None)
+    args = ([deal(1, role="bought")], [live_listed(1, role="buyer")], None)
     assert pages._sealed_details(Book(tmp_path, refuse=True), *args) == {key: {"name": "Alder Print Co."}}
     assert pages._sealed_details(Book(tmp_path, owed={"amount_minor": 2000}, verdict="INVALID"), *args) == {key: {"msat": 2000}}
     refused = Book(tmp_path, refuse=True)
@@ -580,5 +580,5 @@ def test_the_sealed_details_leave_out_what_cannot_be_read_and_log_it_674(tmp_pat
 def test_a_sealed_sample_deal_is_skipped_674(tmp_path):
     before = pages._when(AT.format(30)).timestamp()
     book = Book(tmp_path, owed={"amount_minor": 2000, "currency": "BTC"})
-    listing = [{**live_listed(1), "opened_at": AT.format(10), "last_record_at": AT.format(10)}]
+    listing = [{**live_listed(1, role="buyer"), "opened_at": AT.format(10), "last_record_at": AT.format(10)}]
     assert pages._sealed_details(book, [deal(1, role="bought", at=AT.format(10))], listing, before) == {}
