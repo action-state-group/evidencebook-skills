@@ -239,8 +239,8 @@ PACK_VIEWS = {
             {"id": "adjudications_close", "mark": "diamond",
              "where": [("record_type", "adjudication"), ("statement.phase", "close")]},
         ],
-        "cofail": {"id": "failing", "where": [("record_type", "case"), ("statement.verdict", "not_met")],
-                   "key": "statement.requirement", "subject": "statement.session"},
+        # No co-failure view: it keys `case` rows by statement.requirement, and a case row is one per
+        # session (Sherlock2, evidencebook-skills#747), so a page with a not-met session would be refused.
         "wording": {
             "calendar.activity.one": "{n} session",
             "calendar.activity.other": "{n} sessions",
@@ -250,8 +250,6 @@ PACK_VIEWS = {
             "calendar.legend.good": "all, or all but one, met all",
             "calendar.legend.some": "some did not or are undecided",
             "calendar.legend.most": "most did not",
-            "cofail.failing.one": "{n} session did not meet at least one requirement",
-            "cofail.failing.other": "{n} sessions did not meet at least one requirement",
             "lane.routed.title": "Routed to a person",
             "lane.effects_unconfirmed.title": "Effects not confirmed",
             "lane.incident_flags.title": "Incident flags",
