@@ -34,12 +34,12 @@ Demo: **tau2** — evaluate a public benchmark (backfill a local book first) —
   anchorable to a public **witness**.
 - **capsulectl** — the CLI: seal / store / publish / list / verify / checkpoint.
 - **outcome-pack-author** — one skill, two steps: an agent drafts *value proposition →
-  `pack-source.yaml`* (criteria sourced independently of the transcript; the person
+  `pack-source.yaml`* (criteria the judge can decide from the conversation and its reference files; the person
   edits it), then `pack_compile.py` and `evidence_contract.py` compile it with no model.
   `report.sh` judges every case with the pinned judge and builds the report.
 
 *The interactions and the sealed clause reports are signed and re-verifiable; the
-desired outcome is sourced independently and its provenance recorded in the pack.*
+judge reads only the conversation and the pack's reference files (policy, booking database).*
 
 ---
 
@@ -58,8 +58,8 @@ value proposition + a named source of recorded runs
  sealed clause-report/v1 per criterion → day Result v0 → report.html  → checkpoint / witness
 ```
 
-The judge reads each case's transcript and the independently sourced reference files
-(here: the tau2 task scenario and the airline policy), never the agent's own account.
+The judge reads each case's conversation and the pack's two reference files
+(here: the airline policy and booking database). It is not given the task scenario.
 ---
 
 ## Setup 1/3 — toolchain (start from nothing)
@@ -76,7 +76,7 @@ brew install go git python3
 BIN="$(go env GOBIN)"; export PATH="$PATH:${BIN:-$(go env GOPATH)/bin}"
 ```
 
-No API key, no `pip install`: `capsulectl` generates the signing keys itself.
+No API key: `capsulectl` generates the signing keys itself. B3's compile step needs a Python venv with `requirements.txt` (pyyaml, rfc8785, jevals); `DEMO.md` B3 shows it, and `DAY` is the day B2 committed the cases.
 
 ---
 
@@ -125,8 +125,7 @@ This demo uses the **airline** domain (50 tasks).
 **Authoring input**
 - Value proposition: *"Give the customer a clear, empathetic service experience
   that fully resolves their request in a single interaction with minimal effort."*
-- Desired outcome = the tau2 task scenario, read by `task_id`, never seeing the
-  transcript. tau2's own reward is **not** used.
+- The judge sees the conversation and the airline policy; tau2's own reward is **not** used.
 
 **Drafted criteria** — the agent derives these from the value proposition; for this
 value prop they come out as, e.g.: `request_fully_resolved`, `no_repeat_asks`,
@@ -141,7 +140,7 @@ results/final/…_airline_…_4trials.json
 ├─ info           run metadata: agent llm, user-sim llm, domain, limits
 ├─ tasks[50]      the SCENARIOS + gold
 │    id ───────────────────────────────────────────────┐ (join key)
-│    user_scenario.instructions{reason_for_call,…}      │ → declared desired outcome
+│    user_scenario.instructions{reason_for_call,…}      │ → the task scenario (not given to the judge)
 │    evaluation_criteria{actions[],nl_assertions[],…}   │ → tau2 gold (not used)
 └─ simulations[200 = 50 tasks × 4 trials]  the RECORDED RUNS
      task_id ──────────────────────────────────────────┘  + trial  (unique per run)
@@ -270,6 +269,7 @@ You lead with the **value proposition**; the skill asks only for what it can't i
 Everything after that is a command:
 
 ```sh
+DAY=YYYY-MM-DD   # a closed day holding the cases (see DEMO.md B3); venv as in DEMO.md B3
 python3 "$EC/scripts/pack_compile.py" validate packs/tau2-customer-experience/pack-source.yaml
 python3 "$EC/scripts/pack_compile.py" compile packs/tau2-customer-experience/pack-source.yaml \
     --out packs/tau2-customer-experience/compiled
@@ -409,8 +409,7 @@ against a `capsule_id` they trust — offline, no key — and confirms **authors
 - Criteria are **drafted from the value proposition**, not a hand-checklist and not
   the benchmark's native score.
 - The **source interactions** and the **sealed reports** are signed, content-addressed
-  Capsules in a checkpointable book; the desired truth is sourced independently (its
-  provenance recorded, not necessarily signed).
+  Capsules in a checkpointable book; the judge's reference files are named in the pack.
 - The report **verifies offline** and can be **witnessed** on a public transparency log.
 
 Repos: `action-state-group/capsule-cli`, `action-state-group/evidencebook-skills`,

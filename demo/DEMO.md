@@ -129,10 +129,9 @@ the publish order — the shell glob over `task-*.json`, which is lexical (`task
 `task-1`, `task-10`, …, `task-2`), **not** `task_id` order — so the sequence number
 is not the task number; select a specific case by its capsule/`case.task_id`,
 not by assuming `seq == task`. `payload` is bound
-(`agent_input_digest`) and therefore authenticated. The desired outcome for judging
-is the task's declared `user_scenario.instructions`, which the judge reads
-independently from the dataset by `payload.case.task_id`. Neither it nor tau2's own
-`reward_info` (the benchmark's score, which the pack does not consume) is placed
+(`agent_input_digest`) and therefore authenticated. The judge reads the conversation and
+`airline-data/policy.md`; it is not given the task's declared `user_scenario.instructions`
+or tau2's own `reward_info`, and neither (the benchmark's score, which the pack does not consume) is placed
 in the bound payload.
 
 ### B3. Author, compile and judge the pack
@@ -144,15 +143,18 @@ cannot infer (where the runs are recorded, which reference files the judge reads
 `packs/tau2-customer-experience/pack-source.yaml` and shows its criteria in plain words for
 you to read and edit. The value proposition used here: *"Give the customer a clear,
 empathetic service experience that fully resolves their request in a single interaction
-with minimal effort."* The desired outcome is each task's declared
-`user_scenario.instructions`, read by `task_id`, plus `airline-data/policy.md`; never the
-transcript. tau2's own `reward_info` is not used.
+with minimal effort."* The judge sees each case's conversation and the airline policy
+(`airline-data/policy.md`, `airline-data/db.json`), so the criteria ask only what those can decide;
+it is not given the task's declared scenario, and tau2's own `reward_info` is not used.
 
 Everything after step 1 is a command. Check the source, compile it, and judge the 50 cases
 of the book B2 built (the cases' day must have ended, so seal them on a past day as
 `tests/fresh_env_outcomes.sh` does, or judge a day that has closed):
 
 ```sh
+# the scripts need pyyaml, rfc8785 and jevals
+python3 -m venv "$DEMO/venv" && "$DEMO/venv/bin/pip" install -q -r "$EC/requirements.txt" && export PATH="$DEMO/venv/bin:$PATH"
+DAY=YYYY-MM-DD   # the day B2 committed the cases (UTC); report.sh refuses a day that has not ended, so run this the next day
 python3 "$EC/scripts/pack_compile.py" validate packs/tau2-customer-experience/pack-source.yaml
 python3 "$EC/scripts/pack_compile.py" compile packs/tau2-customer-experience/pack-source.yaml \
     --out packs/tau2-customer-experience/compiled

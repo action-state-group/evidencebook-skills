@@ -34,10 +34,14 @@ Resolve, deriving first:
   `label`, `text`, `tier`). Derive the number the value proposition implies; do not invent checks to
   split what belongs together or merge distinct goals. Group by the outcome the person cares
   about, not by output features, and claim no proxy as measured time saved or risk reduced.
-- **The desired outcome is sourced independently of the transcript**: declared task criteria read by
-  case id, or evidence from an external system, never the agent's own account of what it did. Name
-  where it lives (file and key) and how it joins the case. If nothing independent exists, say so to
-  the person; do not write criteria from the transcript.
+- **What the judge can see, and so what a criterion can ask.** One judge call reads a case's
+  conversation (`agent_interaction.messages`) and two reference files, `policy` and `booking_db`
+  (`scripts/judges/jev_judge.py`, `_transcript_sample`; `scripts/run_daily.py`, `judge_reference_files`). It
+  is not given a task's declared scenario or any other per-case ground truth. So every criterion must be
+  decidable from the conversation and those files, and the independent source is the reference files, not
+  the agent's own account of what it did. If the value proposition needs a per-case source the judge is not
+  given, say so to the person and stop: do not write a criterion that quietly judges from the transcript
+  alone, and do not add the source yourself.
 - **Tier**: `judged` for a semantic call. `recomputed` only when the criterion's id
   (`<check>.<criterion>`) is already a key of `RECOMPUTE_CHECKS` in `scripts/recompute.py`, because
   the checker is chosen by that id and a `fold_id` alone does not make it run. Any other
@@ -47,7 +51,10 @@ Resolve, deriving first:
   comments explain each field. `pack_id`, `pack_version`, `rubric_version`, `outcome_statement`,
   `resolution_rule`, `counterparty` (a marked placeholder when the pack has none; `capsulectl close`
   requires one today), `checks` and the `judge` pin are required; the switches, `report` template,
-  `sample_policy` and `disclosure` follow that example.
+  `sample_policy` and `disclosure` follow that example. The reference files are the one place a path is
+  allowed: `judge.reference_files` with exactly the keys `policy` and `booking_db`, each relative to the
+  repository root with no `..`; without it the judge reads `airline-data/policy.md` and
+  `airline-data/db.json`.
   Pass `sample_policy` and `disclosure` through; do not choose what to withhold from a disclosure or invent a sampling rule
   (`docs/calibration-sampling-spec.md` owns it). Record no pack currency and fetch no newer pack.
 - **`scope.kind: after_the_fact`** is this skill's kind. A deal terms pack is
@@ -64,20 +71,21 @@ runs are recorded, read one record for its shape only, and check that it has tha
 - A benchmark or dataset not yet in a book enters through the existing backfill route
   (`demo/quickstart/tau2_reader.py rows`, then `capsulectl book backfill run`, then `tau2_reader.py
   cases`; the steps are in `tests/tau2_book.sh`). Do not stand up a book or backfill just to look.
-- Name the reference files the judge reads, explicitly, and who owns them.
-- A source in another shape, or with no independent reference, **stops here** with the reason. Do not
+- Name the two reference files the judge reads, explicitly, and who owns them; set `judge.reference_files`
+  to them unless they are the airline defaults.
+- A source in another shape, or whose criteria need a per-case reference the judge is not given, **stops here** with the reason. Do not
   write an adapter, and do not draft criteria the run cannot judge.
 
 Never infer the domain, dataset or source from the working directory or from the value proposition's
 wording. When the person gives only a value proposition, ask where the runs are recorded. Ignore
 `demo/` and any earlier pack or bundle as input; read `packs/airline-support-outcomes/pack-source.yaml`
-only as the field shape. Never put a profile name, date range, path or secret in the source.
+only as the field shape. Never put a profile name, date range or secret in the source, nor a path other than `judge.reference_files`.
 
 ### Write it, show it, check it
 
 Write the file where the person says, by default `packs/<pack_id>/pack-source.yaml` (compiled
 files then sit beside it in `compiled/`). Show the criteria in plain words (each check's question and
-each criterion's label and text, its tier, where the desired outcome comes from) and say it is theirs to
+each criterion's label and text, its tier, and which conversation facts or reference file it rests on) and say it is theirs to
 edit. Wait for their read-through; do not compile on silence.
 
 Check every draft and every later edit before it goes on:
