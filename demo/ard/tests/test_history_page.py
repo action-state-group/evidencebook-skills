@@ -467,8 +467,9 @@ def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, st
     #690), so only the countersign line and its count are pinned."""
     import re
     price = {"summary": {"amount": {"amount_minor": 100000, "currency": "BTC", "basis": "offer_terms"}}}
-    listing = [{**listed(n, AT.format(n), AT.format(n), role="buyer"), **price} for n in (1, 2)]
-    rows = view([deal(1, role="bought"), deal(2, role="bought")],
+    # the two deals are 20 seconds apart: a deal joins its listing only when the two pick each other alone (_joined)
+    listing = [{**listed(n, AT.format(n * 20), AT.format(n * 20), role="buyer"), **price} for n in (1, 2)]
+    rows = view([deal(1, role="bought", at=AT.format(20)), deal(2, role="bought", at=AT.format(40))],
                 countersigns={deal(2, role="bought")["deal"]: stamps[0], deal(1, role="bought")["deal"]: stamps[1]},
                 listing=listing, v5={"site": None, "disputes": {"open": 0, "decided": 0}})
     text = _drawn_text(rows, tmp_path)
@@ -512,3 +513,13 @@ def test_a_page_that_is_not_the_owners_sends_no_counterparty_674():
     listing = [{**listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z"), "summary": {"counterparty": "Alder Print Co."}}]
     rows = view([deal(1)], listing=listing)["rows"]  # no v5: the released viewer's page
     assert "counterparty" not in rows[0] and rows[0]["money"]
+
+
+def test_a_sample_row_never_carries_the_other_side_or_the_deals_price_even_when_its_listing_has_them_674():
+    # the viewer refuses `counterparty` on a sample row; a sample deal keeps the card's own band text
+    listing = [{**listed(1, AT.format(10), AT.format(10)), "summary": {"counterparty": "Alder Print Co.",
+               "amount": {"amount_minor": 2000, "currency": "BTC", "basis": "offer_terms"}}, "counterparty_key": "ab" * 32}]
+    row = pages.history_input([deal(1, at=AT.format(10))], name="Kestrel Print", built_at="2026-11-29T11:00:00Z", witnessed=None,
+                              listing=listing, sample_before=pages._when(AT.format(30)).timestamp(),
+                              v5={"site": None, "disputes": {"open": 0, "decided": 0}})["rows"][0]
+    assert row["sample"] is True and "counterparty" not in row and row["money"] == "100 sat or more"
