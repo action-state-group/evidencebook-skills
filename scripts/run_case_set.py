@@ -34,10 +34,9 @@ them, with a compiled pack contract, through the whole sequence and calls only c
     build --holder-checkpoint-key` and `book report coverage` (the third-party check).
 
 One Result over the whole selection, never one per day: a Result must cite every case of its
-case_set, so the calendar is drawn from the appended rows, not from per-day Results. Choosing the
-cases of a period waits on evidencebook#1219; until then --cases is all or person=ID. The whole
-selection must fit one bundle (8 MiB, about 44 EU cases at headers only; capsulectl refuses a larger
-one and names the size). --judge-backend defaults to mock (no model reads
+case_set, so the calendar is drawn from the appended rows, not from per-day Results. --from/--to choose the cases of a UTC period (evidencebook#1219). The whole
+selection must fit one bundle (8 MiB today, about 40 EU cases at headers only; capsulectl refuses a
+larger one and names the size; evidencebook#1224 is to raise it). --judge-backend defaults to mock (no model reads
 the conversation, and the sealed model id says so); live needs the coordinator's go.
 """
 
@@ -66,9 +65,11 @@ DEFAULT_JUDGE_CMD = f"python3 {REPO_ROOT / 'scripts' / 'judges' / 'jev_judge.py'
 DEVELOPER = "evidencebook-skills/run-case-set"
 
 
-def seal_set(ctl, profile, cases, payloads):
-    """`book case set seal`; returns its JSON (set, cases: [{case, log_id, record}], size)."""
-    return run(ctl, "book", "case", "set", "seal", "--profile", profile, "--cases", cases, "--payloads", payloads)
+def seal_set(ctl, profile, cases, payloads, period=None):
+    """`book case set seal`; returns its JSON (set, cases: [{case, log_id, record}], size). `period` is
+    (from, to), UTC dates both included: the cases whose first source row falls in it (evidencebook#1219)."""
+    return run(ctl, "book", "case", "set", "seal", "--profile", profile, "--cases", cases, "--payloads", payloads,
+               *(["--from", period[0], "--to", period[1]] if period else []))
 
 
 def bundle_of(ctl, profile, record_id):
@@ -218,7 +219,7 @@ def collect(ctl, args, spec, work):
     require_pin_for_judged_clauses(spec, pin)
     operator = run(ctl, "profile", "show", args.profile)["Operator"]
 
-    first = seal_set(ctl, args.profile, args.cases, "none")
+    first = seal_set(ctl, args.profile, args.cases, "none", args.period)
     if not first.get("cases"):
         raise EvidenceUnavailable("the shelf selection holds no case books")
     all_bodies, book_case_of, days = [], {}, {}
@@ -234,7 +235,7 @@ def collect(ctl, args, spec, work):
                          args.judge_cmd, judge_model_id, day, operator, work, REPO_ROOT, args.judge_timeout)
         all_bodies.extend(bodies)
         all_bodies.extend(new)
-    final = seal_set(ctl, args.profile, args.cases, "none")
+    final = seal_set(ctl, args.profile, args.cases, "none", args.period)
     records = {cid: next(e["record"] for e in final["cases"] if e["case"] == book) for cid, book in book_case_of.items()}
     return final, records, all_bodies, pin, days
 
@@ -277,8 +278,10 @@ def calendar(ctl, args, spec, document, days, work):
     for day in sorted(by_day):
         rows += calendar_rows.day_rows(day, {"claims": by_day[day]}, good)
     last = calendar_rows.append_rows(run, ctl, args.profile, rows, contract_ref)
-    plan = calendar_rows.dataset_plan(last["book_id"], last["seq"], min(by_day), max(by_day),
-                                      contract_ref, contract_ref)
+    # The calendar spans the whole period when one is given, so its empty days read "not run".
+    period = args.period or ()
+    first_day, last_day = min([*by_day, *period[:1]]), max([*by_day, *period[1:]])
+    plan = calendar_rows.dataset_plan(last["book_id"], last["seq"], first_day, last_day, contract_ref, contract_ref)
     # capsulectl's plan schema takes a planner_id of `local:` or `remote:` and [A-Za-z0-9_-]; calendar_rows.py
     # writes a `/` (reported to the lane that owns it), so this script states its own.
     plan["header"]["planner_id"] = "local:evidencebook-skills-run-case-set"
@@ -349,6 +352,11 @@ def main(argv):
     ap.add_argument("--holder-checkpoint-key", required=True,
                     help="the holder's checkpoint public key (64 hex), obtained independently of the bundle")
     ap.add_argument("--cases", default="all", help="the selection `case set seal` takes: all or person=ID")
+    ap.add_argument("--from", dest="period_from", default=None, metavar="YYYY-MM-DD",
+                    help="with --to: only the cases whose first source row is on or after this UTC date")
+    ap.add_argument("--to", dest="period_to", default=None, metavar="YYYY-MM-DD",
+                    help="with --from: only the cases whose first source row is on or before this UTC date; the "
+                         "report states the period and its calendar spans it")
     ap.add_argument("--capsulectl", default="capsulectl")
     ap.add_argument("--judge-backend", choices=("mock", "live"), default="mock")
     ap.add_argument("--judge-cmd", default=DEFAULT_JUDGE_CMD)
@@ -358,6 +366,9 @@ def main(argv):
     ap.add_argument("--title", default=None)
     ap.add_argument("--period-label", default="all cases on the shelf")
     args = ap.parse_args(argv)
+    if bool(args.period_from) != bool(args.period_to):
+        ap.error("--from and --to are given together")
+    args.period = (args.period_from, args.period_to) if args.period_from else None
     spec = json.loads(args.spec.read_text())
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)

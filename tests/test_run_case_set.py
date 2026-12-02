@@ -50,6 +50,7 @@ if verb == ["profile", "show"]:
     out({"Operator": "tau2-demo"})
 if verb == ["book", "case", "set", "seal"]:
     mode = opts["--payloads"]
+    st["seal_args"].append({k: v for k, v in opts.items() if k in ("--from", "--to", "--cases")})
     if st.get("refuse_seal"):
         sys.stderr.write("case bundles 9.4 MiB leave no room under 8 MiB; narrower: --cases person=<id>\n")
         sys.exit(1)
@@ -150,7 +151,7 @@ class CaseSetRun(unittest.TestCase):
             self.books[f"urn:tau2:airline:task-{n}:trial-0"] = [
                 {"capsule_id": hashlib.sha256(json.dumps(body).encode()).hexdigest(), "day": DAYS[n],
                  "action_id": f"urn:tau2:airline:task-{n}:trial-0", "body": body}]
-        self.save({"books": self.books, "bundles": {}, "results": [], "checkpoints": 0, "rows": [], "plans": []})
+        self.save({"books": self.books, "bundles": {}, "results": [], "checkpoints": 0, "rows": [], "plans": [], "seal_args": []})
         self.count = self.dir / "judge-calls.txt"
         os.environ["FAKE_STATE"], os.environ["JUDGE_COUNT"] = str(self.state), str(self.count)
         self.addCleanup(os.environ.pop, "FAKE_STATE", None)
@@ -303,6 +304,23 @@ class CalendarRows(unittest.TestCase):
         window = [n for n in st["plans"][0]["nodes"] if n["operator"] == "traditional.window"][0]["params"]
         self.assertEqual((window["from"], window["to"]), ("2026-11-30", "2026-12-01"))
         self.assertRegex(st["plans"][0]["header"]["planner_id"], r"^(local|remote):[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+    def test_a_period_goes_to_every_seal_and_the_calendar_spans_it(self):
+        code, log = self.run_case_set("run", "--from", "2026-11-28", "--to", "2026-12-03")
+        self.assertEqual(code, 0, log)
+        st = self.load()
+        self.assertEqual({(a["--from"], a["--to"]) for a in st["seal_args"]}, {("2026-11-28", "2026-12-03")})
+        self.assertEqual(len(st["seal_args"]), 2)
+        window = [n for n in st["plans"][0]["nodes"] if n["operator"] == "traditional.window"][0]["params"]
+        self.assertEqual((window["from"], window["to"]), ("2026-11-28", "2026-12-03"), "empty days read not run")
+
+    def test_a_period_needs_both_dates(self):
+        proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_case_set.py"), "--profile", "p", "--spec",
+                               str(SPEC), "--date", "2026-12-02", "--generated-at", "2026-12-02T23:59:59Z",
+                               "--out", str(self.dir / "x"), "--holder-checkpoint-key", KEY, "--from", "2026-11-28"],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("given together", proc.stderr)
 
     def test_a_pack_without_a_calendar_view_builds_no_plan(self):
         self.spec = SPEC
