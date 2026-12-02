@@ -84,10 +84,12 @@ if verb == ["book", "case", "publish"]:
 if argv[:3] == ["book", "record", "append"]:
     if "--help" in argv:
         out({})
-    row = {"kind": argv[3], "at": opts["--at"], "case": opts.get("--case-id"), "verdict": opts.get("--verdict")}
+    row = {"kind": argv[3], "at": opts["--at"], "case": opts.get("--case-id"), "verdict": opts.get("--verdict"),
+           "pack": opts.get("--pack")}
     if row not in st["rows"]:
         st["rows"].append(row)
-    out({"book_id": "p", "seq": 100 + len(st["rows"]), "record_id": h(json.dumps(row))})
+    # A row already held answers with the seq it was written at, as capsulectl does.
+    out({"book_id": "p", "seq": 100 + st["rows"].index(row), "record_id": h(json.dumps(row))})
 if verb == ["book", "result", "build"]:
     doc = json.load(open(opts["--result"]))
     st["plans"].append(json.load(open(opts["--plan"])) if "--plan" in opts else None)
@@ -298,12 +300,36 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(len(st["results"]), 1, "cases on two days are still one Result")
         self.assertEqual(log["calendar"], "rows appended")
         runs = sorted(r["at"] for r in st["rows"] if r["kind"] == "daily-run")
-        self.assertEqual(runs, ["2026-11-30T23:59:59Z", "2026-12-01T23:59:59Z"])
+        self.assertEqual(runs, ["2026-11-30T00:00:00Z", "2026-12-01T00:00:00Z"], "dated at the day's start, never in the future")
         cases = sorted((r["at"][:10], r["case"]) for r in st["rows"] if r["kind"] == "case")
         self.assertEqual([d for d, _ in cases], ["2026-11-30", "2026-12-01", "2026-12-01"])
         window = [n for n in st["plans"][0]["nodes"] if n["operator"] == "traditional.window"][0]["params"]
         self.assertEqual((window["from"], window["to"]), ("2026-11-30", "2026-12-01"))
         self.assertRegex(st["plans"][0]["header"]["planner_id"], r"^(local|remote):[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+    def test_rows_and_plan_are_scoped_to_this_case_set_and_read_through_the_highest_seq(self):
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 0, log)
+        st = self.load()
+        packs = {r["pack"] for r in st["rows"]}
+        self.assertEqual(len(packs), 1)
+        pack = packs.pop()
+        self.assertRegex(pack, r"^airline-support-outcomes.*\+[0-9a-f]{12}$")
+        nodes = {n["id"]: n for n in st["plans"][0]["nodes"]}
+        self.assertEqual(nodes["pack"]["params"]["where"], [{"field": "statement.pack", "equal": pack}])
+        self.assertEqual(nodes["population"]["params"]["through_seq"], 100 + len(st["rows"]) - 1)
+        code, log = self.run_case_set("again")  # every row is held now and answers with its old seq
+        self.assertEqual(code, 0, log)
+        st = self.load()
+        self.assertEqual(nodes["population"]["params"]["through_seq"], st["plans"][1]["nodes"][0]["params"]["through_seq"])
+
+    def test_a_case_day_is_the_utc_day_of_a_time_with_an_offset(self):
+        record = {"capsule_id": "c" * 64, "provenance_mode": {"source_asserted_at": "2026-12-01T23:30:00-06:00"}}
+        self.assertEqual(run_case_set.case_day({"records": [record]}, "c" * 64), "2026-12-02")
+        record["provenance_mode"]["source_asserted_at"] = "2026-12-02T01:30:00+05:00"
+        self.assertEqual(run_case_set.case_day({"records": [record]}, "c" * 64), "2026-12-01")
+        record["provenance_mode"]["source_asserted_at"] = "2026-12-01T10:00:00Z"
+        self.assertEqual(run_case_set.case_day({"records": [record]}, "c" * 64), "2026-12-01")
 
     def test_a_period_goes_to_every_seal_and_the_calendar_spans_it(self):
         code, log = self.run_case_set("run", "--from", "2026-11-28", "--to", "2026-12-03")

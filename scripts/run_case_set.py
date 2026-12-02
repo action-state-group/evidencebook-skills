@@ -42,6 +42,7 @@ the conversation, and the sealed model id says so); live needs the coordinator's
 
 import argparse
 import copy
+import datetime
 import json
 import pathlib
 import subprocess
@@ -121,8 +122,13 @@ def case_day(bundle, conv_id):
     for record in bundle.get("records") or []:
         if record.get("capsule_id") == conv_id:
             stated = (record.get("provenance_mode") or {}).get("source_asserted_at") or record.get("timestamp")
-            if isinstance(stated, str) and len(stated) >= 10:
-                return stated[:10]
+            if isinstance(stated, str):
+                try:
+                    when = datetime.datetime.fromisoformat(stated.replace("Z", "+00:00"))
+                except ValueError:
+                    break
+                # A time with an offset is the UTC day it falls on there; one with none is read as UTC.
+                return (when.astimezone(datetime.timezone.utc) if when.tzinfo else when).date().isoformat()
     raise EvidenceUnavailable(f"conversation Capsule {conv_id} states no time, so its day on the calendar is unknown")
 
 
@@ -258,7 +264,7 @@ def build_document(spec, args, final, records, bodies, pin):
     return cite_case_bundles(document, {c: r for c, r in records.items() if c in by_case}, final["set"]), skipped
 
 
-def calendar(ctl, args, spec, document, days, work):
+def calendar(ctl, args, spec, document, days, work, set_id):
     """The calendar's rows and the dataset plan the Result is built over (scripts/calendar_rows.py's own
     functions): each case's rows are dated by the day its conversation says, so the calendar shows the days
     the cases happened on and "not run" between them. Returns the plan's path, or None when the pack
@@ -274,17 +280,21 @@ def calendar(ctl, args, spec, document, days, work):
     by_day = {}
     for claim in document["claims"]:
         by_day.setdefault(days[claim["id"].split(CASE_SEPARATOR)[0]], []).append(claim)
-    rows = []
+    # Rows are tagged with this case set, so the plan selects exactly this selection's rows: an earlier run of
+    # another selection, or of a case judged otherwise, in the same book stays out of the calendar.
+    pack = f"{contract_ref}+{set_id[:12]}"
+    appended = []
     for day in sorted(by_day):
-        rows += calendar_rows.day_rows(day, {"claims": by_day[day]}, good)
-    last = calendar_rows.append_rows(run, ctl, args.profile, rows, contract_ref)
+        # Dated at the day's start, never its end: capsulectl refuses a row dated in the future, and a case of
+        # today is judged before today ends. The same day and verdict give the same row on a re-run.
+        for kind, _, statement in calendar_rows.day_rows(day, {"claims": by_day[day]}, good):
+            appended.append(calendar_rows.append_rows(run, ctl, args.profile, [(kind, f"{day}T00:00:00Z", statement)], pack))
+    # An append that finds its row held returns the older seq, so the plan reads through the highest of all.
+    last = max(appended, key=lambda a: a["seq"])
     # The calendar spans the whole period when one is given, so its empty days read "not run".
     period = args.period or ()
     first_day, last_day = min([*by_day, *period[:1]]), max([*by_day, *period[1:]])
-    plan = calendar_rows.dataset_plan(last["book_id"], last["seq"], first_day, last_day, contract_ref, contract_ref)
-    # capsulectl's plan schema takes a planner_id of `local:` or `remote:` and [A-Za-z0-9_-]; calendar_rows.py
-    # writes a `/` (reported to the lane that owns it), so this script states its own.
-    plan["header"]["planner_id"] = "local:evidencebook-skills-run-case-set"
+    plan = calendar_rows.dataset_plan(last["book_id"], last["seq"], first_day, last_day, contract_ref, pack)
     path = work / "calendar-plan.json"
     path.write_text(json.dumps(plan, indent=2))
     return path
@@ -380,7 +390,7 @@ def main(argv):
         log.update(case_set=final["set"], cases=len(records), judge_pin_digest=pin)
         document, skipped = build_document(spec, args, final, records, bodies, pin)
         log["cases_skipped"] = skipped
-        plan = calendar(args.capsulectl, args, spec, document, days, work)
+        plan = calendar(args.capsulectl, args, spec, document, days, work, final["set"])
         log["calendar"] = "rows appended" if plan else "none (no calendar view declared, or no `book record append`)"
         result_path, presentation, card = wire(args, args.spec, document, work)
         log.update(publish_report(args.capsulectl, args, result_path, presentation, card or "outcome", work,
