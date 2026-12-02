@@ -110,6 +110,7 @@ def test_no_step_tells_the_guest_to_click_submit():
     """#679: with Claude Code ACP every question is a typed answer, so no step says "Submit"; the form's button is
     named only as "the form's button" for a provider that draws one."""
     assert "Submit" not in RUNBOOK
+    assert "cannot see or answer" not in RUNBOOK  # Maya's agent does see a typed question (Sherlock2): only the answer is the guest's
     assert "dialog" not in RUNBOOK.split("\n## Troubleshooting\n")[0]  # a guest sees questions (Sherlock2); item 8 is the terminal's
     for n in (2, 6, 7, 14):
         assert "and Submit" not in _run(n)

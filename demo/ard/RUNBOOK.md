@@ -105,7 +105,7 @@ Every step names the window to type in (Cmd+` moves between windows). A step can
 - A question appears in that window's chat and you answer it by typing. Maya shows the question's words and the exact reply that says yes (for example "To answer Buy anyway, type exactly: Buy anyway"): type it as your next message, or the other answer exactly (Cancel or Don't buy). Any other reply changes nothing and the question stays open; capitals, spaces and a closing full stop do not matter.
 - If your Goose draws the question as a form instead (some other providers do), pick your answer in the form and send it with the form's button.
 - A form waits 5 minutes and a typed reply 10; after that the safe choice stands and Maya says nothing was paid: ask for the step again.
-- Only an answer given in the window counts, and the window's agent cannot see or answer a question. Run these steps yourself: an agent with screen control could answer a question itself.
+- Only your own answer counts: the window's agent cannot answer the question for you. Run these steps yourself: an agent with screen control could type an answer itself.
 - A receipt or card page opens in your browser. If Maya prints a file path instead ("written (not opened): <path>"), open that path in your browser.
 
 ### Run 1. Maya's window: the opening line
