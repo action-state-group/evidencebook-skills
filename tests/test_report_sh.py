@@ -101,6 +101,8 @@ elif argv[:3] == ["book", "report", "build"]:
         if os.environ.get("STUB_REFUSE_CHARTS"):
             sys.exit(os.environ["STUB_REFUSE_CHARTS"])
         shutil.copy(opt("--charts"), os.path.join(cap, "charts.json"))
+    if "--charts" not in argv and os.environ.get("STUB_REFUSE_PLAIN"):
+        sys.exit(os.environ["STUB_REFUSE_PLAIN"])
     shutil.copy(opt("--presentation"), os.path.join(cap, "page-presentation.json"))
     open(opt("--out"), "w").write("<html></html>")
     print("{}")
@@ -269,6 +271,15 @@ class ReportShJudgedPath(unittest.TestCase):
                                env_extra={"STUB_REFUSE_CHARTS": "chart-unsupported-member: /usermeta/capsule/x-other"})
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("chart-unsupported-member", proc.stderr)
+        self.assertFalse((self.tmp / "report.html").exists())
+
+    def test_a_failing_rebuild_without_the_calendar_stops_the_run(self):
+        self.calendar_pack()
+        refusal = "charts[0]: the filled view is refused: view-window-not-months: 2026-10-01 to 2026-10-01"
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01",
+                               env_extra={"STUB_REFUSE_CHARTS": refusal, "STUB_REFUSE_PLAIN": "page-render-failed: second build"})
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("page-render-failed: second build", proc.stderr)
         self.assertFalse((self.tmp / "report.html").exists())
 
     def test_no_chart_views_are_passed_without_the_calendar_plan(self):
