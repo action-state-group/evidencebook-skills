@@ -23,6 +23,7 @@ SHARED = [
     "packs/airline-support-outcomes/compiled/compiled.json",
     "packs/eu-ai-act-obligations/compiled/compiled.json",
     "--holder-checkpoint-key",
+    "install --quiet pyyaml rfc8785 jsonschema jevals==0.1.4",
     "--seal",
     "book report check --profile tau2 --page",
     "book case list --profile tau2",

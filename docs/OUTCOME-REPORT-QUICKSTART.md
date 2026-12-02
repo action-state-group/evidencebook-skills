@@ -89,8 +89,12 @@ verbs (`book case set seal`, `book result build`, `book report build`, ...) that
 $ git clone https://github.com/action-state-group/evidencebook-skills.git
 $ cd evidencebook-skills
 $ python3 -m venv .venv && . .venv/bin/activate
-$ pip install --quiet -r requirements.txt
+$ pip install --quiet pyyaml rfc8785 jsonschema jevals==0.1.4
 ```
+
+The four packages are what the scripts import; `requirements.txt` also lists an
+optional test-only dependency (capsule-engine), which prints a warning about an
+extra it does not provide and is not needed here.
 
 A profile name is taken once per machine: to run this page again from the top,
 start with a new `HOME` or pick another `--name`, because `profile create`

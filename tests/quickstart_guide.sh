@@ -57,7 +57,7 @@ mkdir -p "$XDG_CONFIG_HOME"
 
 step "step 2: the checkout's own virtualenv (the guide runs from inside the checkout; so do the profile paths)"
 python3 -m venv "$work/venv" >/dev/null
-"$work/venv/bin/pip" install --quiet -r "$REPO/requirements.txt"
+"$work/venv/bin/pip" install --quiet pyyaml rfc8785 jsonschema jevals==0.1.4
 export PATH="$work/venv/bin:$PATH"
 mkdir -p "$work/w"
 cd "$work/w"
