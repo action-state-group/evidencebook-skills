@@ -22,8 +22,9 @@
 # whole closed periods ending at the last period boundary at or before the end
 # of --date (--to is refused there; --period-policy FILE replaces the pack's
 # default policy with the node's own; an anchor later than now is refused, and
-# --now TIME, for a test replaying recorded fixtures, sets that now). Both flags
-# are refused for any other --spec.
+# --now TIME, for a test replaying recorded fixtures, sets that now). --period-policy
+# is refused for any other --spec; --now on the judged path sets the clock (its UTC date) for
+# the period's end and the not-ended refusal.
 # All paths converge on the SAME tail: (judged path only) pin the pack's own
 # compiled presentation.json block's digest in the Result v0 -> capsulectl book
 # result build -> a fresh checkpoint -> disclose -> (judged path only) wire that
@@ -208,7 +209,8 @@ period = sys.argv[3] if len(sys.argv) > 3 else ''
 if period:
     # Whole calendar periods in UTC, never rolling (Sherlock2, evidencebook-skills#747): the ISO
     # week Monday to Sunday, the calendar month, the calendar quarter, each containing --date.
-    # A period that has not ended is reported from its start through --date only.
+    # A period that has ended (its last day is before today, UTC) is reported whole, whatever --date
+    # inside it; one that has not is reported from its start through --date only.
     if period == 'week':
         a = a - d.timedelta(days=a.weekday())
         end = a + d.timedelta(days=6)
@@ -218,7 +220,8 @@ if period:
         a = a.replace(month=first, day=1)
         nxt = a.replace(year=a.year + (first + span > 12), month=(first + span - 1) % 12 + 1)
         end = nxt - d.timedelta(days=1)
-    b = min(end, d.date.fromisoformat(sys.argv[1]))
+    today = d.date.fromisoformat(sys.argv[4][:10]) if len(sys.argv) > 4 and sys.argv[4] else d.datetime.now(d.timezone.utc).date()
+    b = end if end < today else min(end, d.date.fromisoformat(sys.argv[1]))
     print('period-open' if b < end else 'period-closed')
 if b < a:
     sys.exit('report.sh: --to is before --date')
@@ -226,7 +229,7 @@ cur = a
 while cur <= b:
     print(cur.isoformat())
     cur += d.timedelta(days=1)
-" "$DATE" "${TO:-}" "${PERIOD:-}")
+" "$DATE" "${TO:-}" "${PERIOD:-}" "${NOW:-}")
 PERIOD_STATE=
 if [[ -n "$PERIOD" ]]; then
   PERIOD_STATE=${DATES_RAW%%$'\n'*}
@@ -256,8 +259,9 @@ else:
     sys.exit('report.sh: ' + sys.argv[1] + ' is neither a report-spec/v1 YAML nor a compiled pack contract (no clauses+judge or evaluator)')
 " "$SPEC")
 step "spec kind: $MODE ($SPEC)"
-[[ "$MODE" == "evaluator" || ( -z "$PERIOD_POLICY" && -z "$NOW" ) ]] \
-  || fail "--period-policy and --now apply only to a deterministic pack's window"
+[[ "$MODE" == "evaluator" || -z "$PERIOD_POLICY" ]] \
+  || fail "--period-policy applies only to a deterministic pack's window"
+[[ "$MODE" != "no-judge" || -z "$NOW" ]] || fail "--now applies only to a judged or deterministic pack"
 
 mkdir -p "$WORK/rollup"
 if [[ "$MODE" == "no-judge" ]]; then
@@ -287,11 +291,11 @@ else
   # sealing the day's clauses, so refuse here, before anything is judged or sealed.
   python3 -c "
 import datetime as d, sys
-now = d.datetime.now(d.timezone.utc).date()
-open_days = [x for x in sys.argv[1:] if d.date.fromisoformat(x) >= now]
+now = d.date.fromisoformat(sys.argv[1][:10]) if sys.argv[1] else d.datetime.now(d.timezone.utc).date()
+open_days = [x for x in sys.argv[2:] if d.date.fromisoformat(x) >= now]
 if open_days:
     sys.exit('report.sh: the day has not ended yet (UTC): ' + ', '.join(open_days) + '; nothing was judged. Give a --date or --to through yesterday')
-" "${DATES[@]}" || exit 2
+" "${NOW:-}" "${DATES[@]}" || exit 2
   JUDGE_MODEL_ID=${JUDGE_MODEL_ID:-$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['judge']['model_id'])" "$SPEC")}
   JUDGE_CMD=${JUDGE_CMD:-"python3 $REPO/scripts/judges/jev_judge.py"}
   # Set in BOTH branches, never inherited: a caller's JEV_JUDGE_BACKEND=mock
@@ -506,6 +510,18 @@ PAGE=$OUT REPORT_EXTRA=() WORDING_ARGS=() RECEIPTS_ARGS=()
 if [[ "$RECEIPTS_GIVEN" -eq 1 ]]; then RECEIPTS_ARGS=(--receipts "$RECEIPTS"); fi
 if [[ -n "$WORDING" ]]; then WORDING_ARGS=(--wording "$WORDING" --wording-digest "$WORDING_DIGEST"); fi
 if [[ "$SEAL" -eq 1 ]]; then PAGE="$WORK/report.html"; REPORT_EXTRA+=(--seal); fi
+# The pack's chart views (scripts/chart_views.py, the declarations its presentation.json carries) are
+# drawn only when the build is given them with --charts, over the sealed dataset the calendar rows' plan
+# selected; without that plan there is no dataset to draw from (evidencebook-skills#747).
+if [[ ${#PLAN_ARGS[@]} -gt 0 ]]; then
+  if python3 "$REPO/scripts/calendar_rows.py" charts --spec "$SPEC" --out "$WORK/charts.json"; then
+    if "$CAPSULECTL" book report build --help 2>&1 | grep -q -e '--charts'; then
+      REPORT_EXTRA+=(--charts "$WORK/charts.json")
+    else
+      echo "report.sh: $CAPSULECTL's 'book report build' has no --charts; the page is built without the calendar" >&2
+    fi
+  fi
+fi
 step "capsulectl book report build: render $PAGE (--card $CARD${REPORT_EXTRA[@]+ ${REPORT_EXTRA[*]}})"
 "$CAPSULECTL" book report build --profile "$PROFILE" --bundle "$BUNDLE" --card "$CARD" \
   --presentation "$PRESENTATION_FILE" --out "$PAGE" ${REPORT_EXTRA[@]+"${REPORT_EXTRA[@]}"} \

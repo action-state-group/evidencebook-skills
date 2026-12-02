@@ -94,6 +94,11 @@ elif argv[:3] == ["cll", "checkpoint", "create"]:
 elif argv[:1] == ["disclose"]:
     json.dump({"records": [], "completeness_certificate": {"memberships": {}}}, open(opt("--out"), "w"))
 elif argv[:3] == ["book", "report", "build"]:
+    if "--help" in argv:
+        print("--receipts" if os.environ.get("STUB_NO_CHARTS") else "--receipts --charts")
+        sys.exit(0)
+    if "--charts" in argv:
+        shutil.copy(opt("--charts"), os.path.join(cap, "charts.json"))
     shutil.copy(opt("--presentation"), os.path.join(cap, "page-presentation.json"))
     open(opt("--out"), "w").write("<html></html>")
     print("{}")
@@ -226,9 +231,28 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertEqual((window["from"], window["to"]), ("2026-10-01", "2026-10-03"))
         self.assertEqual(plan["nodes"][0]["params"]["through_seq"], 4)
 
+    def test_the_calendar_packs_chart_views_are_passed_to_the_page_build(self):
+        self.calendar_pack()
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        charts = json.loads((self.capture / "charts.json").read_text())
+        self.assertEqual([c["view"] for c in charts], ["calendar"])
+
+    def test_a_capsulectl_without_charts_builds_the_page_without_them_and_says_so(self):
+        self.calendar_pack()
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", env_extra={"STUB_NO_CHARTS": "1"})
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertFalse((self.capture / "charts.json").exists())
+        self.assertIn("has no --charts", proc.stderr)
+
+    def test_no_chart_views_are_passed_without_the_calendar_plan(self):
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01")  # the stub pack declares no calendar
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertFalse((self.capture / "charts.json").exists())
+
     def test_a_week_plan_window_is_the_weeks_days_through_the_given_date(self):
         self.calendar_pack()
-        proc = self.run_report("--date", "2026-10-07", "--period", "week", days="2026-10-05,2026-10-06,2026-10-07,2026-10-08")
+        proc = self.run_report("--date", "2026-10-07", "--period", "week", "--now", "2026-10-08T00:00:00Z", days="2026-10-05,2026-10-06,2026-10-07,2026-10-08")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         plan = json.loads((self.capture / "plan.json").read_text())
         window = [n for n in plan["nodes"] if n["operator"] == "traditional.window"][0]["params"]
@@ -259,7 +283,7 @@ class ReportShJudgedPath(unittest.TestCase):
     def test_a_week_is_the_iso_week_monday_to_sunday(self):
         # 2026-10-07 is a Wednesday; the week is 10-05 (Mon) to 10-11 (Sun), and the whole week is over.
         days = ",".join(f"2026-10-{d:02d}" for d in range(1, 15))
-        proc = self.run_report("--date", "2026-10-07", "--period", "week", days=days)
+        proc = self.run_report("--date", "2026-10-07", "--period", "week", "--now", "2026-10-08T00:00:00Z", days=days)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(self.reported_days(), [f"2026-10-{d:02d}" for d in (5, 6, 7)])  # open: through 10-07
 
@@ -270,9 +294,21 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertEqual(self.reported_days(), [f"2026-10-{d:02d}" for d in range(5, 12)])
         self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-05 to 2026-10-11 (week)"))
 
+    def test_a_period_that_has_ended_covers_its_whole_window_whatever_date_inside_it_is_given(self):
+        # 2026-11-23 to 11-29 is over by the real clock: a mid-week --date must not cap it.
+        days = ",".join(f"2026-11-{d:02d}" for d in range(20, 31))
+        proc = self.run_report("--date", "2026-11-25", "--period", "week", days=days)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.reported_days(), [f"2026-11-{d:02d}" for d in range(23, 30)])
+        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-11-23 to 2026-11-29 (week)"))
+        # The same date, with the clock inside that week: still open, through --date.
+        proc = self.run_report("--date", "2026-11-25", "--period", "week", "--now", "2026-11-26T00:00:00Z", days=days)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.reported_days(), [f"2026-11-{d:02d}" for d in (23, 24, 25)])
+
     def test_a_month_is_the_calendar_month_and_an_open_one_says_so(self):
         days = ",".join(f"2026-09-{d:02d}" for d in range(28, 31)) + "," + ",".join(f"2026-10-{d:02d}" for d in range(1, 10))
-        proc = self.run_report("--date", "2026-10-04", "--period", "month", days=days)
+        proc = self.run_report("--date", "2026-10-04", "--period", "month", "--now", "2026-10-05T00:00:00Z", days=days)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(self.reported_days(), [f"2026-10-0{d}" for d in range(1, 5)])
         self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-01 to 2026-10-04 (month, open: through 2026-10-04)"))
@@ -287,7 +323,7 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertTrue(self.sealed()["view"]["title"].endswith("2025-12-01 to 2025-12-31 (month)"))
 
     def test_a_period_with_one_day_still_states_its_window(self):
-        proc = self.run_report("--date", "2026-10-05", "--period", "week", days="2026-10-05")
+        proc = self.run_report("--date", "2026-10-05", "--period", "week", "--now", "2026-10-06T00:00:00Z", days="2026-10-05")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-05 to 2026-10-05 (week, open: through 2026-10-05)"))
 
@@ -296,6 +332,19 @@ class ReportShJudgedPath(unittest.TestCase):
             proc = self.run_report(*args, days="2999-01-01")
             self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
             self.assertIn("has not ended yet", proc.stderr)
+            self.assertFalse(self.log.exists() and self.log.read_text().strip(), "something ran before the refusal")
+
+    def test_the_boundary_is_todays_utc_date_and_a_window_crossing_it_is_refused_whole(self):
+        import datetime
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        yesterday = today - datetime.timedelta(days=1)
+        proc = self.run_report("--date", str(yesterday), days=str(yesterday))
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.log.unlink()
+        for args in (("--date", str(today)), ("--date", str(yesterday), "--to", str(today))):
+            proc = self.run_report(*args, days=f"{yesterday},{today}")
+            self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
+            self.assertIn(str(today), proc.stderr)
             self.assertFalse(self.log.exists() and self.log.read_text().strip(), "something ran before the refusal")
 
     def test_period_and_to_are_refused_together_and_an_unknown_period_too(self):

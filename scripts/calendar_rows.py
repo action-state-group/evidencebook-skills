@@ -119,7 +119,24 @@ def calendar_decl(spec_path):
     return pack_id, next(v for v, c in classes.items() if c == "good")
 
 
+def write_charts(spec_path, out):
+    """Write the pack's chart views, the list `book report build --charts` takes, to `out`.
+    False when the pack declares none."""
+    pack_id = json.loads(pathlib.Path(spec_path).read_text()).get("contract", "").split("/")[0]
+    block = chart_views.build_block(pack_id)
+    if not block:
+        return False
+    pathlib.Path(out).write_text(json.dumps(block["charts"]))
+    return True
+
+
 def main(argv):
+    if argv[:1] == ["charts"]:
+        ap = argparse.ArgumentParser(prog="calendar_rows.py charts")
+        ap.add_argument("--spec", required=True)
+        ap.add_argument("--out", required=True)
+        args = ap.parse_args(argv[1:])
+        return 0 if write_charts(args.spec, args.out) else 3
     """Append the window's rows to the book and write the dataset plan `book result build --plan`
     runs. Exit 0: plan written. Exit 3: nothing to draw (the pack declares no calendar, or this
     capsulectl cannot append rows); report.sh then builds the Result without a plan, as before."""
