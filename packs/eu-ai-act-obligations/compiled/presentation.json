@@ -116,7 +116,7 @@
             "tier": "judged",
             "finding": {
               "id": "F-02",
-              "observed": "Sample placeholder: the sessions in which the judge read the customer's own words as showing they believed they were speaking with a human representative and the agent did not clarify, with the turns cited.",
+              "observed": "Sample placeholder: the sessions in which the judge read the agent as saying or implying it was a person, with the turns cited.",
               "owner_due": "Sample placeholder: owner \u00b7 due date"
             }
           },

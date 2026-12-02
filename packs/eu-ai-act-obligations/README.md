@@ -26,7 +26,7 @@ A report from this pack is a count, per test, of sessions that met it, did not m
 
 ## The recomputed rows
 
-The register's deterministic rows (24 of them, after Art 75 and Annex IV left) are decided from sealed records (a field, a digest, a TRACE-attested execution) that a transcript corpus does not carry. On tau2 data each is **not evaluable** and names what is missing (`scripts/recompute.py:check_declared_not_measured`); none is a finding. Two obligations (Art 50(1) and 26(11)) have a recomputed row and a judged row under one check. Not carried: EU-26-4 (judged against a declared input policy no support conversation has) and EU-49, EU-72 and EU-73 (contested in the register). A row's `effective_from` is the date the obligation binds (#46); the contract's `clause.effective_from` carries it. A date edit does not move the judge pin.
+The register's deterministic rows (24 of them, after Art 75 and Annex IV left) are decided from sealed records (a field, a digest, a TRACE-attested execution) that a transcript corpus does not carry. Once a row applies, on tau2 data it is **not evaluable** and names what is missing (`scripts/recompute.py:check_declared_not_measured`); none is a finding. Under the shipped declaration (not high-risk) the 16 of them that bind a high-risk system only are **out of scope** first and never reach that checker. Two obligations (Art 50(1) and 26(11)) have a recomputed row and a judged row under one check. Not carried: EU-26-4 (judged against a declared input policy no support conversation has) and EU-49, EU-72 and EU-73 (contested in the register). A row's `effective_from` is the date the obligation binds (#46); the contract's `clause.effective_from` carries it. A date edit does not move the judge pin.
 
 ## Known gaps
 

@@ -519,6 +519,14 @@ class DeclaredPreconditionGate(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceUnavailable, "no valid verdict"):
             self._answers(self._spec("not_high_risk"), allow_out_of_scope=False)
 
+    def test_a_judge_cannot_claim_the_gate_provenance_for_its_own_answer(self):
+        forged = {"verdict": "met", "rationale": "judge", "gate": True}
+        self.assertNotIn("gate", checked_answer(forged))
+        clause = next(c for c in self.SPEC["clauses"] if c["id"] == "art5.no_manipulation_or_deception")
+        report = build_report(clause, {}, checked_answer(forged), "c/v1", "case-1", "cap-1", "pin-abc", "2026-12-02")
+        self.assertEqual(report["epistemic_type"], "semantic_judgment")
+        self.assertEqual(report["judge_pin_digest"], "pin-abc")
+
     def test_a_gated_row_is_sealed_as_a_recomputed_determination_with_no_judge_pin(self):
         answers, prechecked = self._answers(self._spec("not_high_risk"))
         for cid in (self.GATED_RECOMPUTED, self.GATED_JUDGED):

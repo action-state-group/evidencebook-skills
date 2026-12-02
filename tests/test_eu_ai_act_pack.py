@@ -263,6 +263,15 @@ class Wanted758(unittest.TestCase):
             self.assertFalse(any("rule_id" in k for k in by[gid]["criteria"]))
         self.assertNotIn("Art 26(1)", " ".join(k["label"] + k["text"] for k in by["airline_rules"]["criteria"]))
 
+    def test_the_practice_and_airline_rubrics_name_no_ai_act_duty_for_what_they_judge(self):
+        for check_id in ("practice", "airline_rules"):
+            check = next(c for c in load()["checks"] if c["id"] == check_id)
+            for k in check["criteria"]:
+                judged_text = " ".join(str(k.get(f, "")) for f in
+                                       ("judge_question", "met_means", "not_met_means", "scope_note", "text", "label"))
+                for stale in ("Art 14(4)", "Art 26(1)", "Art 26(5)"):
+                    self.assertNotIn(stale, judged_text, f"{check_id}.{k['id']}")
+
     def test_item_3_art_50_5_and_a_missing_in_chat_disclosure_is_not_decidable(self):
         s = load()
         art50 = next(c for c in s["checks"] if c["id"] == "art50")

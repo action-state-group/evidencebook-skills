@@ -773,6 +773,17 @@ class EuAiActComplianceTemplate(unittest.TestCase):
                 source["checks"][0]["criteria"][0][key] = bad
             self.assertTrue(any(f".{key}" in i for i in validate_source(source)), key)
 
+    def test_applies_if_is_refused_outside_the_eu_template(self):
+        source = minimal_source()
+        source["checks"][0]["criteria"][0]["applies_if"] = "high_risk"
+        self.assertTrue(any("applies_if is read only by" in i for i in validate_source(source)))
+
+    def test_a_malformed_retired_id_is_an_issue_not_a_crash(self):
+        for bad in ([], {}, 3, None):
+            source = eu_ai_act_source()
+            source["retired"] = [{"id": bad, "was_row": 1, "article": "Art 5", "reason": "r"}]
+            self.assertTrue(any("retired[0].id" in i for i in validate_source(source)), bad)
+
     def test_the_columns_reach_the_presentation_row(self):
         _, _, _, presentation = compile_pack(eu_ai_act_source(), "demo/eu-ai-act-test")
         row = presentation["eu-ai-act-obligations-report/v2"]["obligations"][0]["rows"][0]

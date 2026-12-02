@@ -84,6 +84,10 @@ def checked_answer(answer, valid_verdicts=VERDICTS):
     """The judge's (or checker's) answer, refused unless it carries one of the
     allowed verdicts -- VERDICTS, or VERDICTS_WITH_OOS when the contract's
     out_of_scope_verdict switch is on for this clause."""
+    if isinstance(answer, dict) and "gate" in answer:
+        # `gate` is how run_daily marks an answer the declared precondition decided
+        # (gated_answer); a judge or checker cannot claim that provenance for its own.
+        answer = {k: v for k, v in answer.items() if k != "gate"}
     if isinstance(answer, dict) and answer.get("verdict") == RETIRED_NOT_APPLICABLE:
         raise EvidenceUnavailable(f"judge returned no valid verdict: {RETIRED_NOT_APPLICABLE_REASON}: {answer!r}")
     if not isinstance(answer, dict) or answer.get("verdict") not in valid_verdicts:
@@ -220,7 +224,7 @@ def gated_answer(clause, allow_out_of_scope):
         answer = applies_gate(clause)
     except ValueError as e:
         raise EvidenceUnavailable(str(e)) from e
-    return None if answer is None else checked_answer(answer, valid_verdicts(clause, allow_out_of_scope))
+    return None if answer is None else {**checked_answer(answer, valid_verdicts(clause, allow_out_of_scope)), "gate": True}
 
 
 def recomputed_answer(case_payload, clause, spec_root, reference_files=None, allow_out_of_scope=False):

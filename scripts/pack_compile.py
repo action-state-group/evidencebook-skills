@@ -345,7 +345,7 @@ def _validate_retired(source):
                 issues.append(f"{where}.{key} must be a non-empty string")
         if not isinstance(row["was_row"], int) or isinstance(row["was_row"], bool):
             issues.append(f"{where}.was_row must be an integer")
-        if row.get("id") in live:
+        if isinstance(row.get("id"), str) and row["id"] in live:
             issues.append(f"{where}.id {row['id']!r} is retired and still a row of the pack")
     return issues
 
@@ -620,6 +620,10 @@ def validate_source(source, base_dir=None):
             # criterion and may replace its verdict for a session
             # (scripts/recompute.py's RECOMPUTE_PRECHECKS, read by run_daily.py).
             # Named here, checked against the registry there, at run time.
+            # The declared-precondition gate belongs to the EU obligations template, which
+            # validates its declaration (_validate_row_columns); any other pack refuses it.
+            if "applies_if" in crit and (source.get("report") or {}).get("template") != "eu-ai-act-obligations-report/v2":
+                issues.append(f"{cwhere}.applies_if is read only by the eu-ai-act-obligations-report/v2 template")
             if "recompute_precheck" in crit:
                 if not isinstance(crit["recompute_precheck"], str) or not crit["recompute_precheck"].strip():
                     issues.append(f"{cwhere}.recompute_precheck must be a non-empty string")
