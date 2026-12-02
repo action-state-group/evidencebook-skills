@@ -368,7 +368,7 @@ def hosted_build_mismatch(mine: str, theirs: str) -> str:
 
 
 #: After a guest's deal with a hosted seller: where it stands, and what this demo cannot show.
-HOSTED_AFTER_DEAL = ("Your deal is on this seller's card within about a minute, counted as a deal that can still be disputed for 7 days. If nobody "
+HOSTED_AFTER_DEAL = ("Your deal is on this seller's card within about a minute and can still be disputed for 7 days. If nobody "
                      "disputes it, it counts as final after that; this demo cannot show you that, and the seller may be replaced "
                      "before then. This seller's history is shared by every guest and grows with each deal. The guest run has no "
                      "disputes.")
