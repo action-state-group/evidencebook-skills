@@ -335,7 +335,8 @@ except jev_judge.JudgeError as e:
   for day in "${DATES[@]}"; do
     step "daily-judge-and-close: $day (JEV_JUDGE_BACKEND=$JEV_JUDGE_BACKEND)"
     python3 "$REPO/scripts/run_daily.py" --profile "$PROFILE" --spec "$SPEC" --capsulectl "$CAPSULECTL" \
-      --judge-cmd "$JUDGE_CMD" --judge-model-id "$EFFECTIVE_MODEL_ID" --date "$day" --out "$WORK/runs"
+      --judge-cmd "$JUDGE_CMD" --judge-model-id "$EFFECTIVE_MODEL_ID" --date "$day" --out "$WORK/runs" \
+      || fail "daily judge-and-close failed for $day (its output above says why); nothing was reported"
   done
   step "rollup_day.py: the all-required rollup, pin-scoped to the current compiled pack"
   # rollup_day.py recomputes the judge pin to scope the rollup to it, and the pin

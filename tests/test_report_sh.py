@@ -43,6 +43,9 @@ out.mkdir(parents=True, exist_ok=True)
 # STUB_CASES_NO_RESULT (cases the rollup left out); none otherwise.
 cases = 1 if day in os.environ.get("STUB_DAYS", "").split(",") + os.environ.get("STUB_CASES_NO_RESULT", "").split(",") else 0
 (out / "run.json").write_text(json.dumps({"day": day, "cases": cases}))
+if day in os.environ.get("STUB_FAIL_DAY", "").split(","):
+    print('{"evidence_unavailable": "stub: this day cannot be run"}')
+    sys.exit(2)
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps({"script": "run_daily", "JEV_JUDGE_BACKEND": os.environ.get("JEV_JUDGE_BACKEND"),
                         "argv": sys.argv[1:]}) + "\n")
@@ -271,6 +274,12 @@ class ReportShJudgedPath(unittest.TestCase):
                                env_extra={"STUB_REFUSE_CHARTS": "chart-unsupported-member: /usermeta/capsule/x-other"})
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("chart-unsupported-member", proc.stderr)
+        self.assertFalse((self.tmp / "report.html").exists())
+
+    def test_a_day_whose_run_fails_stops_the_run_and_says_which(self):
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", env_extra={"STUB_FAIL_DAY": "2026-10-01"})
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertIn("daily judge-and-close failed for 2026-10-01", proc.stderr)
         self.assertFalse((self.tmp / "report.html").exists())
 
     def test_a_failing_rebuild_without_the_calendar_stops_the_run(self):
