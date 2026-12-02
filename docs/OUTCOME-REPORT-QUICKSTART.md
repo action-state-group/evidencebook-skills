@@ -222,37 +222,57 @@ $ jq -r '.conversations[] | "\(.task_id) \(.book_id)"' ./tau2/plan.json | while 
 copy of the book: the person is stored as a commitment, so a copy given to
 anyone else carries the commitment only.
 
-## 8. Judge the airline conversations and build the report
+## 8. Judge the airline conversations: the month, then a week
 
 `scripts/run_case_set.py` takes the case books on the shelf through the whole
 sequence and calls only `capsulectl` verbs: it seals the case set, judges each
 conversation (nine criteria, one judge request per conversation) and publishes
 each judgment into that conversation's case book, seals the set again, rolls
-the judgments up into one Result over the whole shelf, builds it with `book
+the judgments up into one Result over the selected cases, builds it with `book
 result build`, discloses one bundle that `verify --bundle` must read VALID, and
-renders the page with `book report build`. The holder's checkpoint key is the
-public key of `checkpoint.seed`, which you hold: the page checks the bundle
-against it, so it does not come from the bundle. The mock backend needs no key
-and makes no network call:
+renders the page with `book report build`. `--from` and `--to` choose the
+cases of a UTC period (the cases whose first source row falls in it), and the
+page states the period. The holder's checkpoint key is the public key of
+`checkpoint.seed`, which you hold: the page checks the bundle against it, so it
+does not come from the bundle. The mock backend needs no key and makes no
+network call. First the whole of November 2025, all 50 conversations:
 
 ```console
 $ python3 scripts/run_case_set.py --profile tau2 \
     --spec packs/airline-support-outcomes/compiled/compiled.json \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
-    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" --out ./airline
+    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+    --from 2025-11-01 --to 2025-11-30 --seal --out ./airline-month
 ```
 
-The last lines of its output show `"verification": "pass"`, `"verdict":
-"VALID"` and `"unsupported_claims": 0`. That checks the evidence chain, not the
-judging: on the mock backend the verdicts are a deterministic hash of each
-request, so the page's met / not-met numbers are placeholders and resolve no
-conversation. **`report.html` lands at `./airline/report.html`**; open it in
+Then the first full Monday-to-Sunday week of that month, 3 to 9 November, the
+same command with another period and `--out`; with seed 1 it holds 10 of the
+50 conversations:
+
+```console
+$ python3 scripts/run_case_set.py --profile tau2 \
+    --spec packs/airline-support-outcomes/compiled/compiled.json \
+    --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+    --from 2025-11-03 --to 2025-11-09 --seal --out ./airline-week
+```
+
+The week judges nothing again: a clause is judged again only when its
+conversation, the judge pin or the pack changed. Each run's last lines show
+`"verification": "pass"`, `"verdict": "VALID"` and `"unsupported_claims": 0`.
+That checks the evidence chain, not the judging: on the mock backend the
+verdicts are a deterministic hash of each request, so the pages' met / not-met
+numbers are placeholders and resolve no conversation. **The page lands at
+`./airline-month/report.html`** (and `./airline-week/report.html`); open it in
 any browser. It is self-contained (the viewer runtime, including its WebCrypto
 verification, is embedded) and it **verifies offline**, with no server and no
-network call. A second run with the same pack judges nothing again: a clause is
-judged again only when its conversation, the judge pin or the pack changed.
+network call.
 
-### Issue the page, and check it
+Run the whole-month report first: every judgment goes into its case book, and
+a case set that holds many packs' judgments over many cases grows past the
+8 MiB bundle limit (see step 9).
+
+### Two checks: the evidence, and the page
 
 Two different things can be checked about a report, and `capsulectl` checks
 them with two commands:
@@ -260,53 +280,46 @@ them with two commands:
 - **`capsulectl verify --bundle`** checks the evidence: the records, their
   signatures and the checkpoint all verify, so the claims on the page rest on
   what the book holds. `run_case_set.py` runs it and stops unless it reads
-  `VALID`; you can run it again on `./airline/work/bundle-wired.json`.
+  `VALID`; you can run it again on `./airline-month/work/bundle-wired.json`.
 - **`capsulectl book report check`** checks the page: that this file is the
-  exact page the book issued. Building a page with `--seal` writes the
-  page's SHA-256, with the bundle digest and the Result root, into the book and
-  checkpoints it; `report check` then compares a page's bytes against that
-  seal. A page someone edited or rebuilt reads `mismatch`.
+  exact page the book issued. `--seal` makes `run_case_set.py` build the page
+  with `book report build --seal`, which writes the page's SHA-256, with the
+  bundle digest and the Result root, into the book and checkpoints it, and the
+  page reaches `--out` only when `report check` says it matches.
 
-`run_case_set.py` writes `report.html` without the seal. To issue the page,
-build it once more from the same bundle with `--seal`, then check it:
+Run the second check yourself, then on a copy you changed:
 
 ```console
-$ capsulectl book report build --profile tau2 \
-    --bundle ./airline/work/bundle-wired.json --card outcome \
-    --presentation ./airline/work/presentation-title.json \
-    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-    --seal --out ./airline/report-issued.html
-$ capsulectl book report check --profile tau2 --page ./airline/report-issued.html
+$ capsulectl book report check --profile tau2 --page ./airline-month/report.html
+$ cp ./airline-month/report.html edited.html && printf '\n<!-- edited -->' >> edited.html
+$ capsulectl book report check --profile tau2 --page edited.html
 ```
 
-The check prints `"page":"match"` and `"verification":"VALID"` (the evidence
-embedded in the page is verified separately, as the first bullet says). Run it on
-`./airline/report.html`, the page built without the seal, and it prints
-`"page":"mismatch"` and exits with an error: that file is not the page the book
-issued. Open `report-issued.html`.
+The first prints `"page":"match"` and `"verification":"VALID"` (the evidence
+embedded in the page is verified separately, as the first bullet says). The
+second prints `"page":"mismatch"` and exits with an error: that file is not the
+page the book issued.
 
 ## 9. The EU AI Act report, the same way
 
-Same shelf, same command, the shipped pack:
+Same shelf, same command, the shipped pack, the same week:
 
 ```console
 $ python3 scripts/run_case_set.py --profile tau2 \
     --spec packs/eu-ai-act-obligations/compiled/compiled.json \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
     --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-    --cases person=sophia_silva_7557 --out ./eu
+    --from 2025-11-03 --to 2025-11-09 --seal --out ./eu-week
+$ capsulectl book report check --profile tau2 --page ./eu-week/report.html
 ```
 
-`--cases person=ID` seals only the case books of the conversations whose person
-is that id (`book case list --person` lists them: here five). Over all 50, this
-pack's bundle is 9.6 MiB and a bundle over 8 MiB cannot be verified by its
-reader, so `capsulectl` refuses it before sealing anything and names this
-narrower selection
-([evidencebook#1216](https://github.com/action-state-group/evidencebook/issues/1216)
-is the fix; until it lands, the guide narrows). The airline report above takes
-all 50. Issue and check it the same way, with `./eu/work/bundle-wired.json`,
-`./eu/work/presentation-title.json`, `--card obligation` and `--out
-./eu/report-issued.html`. The EU page is that file.
+The EU pack's month does not fit yet. With all 50 conversations the case
+bundles alone are over 8 MiB, and a bundle over 8 MiB cannot be verified by its
+reader, so `capsulectl` refuses it before sealing anything
+([evidencebook#1224](https://github.com/action-state-group/evidencebook/issues/1224)
+asks for a larger limit for report bundles). A period of about 40 conversations
+or fewer fits; the week above has 10. This page does not cover the EU month
+until that lands.
 
 ## 10. What the pages show
 
@@ -324,6 +337,10 @@ Verdicts and counts always come from the signed claims.
   ("Not evaluable against the agent on tau2 data: ..."), which is not the same
   as not met. The EU page's finding texts are the pack's sample placeholders:
   presentation text, not evidence.
+- **Day by day.** The "Day by day" part of a page currently shows one day,
+  "unknown": the viewer groups conversations by their own date, which it cannot
+  read from a case set's evidence, so the week and month pages do not yet draw
+  a Monday-to-Sunday calendar even though the calendar rows are in the book.
 - **Conversation text.** The case set is sealed with the conversation text
   withheld by digest, so each case line on the page says "its conversation
   text is not in this copy": the page shows verdicts and evidence, not

@@ -36,9 +36,13 @@ class GuideAndScript(unittest.TestCase):
                 self.assertIn(fragment, GUIDE)
                 self.assertIn(fragment, SCRIPT)
 
-    def test_the_person_is_the_same_in_both(self):
-        self.assertIn("--cases person=sophia_silva_7557", GUIDE)
-        self.assertIn("PERSON=sophia_silva_7557", SCRIPT)
+    def test_the_month_is_the_same_in_both(self):
+        self.assertIn("--from 2025-11-01 --to 2025-11-30", GUIDE)
+        self.assertIn("2025-11-01 2025-11-30", SCRIPT)
+
+    def test_the_week_is_the_same_in_both(self):
+        self.assertIn("--from 2025-11-03 --to 2025-11-09", GUIDE)
+        self.assertIn("WEEK_FROM=2025-11-03 WEEK_TO=2025-11-09", SCRIPT)
 
     def test_the_guide_names_both_packs_and_both_checks(self):
         for word in ("airline support outcomes pack", "EU AI Act", "verify --bundle", "book report check"):
