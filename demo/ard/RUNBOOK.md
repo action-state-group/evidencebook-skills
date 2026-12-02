@@ -402,7 +402,7 @@ A separate path that moves real bitcoin on Lightning mainnet: do a full run on t
    ~/ard-demo/evidencebook-skills/demo/ard/testbed.sh
    ```
 
-   **Expect:** the terminal says the sample history was made and how to reach the tmux screens, and the four Goose windows open. Carry on from step 7 and wait two minutes after the sample history before your first message. To show a screen: `tmux -L ard-testbed attach -t ard-testbed` (Ctrl-b n moves to the next screen, Ctrl-b d detaches).
+   **Expect:** the terminal says the sample history was made and how to reach the tmux screens, and the four Goose windows open. Carry on from step 7 and wait until the time the sample history line printed ("counts it from …") before your first message. To show a screen: `tmux -L ard-testbed attach -t ard-testbed` (Ctrl-b n moves to the next screen, Ctrl-b d detaches).
 
    **Without Goose Desktop** (an agent with no screen, or a Mac nobody sits at): add `--agents cli` (or set `agents: cli` in `testbed.yaml`). The four agents then run as goose command line sessions, one window each of the same tmux session, and no window opens on the Mac:
 
@@ -410,7 +410,7 @@ A separate path that moves real bitcoin on Lightning mainnet: do a full run on t
    ~/ard-demo/evidencebook-skills/demo/ard/testbed.sh --agents cli
    ```
 
-   **Expect:** the terminal says the sample history was made and prints "the agents are goose sessions in tmux, one window each (tmux -L ard-testbed attach -t ard-testbed; Ctrl-b n moves to the next); press Ctrl-C in a window until it prints 'session closed' to end that session". Attach, go to an agent's window (Alder, Kestrel, Adjudicator or Maya, each marked "(agent)") and type your message there as you would in a Goose window; steps 7 and 8 (Trust and Execute, the Extensions icon) do not apply. No page opens in a browser by itself: open the path an agent prints. Wait two minutes after the sample history, then follow "The run" in each agent's window. Goose's command line draws no dialog forms with Claude Code ACP: Maya prints each dialog's words with the exact reply, and you type it as your next message. The one-time set-up (step 1) still opens Goose Desktop once, to choose the model.
+   **Expect:** the terminal says the sample history was made and prints "the agents are goose sessions in tmux, one window each (tmux -L ard-testbed attach -t ard-testbed; Ctrl-b n moves to the next); press Ctrl-C in a window until it prints 'session closed' to end that session". Attach, go to an agent's window (Alder, Kestrel, Adjudicator or Maya, each marked "(agent)") and type your message there as you would in a Goose window; steps 7 and 8 (Trust and Execute, the Extensions icon) do not apply. No page opens in a browser by itself: open the path an agent prints. Wait until the time the sample history line printed ("counts it from …"), then follow "The run" in each agent's window. Goose's command line draws no dialog forms with Claude Code ACP: Maya prints each dialog's words with the exact reply, and you type it as your next message. The one-time set-up (step 1) still opens Goose Desktop once, to choose the model.
 2. The witness. By default it is Action State's hosted witness; `up` first measures it with one test stamp from each of four throwaway profiles and asks whether to use the local test witness instead if one is slow (`--no-probe` skips this). `--witness local` starts a witness on this Mac (needs Python 3.11 or later), for test runs and as the fallback when the hosted one is slow:
 
    ```

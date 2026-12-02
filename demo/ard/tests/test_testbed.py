@@ -777,7 +777,9 @@ def test_cli_agents_start_in_order_with_maya_last_and_say_where_they_are(monkeyp
     assert testbed.open_agents_cli({}, "fake", True, said.append) == 0
     assert [n for n, _ in made] == ["Alder (agent)", "Kestrel (agent)", "Adjudicator (agent)", "Maya (agent)"]
     assert testbed.attach_command() in said[-1] and "Ctrl-C" in said[-1] and "twice" not in said[-1]
-    assert "until it prints 'session closed'" in said[-1]  # the RUNBOOK's words (#736)
+    assert "until it prints 'session closed'" in " ".join(said[-1].split())  # the RUNBOOK's words (#736)
+    assert all(len(row) <= 80 for row in said[-1].splitlines()) and len(said[-1].splitlines()) > 1  # wrapped at words
+    assert testbed.attach_command() in said[-1]  # the command to paste is never broken across rows
     assert said[0] == "started the alder, kestrel, adjudicator, maya goose sessions"
 
 

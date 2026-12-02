@@ -180,3 +180,9 @@ def test_step_6_does_not_send_a_short_screens_overlap_to_the_retile_line():
     """#736: the overlap the script reports as the screen's cannot be removed by tiling again."""
     six = _step(6)
     assert "as far as this screen allows" in six and "which this line cannot remove" in six
+
+
+def test_the_testbed_section_waits_for_the_printed_time_like_step_6():
+    """#737: no place says "two minutes after the sample history" while step 6 says to wait until the printed time."""
+    assert "two minutes after the sample history" not in RUNBOOK.lower()
+    assert RUNBOOK.lower().count("wait until the time the sample history line printed") == 2

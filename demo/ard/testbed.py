@@ -36,6 +36,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -368,8 +369,12 @@ def open_agents_cli(env: dict[str, str], rail: str, refresh: bool, say=print) ->
         say(f"To run one by hand in a terminal of your own:\n  {commands[gone[0]].removeprefix('exec ')}")
         return 1
     say(f"started the {', '.join(todo)} goose session{'s' if len(todo) > 1 else ''}")  # which ones, for a reopen
-    say(f"the agents are goose sessions in tmux, one window each ({attach_command()}; Ctrl-b n moves to the next); "
-        "press Ctrl-C in a window until it prints 'session closed' to end that session")
+    # wrapped at words (a terminal breaks a long line mid-word, #736), but never inside the attach command, which is pasted
+    text = textwrap.fill(
+        f"the agents are goose sessions in tmux, one window each ({attach_command().replace(' ', chr(0))}; Ctrl-b n moves "
+        "to the next); press Ctrl-C in a window until it prints 'session closed' to end that session",
+        width=min(shutil.get_terminal_size().columns, 80), break_long_words=False, break_on_hyphens=False)
+    say(text.replace(chr(0), " "))
     return 0
 
 

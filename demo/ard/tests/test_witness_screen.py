@@ -196,10 +196,10 @@ def test_follow_keeps_deal_lines_and_writes_the_routine_line_over_in_place(tmp_p
     out = _Tty()
     watch.witness(tmp_path, out)
     text = out.getvalue()
-    assert text.count("\x1b[1A\x1b[J") == 2  # the routine line written over twice, never piled up
+    assert text.count("\x1b[2A\x1b[J") == 2  # the routine line (two rows at 80 columns) written over twice, never piled up
     assert text.count("Kestrel Print's book sent hash no. 20;") == 1  # each deal line once, kept in the scrollback
-    shown = re.sub(r"[^\n]*\n\x1b\[1A\x1b\[J", "", text)  # what the terminal shows once each overwrite is applied
-    assert shown.count("routine stamps, one a minute:") == 1 and shown.rstrip().splitlines()[-1].startswith("Kestrel Print's routine")
+    shown = re.sub(r"[^\n]*\n[^\n]*\n\x1b\[2A\x1b\[J", "", text)  # what the terminal shows once each overwrite is applied
+    assert shown.count("routine stamps, one a minute:") == 1 and shown.rstrip().splitlines()[-2].startswith("Kestrel Print's routine")  # two rows at 80 columns
 
 
 def test_follow_off_a_terminal_writes_the_routine_line_again_only_when_it_changes(tmp_path, monkeypatch):
@@ -226,14 +226,14 @@ def _tty_width(monkeypatch, columns):
     monkeypatch.setattr(watch.shutil, "get_terminal_size", lambda: os.terminal_size((columns, 48)))
 
 
-@pytest.mark.parametrize("columns", [80, 160])
+@pytest.mark.parametrize("columns", [60, 80, 160])
 def test_fit_wraps_at_word_boundaries_and_indents_under_the_clock(monkeypatch, columns):
     # #736: the terminal itself broke "The names" and "time-stamped it." mid-word
     _tty_width(monkeypatch, columns)
     line = ("20:27:36  Kestrel Print's book sent hash no. 20; Action State's witness time-stamped it. And then some more "
             "words so that even 160 columns are not enough for this one line to hold all of them in one row of text.")
     rows = watch.fit(line, _Tty()).split("\n")
-    assert len(rows) > 1 and all(len(r) <= columns for r in rows)
+    assert len(rows) > 1 and all(len(r) <= min(columns, watch.WRAP_MAX) for r in rows)  # never past 80, resized or not
     assert all(r.startswith(" " * 10) for r in rows[1:])
     assert "".join(rows).replace(" ", "") == line.replace(" ", "")  # nothing lost or split into a different word
 

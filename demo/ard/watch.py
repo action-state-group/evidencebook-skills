@@ -97,6 +97,11 @@ def witness(home: Path, out, poll_s: float = 0.5) -> None:
         out.flush()
 
 
+#: Lines are wrapped at most this wide, whatever the terminal: a terminal resized, or a tmux window attached from a
+#: narrower one, after a line was printed cannot be rewrapped, and 80 columns is the narrowest the RUNBOOK's screens fit.
+WRAP_MAX = 80
+
+
 def _rows(lines: list[str], out=None) -> int:
     """How many terminal rows the lines take, wrapped at the terminal's width now: a word longer than a row (which :func:`fit`
     leaves to the terminal) takes the rows it runs over."""
@@ -110,7 +115,7 @@ def fit(line: str, out=None) -> str:
     longer than the width is left to the terminal; a line that already fits, a blank one and any line going to something
     other than a terminal (``out``, default stdout) come back as they are."""
     out = out or sys.stdout
-    width = max(shutil.get_terminal_size().columns, 1)
+    width = min(max(shutil.get_terminal_size().columns, 1), WRAP_MAX)
     if not out.isatty() or len(line) <= width:
         return line
     clock = re.match(r"\d\d:\d\d:\d\d {2}", line)
