@@ -34,12 +34,13 @@ Resolve, deriving first:
   `label`, `text`, `tier`). Derive the number the value proposition implies; do not invent checks to
   split what belongs together or merge distinct goals. Group by the outcome the person cares
   about, not by output features, and claim no proxy as measured time saved or risk reduced.
-- **What the judge can see, and so what a criterion can ask.** One judge call reads a case's
-  conversation (`agent_interaction.messages`) and two reference files, `policy` and `booking_db`
-  (`scripts/judges/jev_judge.py`, `_transcript_sample`; `scripts/run_daily.py`, `judge_reference_files`). It
-  is not given a task's declared scenario or any other per-case ground truth. So every criterion must be
-  decidable from the conversation and those files, and the independent source is the reference files, not
-  the agent's own account of what it did. If the value proposition needs a per-case source the judge is not
+- **What the judge can see, and so what a criterion can ask.** One judged criterion is decided from a case's
+  conversation (`agent_interaction.messages`) and the `policy` reference file, and nothing else
+  (`scripts/judges/jev_judge.py`, `_transcript_sample`). The `booking_db` file is read only by a
+  `recomputed` criterion's registered checker, never by the judge. The judge is not given a task's
+  declared scenario or any other per-case ground truth. So every judged criterion must be decidable from the
+  conversation and the policy, and the independent source is the policy file, not the agent's own account
+  of what it did. If the value proposition needs a per-case source the judge is not
   given, say so to the person and stop: do not write a criterion that quietly judges from the transcript
   alone, and do not add the source yourself.
 - **Tier**: `judged` for a semantic call. `recomputed` only when the criterion's id

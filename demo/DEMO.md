@@ -144,7 +144,7 @@ cannot infer (where the runs are recorded, which reference files the judge reads
 you to read and edit. The value proposition used here: *"Give the customer a clear,
 empathetic service experience that fully resolves their request in a single interaction
 with minimal effort."* The judge sees each case's conversation and the airline policy
-(`airline-data/policy.md`, `airline-data/db.json`), so the criteria ask only what those can decide;
+(`airline-data/policy.md`), so the criteria ask only what those can decide;
 it is not given the task's declared scenario, and tau2's own `reward_info` is not used.
 
 Everything after step 1 is a command. Check the source, compile it, and judge the 50 cases

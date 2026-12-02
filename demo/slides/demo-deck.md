@@ -39,7 +39,7 @@ Demo: **tau2** — evaluate a public benchmark (backfill a local book first) —
   `report.sh` judges every case with the pinned judge and builds the report.
 
 *The interactions and the sealed clause reports are signed and re-verifiable; the
-judge reads only the conversation and the pack's reference files (policy, booking database).*
+judge reads only the conversation and the pack's policy file.*
 
 ---
 
@@ -58,8 +58,8 @@ value proposition + a named source of recorded runs
  sealed clause-report/v1 per criterion → day Result v0 → report.html  → checkpoint / witness
 ```
 
-The judge reads each case's conversation and the pack's two reference files
-(here: the airline policy and booking database). It is not given the task scenario.
+The judge reads each case's conversation and the pack's policy file (here: the airline
+policy); a recomputed checker also reads the booking database. It is not given the task scenario.
 ---
 
 ## Setup 1/3 — toolchain (start from nothing)
