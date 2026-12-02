@@ -235,7 +235,10 @@ renders the page with `book report build`. `--from` and `--to` choose the
 cases of a UTC period (the cases whose first source row falls in it), and the
 page states the period. The holder's checkpoint key is the public key of
 `checkpoint.seed`, which you hold: the page checks the bundle against it, so it
-does not come from the bundle. The mock backend needs no key and makes no
+does not come from the bundle. `--payloads selected` seals each conversation's
+text into its case bundle, so the airline pages show the conversation beside
+each verdict; the default, `--payloads none`, withholds the text by digest (the
+EU pages below use it). The mock backend needs no key and makes no
 network call. First the whole of November 2025, all 50 conversations:
 
 ```console
@@ -243,7 +246,7 @@ $ python3 scripts/run_case_set.py --profile tau2 \
     --spec packs/airline-support-outcomes/compiled/compiled.json \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
     --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-    --from 2025-11-01 --to 2025-11-30 --seal --out ./airline-month
+    --from 2025-11-01 --to 2025-11-30 --payloads selected --seal --out ./airline-month
 ```
 
 Then the first full Monday-to-Sunday week of that month, 3 to 9 November, the
@@ -255,7 +258,7 @@ $ python3 scripts/run_case_set.py --profile tau2 \
     --spec packs/airline-support-outcomes/compiled/compiled.json \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
     --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-    --from 2025-11-03 --to 2025-11-09 --seal --out ./airline-week
+    --from 2025-11-03 --to 2025-11-09 --payloads selected --seal --out ./airline-week
 ```
 
 The week judges nothing again: a clause is judged again only when its
@@ -342,10 +345,11 @@ Verdicts and counts always come from the signed claims.
   "unknown": the viewer groups conversations by their own date, which it cannot
   read from a case set's evidence, so the week and month pages do not yet draw
   a Monday-to-Sunday calendar even though the calendar rows are in the book.
-- **Conversation text.** The case set is sealed with the conversation text
-  withheld by digest, so each case line on the page says "its conversation
-  text is not in this copy": the page shows verdicts and evidence, not
-  transcripts.
+- **Conversation text.** The airline pages are sealed with `--payloads
+  selected`, so they carry each conversation's text: share one only where you
+  may share the conversations. The EU pages use the default `--payloads none`:
+  the text is withheld by digest, each case line says "its conversation text is
+  not in this copy", and the page shows verdicts and evidence, not transcripts.
 
 ## What this page does not cover
 

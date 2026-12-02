@@ -30,7 +30,7 @@ SHARED = [
 
 
 def guide_runs():
-    """Each `scripts/run_case_set.py` command of the guide as (spec, from, to, seal, out)."""
+    """Each `scripts/run_case_set.py` command of the guide as (spec, from, to, seal, out, payloads)."""
     runs = []
     for block in re.findall(r"```console\n(.*?)```", GUIDE, flags=re.S):
         for command in re.split(r"\n\$ ", "\n" + block):
@@ -38,7 +38,8 @@ def guide_runs():
             if "scripts/run_case_set.py" not in command:
                 continue
             flag = lambda name: (re.search(rf"--{name} (\S+)", command) or [None, None])[1]
-            runs.append((flag("spec"), flag("from"), flag("to"), "--seal" in command, flag("out")))
+            runs.append((flag("spec"), flag("from"), flag("to"), "--seal" in command, flag("out"),
+                         flag("payloads") or "none"))
     return runs
 
 
@@ -53,11 +54,12 @@ def script_runs(script=None):
     assigned.update({k: v for line in re.findall(r"^(WEEK_FROM=\S+ WEEK_TO=\S+)$", script, flags=re.M)
                      for k, v in (kv.split("=") for kv in line.split())})
     runs = []
-    for name, sp, a, b in re.findall(r'^run_pack (\S+) "\$(\w+)" (\S+) (\S+) ', script, flags=re.M):
+    for name, sp, a, b, payloads in re.findall(r'^run_pack (\S+) "\$(\w+)" (\S+) (\S+) \S+ (\w+)$', script, flags=re.M):
         a, b = a.strip('"').lstrip("$"), b.strip('"').lstrip("$")
         runs.append((assigned[sp], assigned.get(a, a), assigned.get(b, b),
                      '--from "$from" --to "$to"' in command and "--seal" in command.split(), f"./{name}"
-                     if '--out "./$name"' in command else None))
+                     if '--out "./$name"' in command else None,
+                     payloads if '--payloads "$payloads"' in command else None))
     return runs
 
 
@@ -71,7 +73,8 @@ class GuideAndScript(unittest.TestCase):
         self.assertEqual(base, guide_runs())
         for old, new in (('--seal --capsulectl', '--capsulectl'), ('AIRLINE=$REPO/packs/airline-support-outcomes',
                          'AIRLINE=$REPO/packs/other'), ('--from "$from" --to "$to"', '--from "$from"'),
-                         ('run_pack airline-week', 'run_pack airline-wk')):
+                         ('run_pack airline-week', 'run_pack airline-wk'),
+                         ('eu-week "$EU" "$WEEK_FROM" "$WEEK_TO" "$week" none', 'eu-week "$EU" "$WEEK_FROM" "$WEEK_TO" "$week" selected'), ('--payloads "$payloads" ', '')):
             with self.subTest(change=old):
                 self.assertNotEqual(script_runs(SCRIPT.replace(old, new)), base)
 

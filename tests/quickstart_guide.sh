@@ -101,14 +101,14 @@ for c in "$CHROME" "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
 done
 [[ -n "$CHROME" ]] || fail "page text: NOT RUN (no Chrome; set CHROME), so this is not a pass"
 
-# run_pack NAME SPEC FROM TO COUNT: the guide's run_case_set.py command (--seal issues the page and checks it), then the
+# run_pack NAME SPEC FROM TO COUNT PAYLOADS: the guide's run_case_set.py command (--seal issues the page and checks it), then the
 # page as Chrome draws it. FROM and TO are the UTC period; both empty is the whole shelf.
 run_pack() {
-  local name=$1 spec=$2 from=$3 to=$4 count=$5
+  local name=$1 spec=$2 from=$3 to=$4 count=$5 payloads=$6
   step "$name: run_case_set.py over $count cases ($from to $to), mock judge, sealed page"
   python3 "$REPO/scripts/run_case_set.py" --profile tau2 --spec "$spec" \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
-    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" --from "$from" --to "$to" --seal --capsulectl "$CTL" --out "./$name" \
+    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" --from "$from" --to "$to" --payloads "$payloads" --seal --capsulectl "$CTL" --out "./$name" \
     >"$work/$name.out" || { tail -n 20 "$work/$name.out"; fail "$name: run_case_set.py did not build the report"; }
   jq -e '.report_build.verdict == "VALID" and .report_build.unsupported_claims == 0 and .report_build.verification == "pass"' \
     "./$name/run.json" >/dev/null || fail "$name: the page did not verify (VALID, 0 unsupported claims)"
@@ -133,7 +133,13 @@ PYEOF
   [[ -s "$work/$name.dom" ]] || fail "$name: Chrome wrote no DOM for the page"
   page_text "$work/$name.dom" >"$work/$name.txt"
   c=$(grep -o "its conversation text is not in this copy" "$work/$name.txt" | wc -l | tr -d ' ')
-  [[ "$c" -eq "$count" ]] || fail "$name: the page lists $c case lines, not $count"
+  if [[ "$payloads" == none ]]; then
+    [[ "$c" -eq "$count" ]] || fail "$name: the page lists $c withheld case lines, not $count"
+  else
+    [[ "$c" -eq 0 ]] || fail "$name: $c case lines still say the conversation text is not in this copy (payloads $payloads)"
+    n=$(grep -o "Conversation" "$work/$name.txt" | wc -l | tr -d ' ')
+    [[ "$n" -ge "$count" ]] || fail "$name: the page shows the conversation text on $n of $count cases"
+  fi
 }
 
 # page_text DOMFILE: the page's visible text
@@ -153,16 +159,16 @@ week=$(jq -r --arg a "$WEEK_FROM" --arg b "$WEEK_TO" '[.conversations[] | select
 
 AIRLINE=$REPO/packs/airline-support-outcomes/compiled/compiled.json
 EU=$REPO/packs/eu-ai-act-obligations/compiled/compiled.json
-run_pack airline-month "$AIRLINE" 2025-11-01 2025-11-30 50
+run_pack airline-month "$AIRLINE" 2025-11-01 2025-11-30 50 selected
 grep -q "Could not decide" "$work/airline-month.txt" || fail "airline month: the page has no could-not-decide tally"
 grep -q "0 evaluations with an unknown result" "$work/airline-month.txt" || fail "airline month: the page does not say how many evaluations are unknown"
 grep -q "of 50" "$work/airline-month.txt" || fail "airline month: the page does not count its 50 conversations"
 echo "airline month page: 50 case lines, tallies drawn"
 
-run_pack airline-week "$AIRLINE" "$WEEK_FROM" "$WEEK_TO" "$week"
+run_pack airline-week "$AIRLINE" "$WEEK_FROM" "$WEEK_TO" "$week" selected
 echo "airline week page: $week case lines"
 
-run_pack eu-week "$EU" "$WEEK_FROM" "$WEEK_TO" "$week"
+run_pack eu-week "$EU" "$WEEK_FROM" "$WEEK_TO" "$week" none
 grep -q "Could not be checked Not evaluable against the agent on tau2 data" "$work/eu-week.txt" \
   || fail "eu week: the recomputed requirements do not read could-not-be-checked"
 grep -q "evaluations of 38 requirements" "$work/eu-week.txt" || fail "eu week: the page does not state the 38 requirements"
