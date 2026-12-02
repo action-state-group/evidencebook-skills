@@ -153,7 +153,7 @@ status` or `codex login status`):
 
 For Codex use `--cli codex --model <codex model>` and `--judge-model-id
 codex-cli:<codex model>`. The calls run on your account's quota, not a Jev
-bill; [`cli-judge.md`](cli-judge.md) says how each CLI is called and what the
+bill; [`cli-judge.md`](https://github.com/action-state-group/evidencebook-skills/blob/main/docs/cli-judge.md) says how each CLI is called and what the
 judge pin covers.
 
 **Jev.** For a real run against Jev (the
