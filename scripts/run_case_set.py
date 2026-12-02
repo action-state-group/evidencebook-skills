@@ -117,19 +117,44 @@ def read_case(ctl, profile, book_case, bundle):
     return conv_id, conv, bodies, day
 
 
+def _utc_day(stated):
+    """The UTC date of an RFC 3339 time (a time with no offset is read as UTC), or None when it does not read."""
+    if not isinstance(stated, str):
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(stated.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (when.astimezone(datetime.timezone.utc) if when.tzinfo else when).date().isoformat()
+
+
+def _first_source_times(node):
+    """Every `source_time_span.earliest` in a bundle: the import statements carry it."""
+    if isinstance(node, dict):
+        span = node.get("source_time_span")
+        if isinstance(span, dict) and isinstance(span.get("earliest"), str):
+            yield span["earliest"]
+        for value in node.values():
+            yield from _first_source_times(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _first_source_times(value)
+
+
 def case_day(bundle, conv_id):
-    """The UTC day a case is about: when its source says it happened (provenance_mode.source_asserted_at
-    of the conversation Capsule), else the Capsule's own timestamp. Never today's date."""
+    """The UTC day a case belongs to: the day of its first source row, the earliest `source_time_span.earliest`
+    of its import records, which is evidencebook's rule (report.CaseSourceStart, the one `--from/--to` selects
+    by), so the calendar and the period never place a case apart. A book with no timed import row falls back
+    to the conversation Capsule's own time (provenance_mode.source_asserted_at, else its timestamp). Never
+    today's date."""
+    days = sorted(filter(None, map(_utc_day, _first_source_times(bundle))))
+    if days:
+        return days[0]
     for record in bundle.get("records") or []:
         if record.get("capsule_id") == conv_id:
-            stated = (record.get("provenance_mode") or {}).get("source_asserted_at") or record.get("timestamp")
-            if isinstance(stated, str):
-                try:
-                    when = datetime.datetime.fromisoformat(stated.replace("Z", "+00:00"))
-                except ValueError:
-                    break
-                # A time with an offset is the UTC day it falls on there; one with none is read as UTC.
-                return (when.astimezone(datetime.timezone.utc) if when.tzinfo else when).date().isoformat()
+            day = _utc_day((record.get("provenance_mode") or {}).get("source_asserted_at") or record.get("timestamp"))
+            if day:
+                return day
     raise EvidenceUnavailable(f"conversation Capsule {conv_id} states no time, so its day on the calendar is unknown")
 
 
@@ -247,7 +272,7 @@ def collect(ctl, args, spec, work):
     return final, records, all_bodies, pin, days
 
 
-def build_document(spec, args, final, records, bodies, pin):
+def build_document(spec, args, final, records, bodies, pin, pin_input):
     """Step 4: one Result v0 over the whole shelf, citing the case_bundle records and the case_set."""
     contract = spec["contract"]
     all_criteria = all_criteria_from_clauses(spec["clauses"])
@@ -262,6 +287,12 @@ def build_document(spec, args, final, records, bodies, pin):
     if document is None:
         raise EvidenceUnavailable(f"no case rolls up: {json.dumps(skipped)}")
     document["view"]["title"] = args.title or report_title(spec, args.period_label)
+    # The case bundles are sealed headers-only, so the clause reports (which carry the judge pin) are not on
+    # the page: each judged claim states the pin itself, as result_v0 does, and a recomputed claim states
+    # none (no model produced its verdict). The viewer's mock marker can read it from here.
+    for claim in document["claims"]:
+        if claim.get("tier") == "judged":
+            claim["x-judge-pin"] = {**claim.get("x-judge-pin", {}), "pin_digest": pin, "pin": dict(pin_input)}
     return cite_case_bundles(document, {c: r for c, r in records.items() if c in by_case}, final["set"]), skipped
 
 
@@ -404,7 +435,7 @@ def main(argv):
     try:
         final, records, bodies, pin, days = collect(args.capsulectl, args, spec, work)
         log.update(case_set=final["set"], cases=len(records), judge_pin_digest=pin)
-        document, skipped = build_document(spec, args, final, records, bodies, pin)
+        document, skipped = build_document(spec, args, final, records, bodies, pin, json.loads((work / "judge-pin.json").read_text()))
         log["cases_skipped"] = skipped
         plan = calendar(args.capsulectl, args, spec, document, days, work, final["set"])
         log["calendar"] = "rows appended" if plan else "none (no calendar view declared, or no `book record append`)"

@@ -354,6 +354,27 @@ class CalendarRows(unittest.TestCase):
         record["provenance_mode"]["source_asserted_at"] = "2026-12-01T10:00:00Z"
         self.assertEqual(run_case_set.case_day({"records": [record]}, "c" * 64), "2026-12-01")
 
+    def test_a_case_belongs_to_the_day_of_its_first_source_row(self):
+        bundle = {"records": [{"capsule_id": "c" * 64, "provenance_mode": {"source_asserted_at": "2026-12-05T10:00:00Z"}}],
+                  "disclosures": {"d": {"statement": {"source_time_span": {"earliest": "2026-12-01T23:30:00-06:00"}}},
+                                  "e": {"statement": {"source_time_span": {"earliest": "2026-12-03T01:00:00Z"}}}}}
+        self.assertEqual(run_case_set.case_day(bundle, "c" * 64), "2026-12-02", "the earliest, in UTC, wins over the conversation's time")
+        del bundle["disclosures"]
+        self.assertEqual(run_case_set.case_day(bundle, "c" * 64), "2026-12-05", "no timed import row: the conversation's time")
+
+    def test_judged_claims_carry_the_judge_pin_and_recomputed_ones_none(self):
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 0, log)
+        result = json.loads((self.dir / "run" / "work" / "result-v0.json").read_text())
+        judged = [c for c in result["claims"] if c["tier"] == "judged"]
+        self.assertTrue(judged)
+        for claim in judged:
+            self.assertEqual(claim["x-judge-pin"]["pin_digest"], log["judge_pin_digest"])
+            self.assertIn("pin", claim["x-judge-pin"])
+        for claim in result["claims"]:
+            if claim["tier"] != "judged":
+                self.assertNotIn("pin_digest", claim.get("x-judge-pin", {}))
+
     def test_a_period_goes_to_every_seal_and_the_calendar_spans_it(self):
         code, log = self.run_case_set("run", "--from", "2026-11-28", "--to", "2026-12-03")
         self.assertEqual(code, 0, log)
