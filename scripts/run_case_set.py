@@ -128,17 +128,17 @@ def _utc_day(stated):
     return (when.astimezone(datetime.timezone.utc) if when.tzinfo else when).date().isoformat()
 
 
-def _first_source_times(node):
-    """Every `source_time_span.earliest` in a bundle: the import statements carry it."""
-    if isinstance(node, dict):
-        span = node.get("source_time_span")
+def _first_source_times(bundle):
+    """The `source_time_span.earliest` of each backfill_import record's own statement in a case bundle, as
+    evidencebook reads them (report.CaseSourceStart over the import records' headers): not a same-named field
+    of any other record or of a nested value."""
+    for disclosure in (bundle.get("disclosures") or {}).values():
+        record = disclosure.get("agent_input") if isinstance(disclosure, dict) else None
+        if not isinstance(record, dict) or record.get("record_type") != "backfill_import":
+            continue
+        span = (record.get("statement") or {}).get("source_time_span")
         if isinstance(span, dict) and isinstance(span.get("earliest"), str):
             yield span["earliest"]
-        for value in node.values():
-            yield from _first_source_times(value)
-    elif isinstance(node, list):
-        for value in node:
-            yield from _first_source_times(value)
 
 
 def case_day(bundle, conv_id):
@@ -379,8 +379,6 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
     # A sealed page is built in the run directory and reaches --out only once `report check` says it is the page
     # the book sealed (as report.sh --seal does); any earlier page at --out goes first, so a failure leaves none.
     built = work / "report.html" if args.seal else out
-    if args.seal:
-        out.unlink(missing_ok=True)
     page = run(ctl, "book", "report", "build", "--profile", args.profile, "--bundle", str(bundle), "--card", card,
                "--presentation", str(title_file), "--holder-checkpoint-key", args.holder_checkpoint_key,
                "--out", str(built), *(["--seal"] if args.seal else []))
@@ -429,6 +427,9 @@ def main(argv):
     spec = json.loads(args.spec.read_text())
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)
+    if args.seal:
+        # Before anything can fail: a sealed run that stops early leaves no page at --out to be mistaken for its own.
+        (args.out / "report.html").unlink(missing_ok=True)
     log = {"profile": args.profile, "spec": str(args.spec), "judge_backend": args.judge_backend}
     import os
     os.environ["JEV_JUDGE_BACKEND"] = "mock" if args.judge_backend == "mock" else "jev"

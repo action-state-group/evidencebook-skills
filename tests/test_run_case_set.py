@@ -355,12 +355,26 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(run_case_set.case_day({"records": [record]}, "c" * 64), "2026-12-01")
 
     def test_a_case_belongs_to_the_day_of_its_first_source_row(self):
+        def imp(earliest):
+            return {"agent_input": {"record_type": "backfill_import", "statement": {"source_time_span": {"earliest": earliest}}}}
+        noise = {"agent_input": {"record_type": "index_root", "statement": {"source_time_span": {"earliest": "2020-01-01T00:00:00Z"},
+                                                                            "nested": {"source_time_span": {"earliest": "2019-01-01T00:00:00Z"}}}}}
         bundle = {"records": [{"capsule_id": "c" * 64, "provenance_mode": {"source_asserted_at": "2026-12-05T10:00:00Z"}}],
-                  "disclosures": {"d": {"statement": {"source_time_span": {"earliest": "2026-12-01T23:30:00-06:00"}}},
-                                  "e": {"statement": {"source_time_span": {"earliest": "2026-12-03T01:00:00Z"}}}}}
-        self.assertEqual(run_case_set.case_day(bundle, "c" * 64), "2026-12-02", "the earliest, in UTC, wins over the conversation's time")
-        del bundle["disclosures"]
+                  "disclosures": {"d": imp("2026-12-01T23:30:00-06:00"), "e": imp("2026-12-03T01:00:00Z"), "n": noise}}
+        self.assertEqual(run_case_set.case_day(bundle, "c" * 64), "2026-12-02",
+                         "the earliest import row, in UTC; other records' same-named fields do not count")
+        del bundle["disclosures"]["d"], bundle["disclosures"]["e"]
         self.assertEqual(run_case_set.case_day(bundle, "c" * 64), "2026-12-05", "no timed import row: the conversation's time")
+
+    def test_a_failed_sealed_run_leaves_no_older_page_at_out(self):
+        (self.dir / "early").mkdir()
+        (self.dir / "early" / "report.html").write_text("an older page")
+        st = self.load()
+        st["refuse_seal"] = True  # the first seal fails, before any page could be built
+        self.save(st)
+        code, _ = self.run_case_set("early", "--seal")
+        self.assertNotEqual(code, 0)
+        self.assertFalse((self.dir / "early" / "report.html").exists())
 
     def test_judged_claims_carry_the_judge_pin_and_recomputed_ones_none(self):
         code, log = self.run_case_set("run")
