@@ -35,7 +35,7 @@ def _squash(s: str) -> str:
 def _flat(text: str) -> str:
     """A file's text as a reader meets it: adjacent Python string literals joined and every wrap of a line undone, so a
     phrase split across lines or literals is still one phrase."""
-    return _squash(re.sub(r"([\"'])\s*\n\s*[fr]?\1", "", text))
+    return _squash(re.sub(r"([\"'])\s*[fr]?\1", "", text))
 
 
 def test_no_prompt_skill_recipe_or_doc_uses_a_retired_count_phrasing():
@@ -49,7 +49,7 @@ def test_no_prompt_skill_recipe_or_doc_uses_a_retired_count_phrasing():
 
 
 def test_the_scan_sees_a_phrase_split_across_lines_and_literals():
-    for text in ("a card of 2 still open\nto dispute", '"2 still " \n  "open to dispute"'):
+    for text in ("a card of 2 still open\nto dispute", '"2 still " \n  "open to dispute"', '"2 still " "open to dispute"'):
         assert any(rx.search(_flat(text)) for _, rx in wording.RETIRED), text
 
 
