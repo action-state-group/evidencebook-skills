@@ -132,12 +132,12 @@ PYEOF
     >"$work/$name.dom" 2>"$work/chrome-$name.log" || true
   [[ -s "$work/$name.dom" ]] || fail "$name: Chrome wrote no DOM for the page"
   page_text "$work/$name.dom" >"$work/$name.txt"
-  c=$(grep -o "its conversation text is not in this copy" "$work/$name.txt" | wc -l | tr -d ' ')
+  c=$({ grep -o "its conversation text is not in this copy" "$work/$name.txt" || true; } | wc -l | tr -d ' ')
   if [[ "$payloads" == none ]]; then
     [[ "$c" -eq "$count" ]] || fail "$name: the page lists $c withheld case lines, not $count"
   else
     [[ "$c" -eq 0 ]] || fail "$name: $c case lines still say the conversation text is not in this copy (payloads $payloads)"
-    n=$(grep -o "Conversation" "$work/$name.txt" | wc -l | tr -d ' ')
+    n=$({ grep -o "Conversation" "$work/$name.txt" || true; } | wc -l | tr -d ' ')
     [[ "$n" -ge "$count" ]] || fail "$name: the page shows the conversation text on $n of $count cases"
   fi
 }
