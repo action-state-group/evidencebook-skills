@@ -52,6 +52,13 @@ class DatasetPlan(unittest.TestCase):
         self.assertEqual(pack["params"], {"where": [{"field": "statement.pack", "equal": "pack-a"}]})
         self.assertEqual(pack["inputs"], [{"by": "node", "node_id": "window"}])
 
+    def test_the_planner_id_matches_the_plan_irs_pattern(self):
+        # agent-action-capsule go/evidenceplan/evidence-plan-ir-v0.json, PlanHeader.planner_id: capsulectl
+        # refuses a plan whose id does not match it at `book result build --plan`.
+        header = calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1", "pack-a")["header"]
+        self.assertRegex(header["planner_id"], r"^(local|remote):[A-Za-z0-9][A-Za-z0-9_-]*$")
+        self.assertRegex(header["created_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
     def test_another_pack_gives_another_plan(self):
         a = calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1", "pack-a")
         self.assertNotEqual(a, calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1", "pack-b"))

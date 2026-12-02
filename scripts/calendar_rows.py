@@ -80,7 +80,7 @@ def dataset_plan(book_id, through_seq, first_day, last_day, contract_ref, pack):
 
     return {
         "header": {"ir_version": "evidence-plan-ir-v0", "contract_ref": contract_ref,
-                   "planner_id": "local:evidencebook-skills/report.sh",
+                   "planner_id": "local:evidencebook-skills-report",
                    "created_at": day_end(last_day), "replay_seed": "report-calendar-v1"},
         "nodes": [
             node("population", "traditional.population",
