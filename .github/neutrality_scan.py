@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Neutrality gate — fail the build if reserved vocabulary appears in this repo.
 
-This repository is a neutral public surface (the evaluation-compiler skill for
+This repository is a neutral public surface (the evidence-book skills for
 the Agent Action Capsule specification). A small set of concepts is reserved
 and must not appear here. The reserved list is deliberately NOT stored in this
 repository — a public gate that enumerated the terms would itself disclose them.
