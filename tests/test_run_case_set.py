@@ -111,6 +111,9 @@ if verb == ["book", "report", "check"]:
     out({"page": "mismatch" if os.environ.get("CHECK_MISMATCH") else "match", "verification": "VALID"})
 if verb == ["book", "report", "build"]:
     st["seal_flags"] = st.get("seal_flags", []) + ["--seal" in argv]
+    if "--charts" in opts and os.environ.get("CHARTS_WINDOW_REFUSED"):
+        sys.stderr.write("charts[0]: the filled view is refused: view-window-not-months: a calendar's window runs from a month's first day\n")
+        sys.exit(2)
     st["charts"] = st.get("charts", []) + [json.load(open(opts["--charts"])) if "--charts" in opts else None]
     if os.path.exists(opts["--out"]):
         sys.stderr.write("operation failed (sensitive details suppressed)\n")
@@ -433,6 +436,15 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(self.run_case_set("charted")[0], 0)
         charts = self.load()["charts"][-1]
         self.assertTrue(charts and charts[0]["view"] == "calendar", "report build draws views only when given --charts")
+
+    def test_a_viewer_that_refuses_the_calendar_window_gets_a_page_without_it_and_a_warning(self):
+        os.environ["CHARTS_WINDOW_REFUSED"] = "1"
+        self.addCleanup(os.environ.pop, "CHARTS_WINDOW_REFUSED", None)
+        code, log = self.run_case_set("nowin")
+        self.assertEqual(code, 0, log)
+        self.assertIn("view-window-not-months", log["warning"])
+        self.assertEqual(self.load()["charts"][-1], None)
+        self.assertTrue((self.dir / "nowin" / "report.html").exists())
 
     def test_the_title_names_the_period_asked_for(self):
         self.assertEqual(self.run_case_set("p", "--from", "2026-11-28", "--to", "2026-12-03")[0], 0)

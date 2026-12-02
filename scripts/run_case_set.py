@@ -383,18 +383,29 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
     # The pack's chart views (calendar, by-period) are drawn from the dataset the plan seals, and only when the
     # build is given them: `book report build --charts`. Without a plan there is no dataset to draw from.
     charts = []
-    if presentation is not None and plan is not None:
-        views = json.loads(pathlib.Path(presentation).read_text()).get("chart-views/v1") or {}
-        if views.get("charts"):
-            (work / "charts.json").write_text(json.dumps(views["charts"]))
-            charts = ["--charts", str(work / "charts.json")]
+    if plan is not None and calendar_rows.write_charts(args.spec, work / "charts.json"):
+        charts = ["--charts", str(work / "charts.json")]
     # The page is built in the run directory and reaches --out only once it is built (and, with --seal, once
     # `report check` says it is the page the book sealed, as report.sh --seal does): an earlier page at --out
     # stays until then, so a run that stops early leaves the previous page, never a half-made one.
     built = work / "report.html"
-    page = run(ctl, "book", "report", "build", "--profile", args.profile, "--bundle", str(bundle), "--card", card,
-               "--presentation", str(title_file), "--holder-checkpoint-key", args.holder_checkpoint_key,
-               "--out", str(built), *charts, *(["--seal"] if args.seal else []))
+    def build(*extra):
+        return run(ctl, "book", "report", "build", "--profile", args.profile, "--bundle", str(bundle), "--card", card,
+                   "--presentation", str(title_file), "--holder-checkpoint-key", args.holder_checkpoint_key,
+                   "--out", str(built), *extra, *(["--seal"] if args.seal else []))
+    warning = None
+    try:
+        page = build(*charts)
+    except EvidenceUnavailable as e:
+        # A viewer that draws only whole-month calendar windows (capsule-viewer#819 lifts it) refuses a week or
+        # an open month: the page is then built without the calendar and the run says so, as report.sh does.
+        # Any other refusal stops the run.
+        if not charts or "view-window-not-months" not in str(e):
+            raise
+        built.unlink(missing_ok=True)
+        warning = ("this capsulectl's viewer cannot draw the calendar over this window (view-window-not-months); "
+                   "the page is built without it")
+        page = build()
     if args.seal:
         checked = run(ctl, "book", "report", "check", "--profile", args.profile, "--page", str(built), check=False)
         if (checked or {}).get("page") != "match" or checked.get("verification") != "VALID":
@@ -404,7 +415,7 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
     coverage = run(ctl, "book", "report", "coverage", "--bundle", str(bundle),
                    "--holder-checkpoint-key", args.holder_checkpoint_key)
     return {"result_record": record_id, "bundle": str(bundle), "page": str(out),
-            "report_build": page, "coverage": coverage}
+            "report_build": page, "coverage": coverage, **({"warning": warning} if warning else {})}
 
 
 def main(argv):
