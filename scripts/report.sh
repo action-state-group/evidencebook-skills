@@ -390,7 +390,7 @@ fi
 # open and covers only the days through --date, never the days after it.
 PERIOD_LABEL="${DATES[0]} to $LAST_DATE"
 if [[ -n "$PERIOD" ]]; then
-  if [[ "$PERIOD_STATE" == "period-open" ]]; then PERIOD_LABEL="$PERIOD_LABEL ($PERIOD, open: through $LAST_DATE)"
+  if [[ "$PERIOD_STATE" == "period-open" ]]; then PERIOD_LABEL="$PERIOD_LABEL ($PERIOD, through $LAST_DATE, period open)"
   else PERIOD_LABEL="$PERIOD_LABEL ($PERIOD)"; fi
 fi
 if [[ ${#DAY_RESULTS[@]} -eq 1 && ${#DATES[@]} -eq 1 && ${#CALIBRATION_ARGS[@]} -eq 0 && -z "$PERIOD" ]]; then

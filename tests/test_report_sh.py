@@ -312,7 +312,7 @@ class ReportShJudgedPath(unittest.TestCase):
         proc = self.run_report("--date", "2026-11-25", "--period", "week", "--now", "2026-11-30T00:30:00+02:00", days=days)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(self.reported_days(), [f"2026-11-{d:02d}" for d in (23, 24, 25)])
-        self.assertTrue(self.sealed()["view"]["title"].endswith("(week, open: through 2026-11-25)"))
+        self.assertTrue(self.sealed()["view"]["title"].endswith("(week, through 2026-11-25, period open)"))
         proc = self.run_report("--date", "2026-11-25", "--period", "week", "--now", "yesterday", days=days)
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertIn("not an RFC 3339 time", proc.stderr)
@@ -322,7 +322,7 @@ class ReportShJudgedPath(unittest.TestCase):
         proc = self.run_report("--date", "2026-10-04", "--period", "month", "--now", "2026-10-05T00:00:00Z", days=days)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(self.reported_days(), [f"2026-10-0{d}" for d in range(1, 5)])
-        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-01 to 2026-10-04 (month, open: through 2026-10-04)"))
+        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-01 to 2026-10-04 (month, through 2026-10-04, period open)"))
 
     def test_a_quarter_runs_from_the_quarter_start_and_a_december_month_ends_on_the_31st(self):
         proc = self.run_report("--date", "2026-11-02", "--period", "quarter", "--now", "2026-11-03T00:00:00Z", days="2026-09-30,2026-10-01,2026-10-02,2026-11-02,2026-11-03")
@@ -336,7 +336,7 @@ class ReportShJudgedPath(unittest.TestCase):
     def test_a_period_with_one_day_still_states_its_window(self):
         proc = self.run_report("--date", "2026-10-05", "--period", "week", "--now", "2026-10-06T00:00:00Z", days="2026-10-05")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-05 to 2026-10-05 (week, open: through 2026-10-05)"))
+        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-05 to 2026-10-05 (week, through 2026-10-05, period open)"))
 
     def test_a_day_that_has_not_ended_is_refused_before_anything_is_judged(self):
         for args in (("--date", "2999-01-01"), ("--date", "2999-01-01", "--period", "week")):
