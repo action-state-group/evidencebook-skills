@@ -130,8 +130,8 @@ way.
   CLL, and a tau2 customer-service evaluation over a local SQLite CLL — compile →
   backfill → run → aggregate — plus an offline CLL checkpoint and the witness
   procedure), `demo/slides/`,
-  and `demo/backfill/` (operator-side data-prep mapping shipped tau2 runs into
-  seal requests). The compiler ignores this folder when compiling.
+  and `demo/backfill/` (a general provenance-mode builder for a source export; tau2
+  runs enter through `demo/quickstart/tau2_reader.py` and `capsulectl book backfill run`). The compiler ignores this folder when compiling.
 
 ## Report from records: one command to `report.html`
 
@@ -216,7 +216,9 @@ shape (sources, grouping, metrics, threshold/forall claims), and
 mesh-llm's own export format) for two worked examples. `--profile` names an
 already set-up book (`tests/fresh_env_outcomes.sh` shows the steps that build one
 from this repo's own tau2 demo data: `profile create`, `store init`,
-`demo/backfill/backfill.py`, `seal`); `report.sh` only builds the report from it.
+`demo/quickstart/tau2_reader.py rows`, `capsulectl book backfill run`,
+`tau2_reader.py cases`, `seal`; `tests/tau2_book.sh` has the steps);
+`report.sh` only builds the report from it.
 
 ## Boundaries
 
