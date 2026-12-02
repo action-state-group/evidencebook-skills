@@ -69,7 +69,7 @@ PARTIES = {
                   "at most two plain sentences in the whole reply (never three), each of at most 25 words, that say what they show; name a ruling id only when a tool printed one, and when "
                   "none was printed say nothing about an id, not even that there is none; "
                   "put the id inside the sentence that says what was ruled, never in a sentence of its own (for example "
-                  "\"The ruling <id> went against <the seller>.\"), and never say that a tool printed, showed or returned anything: "
+                  "\"The ruling <id> went <for or against, as the ruling line says> <the seller>.\"; never say a direction the ruling line does not give), and never say that a tool printed, showed or returned anything: "
                   "say what the case and the ruling are, not what the tool did; "
                   "never type any of the tools' lines yourself, not in a code block and not quoted, and no list, no bold, "
                   "no heading and no mention of these instructions. Give no reason for the ruling beyond what a tool printed. Say nothing of your own about independence, the "

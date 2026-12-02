@@ -154,6 +154,9 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
     assert "put the id inside the sentence that says what was ruled, never in a sentence of its own" in adj
     assert "never say that a tool printed, showed or returned anything" in adj
     assert "not what the tool did" in adj
+    # the example takes the direction from the ruling line: a ruling for the seller must not be copied as "against"
+    assert "went <for or against, as the ruling line says>" in adj and "went against" not in adj
+    assert "never say a direction the ruling line does not give" in adj
     skill = (ROOT / "skills" / "adjudicate-deal" / "SKILL.md").read_text()
     assert "say so" not in skill.lower().split("## rules")[1].split("a ruling against")[0]  # the tool's line says it, not the agent
     sell = (ROOT / "skills" / "sell-with-evidence" / "SKILL.md").read_text()
