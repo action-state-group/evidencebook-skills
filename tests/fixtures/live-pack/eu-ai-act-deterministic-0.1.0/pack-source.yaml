@@ -1,3 +1,5 @@
+# TEST VECTOR ONLY (#710): a frozen copy of a capsule-engine pack that scripts/live_pack.py is checked against. Not a pack of record:
+# the one EU AI Act pack is packs/eu-ai-act-obligations (0.4.0), which holds these rows.
 # Live fixture for evidencebook-skills#98: capsule-engine's
 # python/capsule_engine/packs/catalog/eu-ai-act-deterministic/pack.yaml (capsule-engine main
 # f88a6e6) as a `scope.kind: live` pack-source.yaml, with `scope` and

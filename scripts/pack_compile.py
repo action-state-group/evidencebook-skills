@@ -510,6 +510,11 @@ def validate_source(source, base_dir=None):
                 issues.append(f"duplicate rule_id across the pack: {crit['rule_id']!r}")
             elif crit.get("rule_id"):
                 seen_rule_ids.add(crit["rule_id"])
+            # The date the obligation binds (#46): compiled into the contract's
+            # clause.effective_from, left out of source_digest.
+            if "effective_from" in crit and not (isinstance(crit["effective_from"], str)
+                                                 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", crit["effective_from"])):
+                issues.append(f"{cwhere}.effective_from must be a date, YYYY-MM-DD")
             if "measurability" in crit and crit["measurability"] not in MEASURABILITY:
                 issues.append(f"{cwhere}.measurability must be one of {sorted(MEASURABILITY)}, "
                               f"got {crit['measurability']!r}")
@@ -700,8 +705,24 @@ def validate_source(source, base_dir=None):
 def source_digest(source):
     """A content digest of the whole pack source -- independent of whether a
     person remembered to bump rubric_version, this changes the instant any field
-    changes, so two compiled outputs are provably from different sources."""
-    return hashlib.sha256(json.dumps(source, sort_keys=True, default=str).encode()).hexdigest()
+    changes, so two compiled outputs are provably from different sources. The
+    one exception is a criterion's `effective_from` (#46): the date an
+    obligation binds is a fact about the law, not about what the judge reads,
+    so editing it must not start a new judge-pin scope."""
+    return hashlib.sha256(json.dumps(_without_effective_from(source), sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _without_effective_from(source):
+    checks = source.get("checks") if isinstance(source, dict) else None
+    if not isinstance(checks, list):
+        return source
+    stripped = []
+    for check in checks:
+        if isinstance(check, dict) and isinstance(check.get("criteria"), list):
+            check = {**check, "criteria": [{k: v for k, v in c.items() if k != "effective_from"}
+                                           if isinstance(c, dict) else c for c in check["criteria"]]}
+        stripped.append(check)
+    return {**source, "checks": stripped}
 
 
 
