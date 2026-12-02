@@ -34,7 +34,15 @@ def _system_bash_3():
 BASH_3 = _system_bash_3()
 
 STUB_RUN_DAILY = r'''#!/usr/bin/env python3
-import json, os, sys
+import json, os, pathlib, sys
+argv = sys.argv[1:]
+day = argv[argv.index("--date") + 1]
+out = pathlib.Path(argv[argv.index("--out") + 1]) / f"day-{day}"
+out.mkdir(parents=True, exist_ok=True)
+# The day's cases: one for a day the stub's rollup writes a result for, and for a day named in
+# STUB_CASES_NO_RESULT (cases the rollup left out); none otherwise.
+cases = 1 if day in os.environ.get("STUB_DAYS", "").split(",") + os.environ.get("STUB_CASES_NO_RESULT", "").split(",") else 0
+(out / "run.json").write_text(json.dumps({"day": day, "cases": cases}))
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps({"script": "run_daily", "JEV_JUDGE_BACKEND": os.environ.get("JEV_JUDGE_BACKEND"),
                         "argv": sys.argv[1:]}) + "\n")
@@ -160,11 +168,70 @@ class ReportShJudgedPath(unittest.TestCase):
         days = sorted({c["id"].split("::")[0] for c in self.sealed()["claims"]})
         self.assertEqual(days, ["case-2026-10-01", "case-2026-10-02"])
 
-    def test_a_day_in_the_range_with_no_result_stops_the_run(self):
-        proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-03")
+    def test_a_day_in_the_range_with_no_result_is_an_empty_day_not_a_failure(self):
+        proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-03", days="2026-10-01,2026-10-03")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertIn("empty days, shown as not run", proc.stdout)
+        days = sorted({c["id"].split("::")[0] for c in self.sealed()["claims"]})
+        self.assertEqual(days, ["case-2026-10-01", "case-2026-10-03"])
+        empty = list(self.tmp.glob("work/last-run/empty-days.txt"))
+        self.assertEqual(empty[0].read_text().split(), ["2026-10-02"])
+
+    def test_a_day_whose_cases_the_rollup_left_out_is_not_an_empty_day(self):
+        proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-03", days="2026-10-01,2026-10-03",
+                               env_extra={"STUB_CASES_NO_RESULT": "2026-10-02"})
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("no judged result for 2026-10-03", proc.stderr)
+        self.assertIn("no judged result for 2026-10-02", proc.stderr)
         self.assertFalse((self.capture / "sealed-result.json").exists())
+
+    def test_a_range_with_no_result_on_any_day_still_stops_the_run(self):
+        proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-03", days="")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("nothing to report on", proc.stderr)
+        self.assertFalse((self.capture / "sealed-result.json").exists())
+
+    def reported_days(self):
+        return sorted({c["id"].split("::")[0][5:] for c in self.sealed()["claims"]})
+
+    def test_a_week_is_the_iso_week_monday_to_sunday(self):
+        # 2026-10-07 is a Wednesday; the week is 10-05 (Mon) to 10-11 (Sun), and the whole week is over.
+        days = ",".join(f"2026-10-{d:02d}" for d in range(1, 15))
+        proc = self.run_report("--date", "2026-10-07", "--period", "week", days=days)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.reported_days(), [f"2026-10-{d:02d}" for d in (5, 6, 7)])  # open: through 10-07
+
+    def test_a_closed_week_covers_all_seven_days(self):
+        days = ",".join(f"2026-10-{d:02d}" for d in range(1, 15))
+        proc = self.run_report("--date", "2026-10-11", "--period", "week", days=days)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.reported_days(), [f"2026-10-{d:02d}" for d in range(5, 12)])
+        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-05 to 2026-10-11 (week)"))
+
+    def test_a_month_is_the_calendar_month_and_an_open_one_says_so(self):
+        days = ",".join(f"2026-09-{d:02d}" for d in range(28, 31)) + "," + ",".join(f"2026-10-{d:02d}" for d in range(1, 10))
+        proc = self.run_report("--date", "2026-10-04", "--period", "month", days=days)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.reported_days(), [f"2026-10-0{d}" for d in range(1, 5)])
+        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-01 to 2026-10-04 (month, open: through 2026-10-04)"))
+
+    def test_a_quarter_runs_from_the_quarter_start_and_a_december_month_ends_on_the_31st(self):
+        proc = self.run_report("--date", "2026-11-02", "--period", "quarter", days="2026-09-30,2026-10-01,2026-10-02,2026-11-02,2026-11-03")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.reported_days(), ["2026-10-01", "2026-10-02", "2026-11-02"])  # empty days are not run
+        proc = self.run_report("--date", "2026-12-31", "--period", "month", days="2026-12-01,2026-12-31,2027-01-01")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.reported_days(), ["2026-12-01", "2026-12-31"])
+        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-12-01 to 2026-12-31 (month)"))
+
+    def test_a_period_with_one_day_still_states_its_window(self):
+        proc = self.run_report("--date", "2026-10-05", "--period", "week", days="2026-10-05")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-05 to 2026-10-05 (week, open: through 2026-10-05)"))
+
+    def test_period_and_to_are_refused_together_and_an_unknown_period_too(self):
+        for args in (("--period", "week", "--to", "2026-10-09"), ("--period", "year")):
+            proc = self.run_report("--date", "2026-10-07", *args)
+            self.assertEqual(proc.returncode, 2, proc.stderr)
 
     def test_a_reused_work_dir_never_mixes_in_an_earlier_runs_results(self):
         work = self.tmp / "work"

@@ -112,7 +112,7 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: report.sh --spec SPEC --profile NAME --date YYYY-MM-DD [--to YYYY-MM-DD] --out report.html
+usage: report.sh --spec SPEC --profile NAME --date YYYY-MM-DD [--to YYYY-MM-DD | --period week|month|quarter] --out report.html
                   [--work DIR] [--capsulectl PATH] [--card CARD]
                   [--title TITLE] [--attach-input-originals] [--seal]
                   [--judge-cmd CMD] [--judge-model-id ID] [--judge-backend mock|live]
@@ -122,7 +122,7 @@ EOF
   exit 2
 }
 
-SPEC= PROFILE= DATE= TO= OUT= WORK= CAPSULECTL=capsulectl CARD= JUDGE_CMD= JUDGE_MODEL_ID= JUDGE_BACKEND=mock
+SPEC= PROFILE= DATE= TO= PERIOD= OUT= WORK= CAPSULECTL=capsulectl CARD= JUDGE_CMD= JUDGE_MODEL_ID= JUDGE_BACKEND=mock
 TITLE_OVERRIDE= ATTACH_ORIGINALS=0 SEAL=0 PERIOD_POLICY= NOW= WORDING= WORDING_DIGEST= RECEIPTS= RECEIPTS_GIVEN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -130,6 +130,7 @@ while [[ $# -gt 0 ]]; do
     --profile) PROFILE=$2; shift 2 ;;
     --date) DATE=$2; shift 2 ;;
     --to) TO=$2; shift 2 ;;
+    --period) PERIOD=$2; shift 2 ;;
     --out) OUT=$2; shift 2 ;;
     --work) WORK=$2; shift 2 ;;
     --capsulectl) CAPSULECTL=$2; shift 2 ;;
@@ -151,6 +152,9 @@ done
 [[ -n "$SPEC" && -n "$PROFILE" && -n "$DATE" && -n "$OUT" ]] || usage
 [[ -f "$SPEC" ]] || { echo "report.sh: no such spec file: $SPEC" >&2; exit 2; }
 [[ "$JUDGE_BACKEND" == "mock" || "$JUDGE_BACKEND" == "live" ]] || usage
+[[ -z "$PERIOD" || "$PERIOD" == "week" || "$PERIOD" == "month" || "$PERIOD" == "quarter" ]] \
+  || { echo "report.sh: --period is week, month or quarter, not '$PERIOD'" >&2; exit 2; }
+[[ -z "$PERIOD" || -z "$TO" ]] || { echo "report.sh: --period and --to both set the window; give one" >&2; exit 2; }
 [[ -n "$WORDING" && -n "$WORDING_DIGEST" || -z "$WORDING" && -z "$WORDING_DIGEST" ]] \
   || { echo "report.sh: --wording and --wording-digest come together" >&2; exit 2; }
 if [[ "$SEAL" -eq 1 ]]; then rm -f "$OUT"; fi
@@ -193,13 +197,34 @@ DATES_RAW=$(python3 -c "
 import datetime as d, sys
 a = d.date.fromisoformat(sys.argv[1])
 b = d.date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] else a
+period = sys.argv[3] if len(sys.argv) > 3 else ''
+if period:
+    # Whole calendar periods in UTC, never rolling (Sherlock2, evidencebook-skills#747): the ISO
+    # week Monday to Sunday, the calendar month, the calendar quarter, each containing --date.
+    # A period that has not ended is reported from its start through --date only.
+    if period == 'week':
+        a = a - d.timedelta(days=a.weekday())
+        end = a + d.timedelta(days=6)
+    else:
+        first = a.month if period == 'month' else 3 * ((a.month - 1) // 3) + 1
+        span = 1 if period == 'month' else 3
+        a = a.replace(month=first, day=1)
+        nxt = a.replace(year=a.year + (first + span > 12), month=(first + span - 1) % 12 + 1)
+        end = nxt - d.timedelta(days=1)
+    b = min(end, d.date.fromisoformat(sys.argv[1]))
+    print('period-open' if b < end else 'period-closed')
 if b < a:
     sys.exit('report.sh: --to is before --date')
 cur = a
 while cur <= b:
     print(cur.isoformat())
     cur += d.timedelta(days=1)
-" "$DATE" "${TO:-}")
+" "$DATE" "${TO:-}" "${PERIOD:-}")
+PERIOD_STATE=
+if [[ -n "$PERIOD" ]]; then
+  PERIOD_STATE=${DATES_RAW%%$'\n'*}
+  DATES_RAW=${DATES_RAW#*$'\n'}
+fi
 # A read loop, not mapfile, and LAST_DATE, not a negative index: both need bash 4,
 # and macOS still ships bash 3.2 as /bin/bash.
 DATES=()
@@ -235,6 +260,7 @@ if [[ "$MODE" == "no-judge" ]]; then
   DEFAULT_CARD=$(python3 -c "import yaml,sys; print((yaml.safe_load(open(sys.argv[1])).get('presentation') or {}).get('card', 'outcome'))" "$SPEC")
 elif [[ "$MODE" == "evaluator" ]]; then
   [[ -z "$TO" ]] || fail "--to does not apply to a deterministic pack: its window is whole closed periods ending at --date"
+  [[ -z "$PERIOD" ]] || fail "--period does not apply to a deterministic pack: its window is set by its own period policy"
   EVALUATOR=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['evaluator'])" "$SPEC")
   [[ "$EVALUATOR" =~ ^[a-z_]+$ && -f "$REPO/scripts/evaluators/$EVALUATOR.py" ]] \
     || fail "the pack names evaluator '$EVALUATOR', which scripts/evaluators/ does not have"
@@ -294,13 +320,26 @@ fi
 # run's own fresh directory, so nothing from an earlier run is in it.
 if [[ "$MODE" == "judged" ]]; then
   # rollup_day.py writes every day in the book under this pin (and an
-  # unknown-period file): take exactly the days in the range, each required.
-  DAY_RESULTS=()
+  # unknown-period file): take the days in the range that have one. A day with no
+  # records has no result: it is an empty day, shown "not run" and never as zero
+  # (capsule-viewer docs/design/report-views.md; Sherlock2's ruling on #747), and
+  # it does not stop the run. A range with no result at all still does, below.
+  DAY_RESULTS=() EMPTY_DAYS=()
   for day in "${DATES[@]}"; do
     f="$WORK/rollup/result-v0-$day.json"
-    [[ -f "$f" ]] || fail "no judged result for $day (rollup_day.py wrote none) -- not reporting a range with a missing day"
-    DAY_RESULTS+=("$f")
+    if [[ -f "$f" ]]; then DAY_RESULTS+=("$f"); continue; fi
+    # No result is an empty day only when run_daily.py read no case that day: a day whose
+    # cases were all kept out of the rollup (conflicting verdicts, a missing clause) is
+    # not "not run", and still stops the run.
+    cases=$(jq -r '.cases // empty' "$WORK/runs/day-$day/run.json" 2>/dev/null || true)
+    [[ "$cases" == "0" ]] \
+      || fail "no judged result for $day (rollup_day.py wrote none, and the day's run does not say it had no cases) -- not reporting a range with a day left out of the rollup"
+    EMPTY_DAYS+=("$day")
   done
+  if [[ ${#EMPTY_DAYS[@]} -gt 0 ]]; then
+    printf '%s\n' "${EMPTY_DAYS[@]}" > "$WORK/empty-days.txt"
+    step "empty days, shown as not run (no records, so no judged result): ${EMPTY_DAYS[*]}"
+  fi
 else
   # report_spec.py already kept only --date-from..--date-to; an evaluator wrote one window.
   shopt -s nullglob
@@ -315,14 +354,21 @@ CALIBRATION_ARGS=()
 if [[ "$MODE" == "judged" && -f "$WORK/rollup/calibration-records.json" && "$(jq '.summaries | length' "$WORK/rollup/calibration-records.json")" -gt 0 ]]; then
   CALIBRATION_ARGS=(--calibration-records "$WORK/rollup/calibration-records.json" --window-from "${DATES[0]}" --window-to "$LAST_DATE")
 fi
-if [[ ${#DAY_RESULTS[@]} -eq 1 && ${#CALIBRATION_ARGS[@]} -eq 0 ]]; then
+# The label states the window; a named period says which and, when it has not ended, that it is
+# open and covers only the days through --date, never the days after it.
+PERIOD_LABEL="${DATES[0]} to $LAST_DATE"
+if [[ -n "$PERIOD" ]]; then
+  if [[ "$PERIOD_STATE" == "period-open" ]]; then PERIOD_LABEL="$PERIOD_LABEL ($PERIOD, open: through $LAST_DATE)"
+  else PERIOD_LABEL="$PERIOD_LABEL ($PERIOD)"; fi
+fi
+if [[ ${#DAY_RESULTS[@]} -eq 1 && ${#CALIBRATION_ARGS[@]} -eq 0 && -z "$PERIOD" ]]; then
   RESULT_V0="${DAY_RESULTS[0]}"
 else
   step "merge_results.py: combine ${#DAY_RESULTS[@]} days into one Result v0"
   RESULT_V0="$WORK/result-v0-merged.json"
   # merge_results.py composes the title from the spec's own name (result_v0.report_title),
   # so only ASCII crosses the shell here.
-  python3 "$REPO/scripts/merge_results.py" --spec "$SPEC" --period "${DATES[0]} to $LAST_DATE" \
+  python3 "$REPO/scripts/merge_results.py" --spec "$SPEC" --period "$PERIOD_LABEL" \
     --generated-at "$GENERATED_AT" --out "$RESULT_V0" ${CALIBRATION_ARGS[@]+"${CALIBRATION_ARGS[@]}"} "${DAY_RESULTS[@]}"
 fi
 
