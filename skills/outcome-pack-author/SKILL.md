@@ -54,8 +54,8 @@ Resolve, deriving first:
   requires one today), `checks` and the `judge` pin are required; the switches, `report` template,
   `sample_policy` and `disclosure` follow that example. The reference files are the one place a path is
   allowed: `judge.reference_files` with exactly the keys `policy` and `booking_db`, each relative to the
-  repository root with no `..`; without it the judge reads `airline-data/policy.md` and
-  `airline-data/db.json`.
+  repository root with no `..` (the run requires both keys); without it the run uses
+  `airline-data/policy.md` (read by the judge) and `airline-data/db.json` (read only by a recomputed checker).
   Pass `sample_policy` and `disclosure` through; do not choose what to withhold from a disclosure or invent a sampling rule
   (`docs/calibration-sampling-spec.md` owns it). Record no pack currency and fetch no newer pack.
 - **`scope.kind: after_the_fact`** is this skill's kind. A deal terms pack is
@@ -65,15 +65,15 @@ Resolve, deriving first:
 
 The source is always recorded runs in a book, which `scripts/report.sh` reads (`--profile` names a book that
 is already set up; nothing here seals data into it). A judge request reads each case's `case` and
-`agent_interaction`, and the policy and booking-database reference files default to
+`agent_interaction`, and the policy (judge) and booking-database (recomputed checkers) reference files default to
 `airline-data/policy.md` and `airline-data/db.json`. So before drafting, learn from the person where the
 runs are recorded, read one record for its shape only, and check that it has that shape:
 
 - A benchmark or dataset not yet in a book enters through the existing backfill route
   (`demo/quickstart/tau2_reader.py rows`, then `capsulectl book backfill run`, then `tau2_reader.py
   cases`; the steps are in `tests/tau2_book.sh`). Do not stand up a book or backfill just to look.
-- Name the two reference files the judge reads, explicitly, and who owns them; set `judge.reference_files`
-  to them unless they are the airline defaults.
+- Name the policy file the judge reads and the booking database a recomputed checker reads, and who owns
+  them; set `judge.reference_files` to them unless they are the airline defaults.
 - A source in another shape, or whose criteria need a per-case reference the judge is not given, **stops here** with the reason. Do not
   write an adapter, and do not draft criteria the run cannot judge.
 
