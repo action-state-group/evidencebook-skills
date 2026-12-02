@@ -622,7 +622,9 @@ def validate_source(source, base_dir=None):
             # Named here, checked against the registry there, at run time.
             # The declared-precondition gate belongs to the EU obligations template, which
             # validates its declaration (_validate_row_columns); any other pack refuses it.
-            if "applies_if" in crit and (source.get("report") or {}).get("template") != "eu-ai-act-obligations-report/v2":
+            report = source.get("report")
+            if "applies_if" in crit and (not isinstance(report, dict)
+                                         or report.get("template") != "eu-ai-act-obligations-report/v2"):
                 issues.append(f"{cwhere}.applies_if is read only by the eu-ai-act-obligations-report/v2 template")
             if "recompute_precheck" in crit:
                 if not isinstance(crit["recompute_precheck"], str) or not crit["recompute_precheck"].strip():

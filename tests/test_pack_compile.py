@@ -778,6 +778,13 @@ class EuAiActComplianceTemplate(unittest.TestCase):
         source["checks"][0]["criteria"][0]["applies_if"] = "high_risk"
         self.assertTrue(any("applies_if is read only by" in i for i in validate_source(source)))
 
+    def test_applies_if_with_a_malformed_report_is_an_issue_not_a_crash(self):
+        for bad in ("outcome-report/v1", ["x"], None):
+            source = minimal_source()
+            source["report"] = bad
+            source["checks"][0]["criteria"][0]["applies_if"] = "high_risk"
+            self.assertTrue(any("report" in i for i in validate_source(source)), bad)
+
     def test_a_malformed_retired_id_is_an_issue_not_a_crash(self):
         for bad in ([], {}, 3, None):
             source = eu_ai_act_source()
