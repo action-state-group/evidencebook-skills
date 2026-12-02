@@ -869,6 +869,45 @@
               "not_met": "bad",
               "not_evaluable": "open"
             }
+          },
+          {
+            "id": "adjudications",
+            "chart": {
+              "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+              "data": {
+                "name": "dataset"
+              },
+              "description": "count of adjudications rows per UTC day, split by statement.agreement",
+              "transform": [
+                {
+                  "filter": {
+                    "field": "record_type",
+                    "equal": "adjudication"
+                  }
+                }
+              ],
+              "mark": "rect",
+              "encoding": {
+                "x": {
+                  "field": "event_time_claim",
+                  "type": "temporal",
+                  "timeUnit": "utcyearmonthdate"
+                },
+                "y": {
+                  "field": "statement.agreement",
+                  "type": "nominal"
+                },
+                "color": {
+                  "aggregate": "count",
+                  "type": "quantitative"
+                }
+              }
+            },
+            "role": "adjudication",
+            "classes": {
+              "concur": "good",
+              "differs": "bad"
+            }
           }
         ]
       },

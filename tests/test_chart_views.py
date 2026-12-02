@@ -37,7 +37,7 @@ class Registry(unittest.TestCase):
         block = build_block("airline-support-outcomes")
         (cal,) = block["charts"]
         self.assertEqual(cal["view"], "calendar")
-        self.assertEqual([l["role"] for l in cal["lanes"]], ["activity", "judgment"])
+        self.assertEqual([l["role"] for l in cal["lanes"]], ["activity", "judgment", "adjudication"])
         judgment = cal["lanes"][1]
         self.assertEqual(set(judgment["classes"].values()), {"good", "bad", "open"})
         self.assertNotIn("classes", cal["lanes"][0])

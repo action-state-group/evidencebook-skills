@@ -256,10 +256,17 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertIn("cannot draw the calendar", proc.stderr)
         self.assertFalse((self.capture / "charts.json").exists())
 
+    def test_a_capsulectl_that_fills_an_empty_lane_as_null_gets_a_page_without_the_calendar_too(self):
+        self.calendar_pack()
+        refusal = "charts[0]: the filled chart is refused: chart-unsupported-member: /usermeta/capsule/values must be a list of groups"
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", env_extra={"STUB_REFUSE_CHARTS": refusal})
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertIn("cannot draw the calendar", proc.stderr)
+
     def test_any_other_chart_refusal_stops_the_run(self):
         self.calendar_pack()
         proc = self.run_report("--date", "2026-10-01", days="2026-10-01",
-                               env_extra={"STUB_REFUSE_CHARTS": "chart-unsupported-member: /usermeta/capsule/values"})
+                               env_extra={"STUB_REFUSE_CHARTS": "chart-unsupported-member: /usermeta/capsule/x-other"})
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("chart-unsupported-member", proc.stderr)
         self.assertFalse((self.tmp / "report.html").exists())

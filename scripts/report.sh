@@ -544,9 +544,11 @@ build_page() {
 if ! build_page ${CHARTS_ARGS[@]+"${CHARTS_ARGS[@]}"} 2>"$WORK/report-build.err" | tee "$WORK/report-build.json"; then
   cat "$WORK/report-build.err" >&2
   # A viewer that only draws whole-month calendar windows (capsule-viewer#819 lifts it) refuses a week or
-  # an open month: the page is then built without the calendar, and says so; any other refusal stops the run.
-  if [[ ${#CHARTS_ARGS[@]} -gt 0 ]] && grep -q "view-window-not-months" "$WORK/report-build.err"; then
-    echo "report.sh: this capsulectl's viewer cannot draw the calendar over ${DATES[0]} to $LAST_DATE (view-window-not-months); the page is built without it" >&2
+  # an open month, and a capsulectl from before evidencebook#1226 (fixed by evidencebook PR 1231) refuses a
+  # calendar lane with no rows ("values must be a list of groups"): the page is then built without the
+  # calendar, and says so; any other refusal stops the run.
+  if [[ ${#CHARTS_ARGS[@]} -gt 0 ]] && grep -q -e "view-window-not-months" -e "must be a list of groups" "$WORK/report-build.err"; then
+    echo "report.sh: this capsulectl's viewer cannot draw the calendar over ${DATES[0]} to $LAST_DATE (see its refusal above); the page is built without it" >&2
     build_page 2>"$WORK/report-build.err" | tee "$WORK/report-build.json" || { cat "$WORK/report-build.err" >&2; fail "book report build failed"; }
   else
     fail "book report build failed"

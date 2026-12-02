@@ -200,21 +200,20 @@ def validate(decl, where="views"):
 
 _CASE = [("record_type", "case")]
 
-# No adjudication lane in the calendars: nothing the daily run seals is an `adjudication` record, and
-# a keyed lane with no rows is filled with `values: null`, which the viewer's checker refuses for the
-# whole page (evidencebook#1226; reproduced on evidencebook main 89189d72 with these views). Add the
-# lane back when adjudication rows exist.
-
 _TERMS_CALENDAR = [
     {"id": "activity", "role": "activity", "where": _CASE},
     {"id": "judgment", "role": "judgment", "where": _CASE, "key": "statement.verdict",
      "classes": {"met": "good", "not_met": "bad", "not_evaluable": "open"}},
+    {"id": "adjudications", "role": "adjudication", "where": [("record_type", "adjudication")],
+     "key": "statement.agreement", "classes": {"concur": "good", "differs": "bad"}},
 ]
 
 _EU_CALENDAR = [
     {"id": "activity", "role": "activity", "where": _CASE},
     {"id": "judgment", "role": "judgment", "where": _CASE, "key": "statement.verdict",
      "classes": {"met_all": "good", "not_met": "bad", "not_evaluable": "open"}},
+    {"id": "adjudications", "role": "adjudication", "where": [("record_type", "adjudication")],
+     "key": "statement.agreement", "classes": {"concur": "good", "differs": "bad"}},
 ]
 
 PACK_VIEWS = {
