@@ -8,6 +8,13 @@
 # compiled.json, e.g. packs/airline-support-outcomes/compiled/compiled.json) goes the
 # JUDGED path: scripts/run_daily.py (one Jev call per clause per case, mock
 # backend by default) then scripts/rollup_day.py's all-required rollup.
+# The day range is --date alone, --date to --to, or --period week|month|quarter: the
+# calendar-aligned UTC period containing --date (the ISO week Monday to Sunday, the
+# calendar month, the calendar quarter; never rolling). A period not yet ended covers its
+# start through --date only, and its title says "open". A day in the range with no cases
+# is an empty day, shown "not run" and never as zero; it does not stop the run (a day
+# whose cases the rollup left out does). --period and --to are exclusive; neither applies
+# to a deterministic pack (below).
 # A --spec that is a compiled DETERMINISTIC pack (its compiled.json names an
 # `evaluator` and has no judge, e.g. packs/inference-deals/compiled/compiled.json)
 # goes the EVALUATOR path: scripts/evaluators/<evaluator>.py decides every row
