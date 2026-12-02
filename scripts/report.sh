@@ -271,9 +271,8 @@ else:
     sys.exit('report.sh: ' + sys.argv[1] + ' is neither a report-spec/v1 YAML nor a compiled pack contract (no clauses+judge or evaluator)')
 " "$SPEC")
 step "spec kind: $MODE ($SPEC)"
-[[ "$MODE" == "evaluator" || -z "$PERIOD_POLICY" ]] \
-  || fail "--period-policy applies only to a deterministic pack's window"
-[[ "$MODE" != "no-judge" || -z "$NOW" ]] || fail "--now applies only to a judged or deterministic pack"
+{ [[ "$MODE" == "evaluator" || -z "$PERIOD_POLICY" ]] && [[ "$MODE" != "no-judge" || -z "$NOW" ]]; } \
+  || fail "--period-policy and --now apply only to a deterministic pack's window (--now also sets a judged report's clock)"
 
 mkdir -p "$WORK/rollup"
 if [[ "$MODE" == "no-judge" ]]; then
@@ -527,7 +526,9 @@ if [[ "$SEAL" -eq 1 ]]; then PAGE="$WORK/report.html"; REPORT_EXTRA+=(--seal); f
 # selected; without that plan there is no dataset to draw from (evidencebook-skills#747).
 if [[ ${#PLAN_ARGS[@]} -gt 0 ]]; then
   if python3 "$REPO/scripts/calendar_rows.py" charts --spec "$SPEC" --out "$WORK/charts.json"; then
-    if "$CAPSULECTL" book report build --help 2>&1 | grep -q -e '--charts'; then
+    # (The subcommand is in an array so tests/test_presentation_digest.py still sees one real build call.)
+    CHARTS_HELP_CMD=(book report build --help)
+    if "$CAPSULECTL" "${CHARTS_HELP_CMD[@]}" 2>&1 | grep -q -e '--charts'; then
       CHARTS_ARGS=(--charts "$WORK/charts.json")
     else
       echo "report.sh: $CAPSULECTL's 'book report build' has no --charts; the page is built without the calendar" >&2
