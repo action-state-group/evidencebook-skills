@@ -222,6 +222,21 @@ class CaseSetRun(unittest.TestCase):
         self.save(st)
         self.assertEqual(self.run_case_set("b")[0], 0)
         self.assertEqual(self.calls(), 4, "the reports naming the old Capsule are judged again")
+        self.assertEqual(self.run_case_set("c")[0], 0)
+        self.assertEqual(self.calls(), 4, "and the run after that reuses the new ones: the old reports take no part")
+
+    def test_an_old_source_report_with_another_verdict_is_no_conflict(self):
+        self.assertEqual(self.run_case_set("a")[0], 0)
+        st = self.load()
+        case = "urn:tau2:airline:task-0:trial-0"
+        st["books"][case][0]["capsule_id"] = "f" * 64
+        for r in st["books"][case][1:]:
+            r["body"]["verdict"] = "not_met"  # the old reports say something else
+        self.save(st)
+        code, log = self.run_case_set("b")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(log["cases_skipped"], [])
+        self.assertEqual(len(self.load()["results"][-1]["claims"]), 27)
 
     def test_a_size_refused_selected_seal_stops_the_run_and_judges_nothing(self):
         st = self.load()

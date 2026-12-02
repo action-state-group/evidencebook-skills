@@ -53,6 +53,7 @@ from rollup import (RollupError, all_criteria_from_clauses, informational_from_c
                     never_out_of_scope_from_clauses)
 from rollup_day import (clause_tiers, day_document, group_reports, report_determinations,  # noqa: E402
                         require_pin_for_judged_clauses)
+from clause_report import is_clause_report  # noqa: E402
 from run_daily import build_report, case_answers, judge_reference_files  # noqa: E402
 
 DEFAULT_JUDGE_CMD = f"python3 {REPO_ROOT / 'scripts' / 'judges' / 'jev_judge.py'}"
@@ -89,6 +90,9 @@ def read_case(book_case, record_id, bundle):
         raise EvidenceUnavailable(f"case {book_case}: its book holds {len(conversations)} conversation Capsules, "
                                   "not one; it cannot be judged")
     conv_id, conv = conversations[0]
+    # A report that names another conversation Capsule judged a conversation this book no longer holds:
+    # it takes no part in reuse, the rollup or the determinations, whatever its verdict.
+    bodies = [(i, b) for i, b in bodies if not is_clause_report(b) or b.get("source_capsule_id") == conv_id]
     return conv_id, conv, bodies
 
 
