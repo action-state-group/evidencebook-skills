@@ -582,3 +582,25 @@ def test_a_sealed_sample_deal_is_skipped_674(tmp_path):
     book = Book(tmp_path, owed={"amount_minor": 2000, "currency": "BTC"})
     listing = [{**live_listed(1, role="buyer"), "opened_at": AT.format(10), "last_record_at": AT.format(10)}]
     assert pages._sealed_details(book, [deal(1, role="bought", at=AT.format(10))], listing, before) == {}
+
+
+def test_a_report_or_copy_of_another_shape_leaves_the_field_out_and_never_stops_the_card_674(tmp_path):
+    key, args = deal(1)["deal"], ([deal(1, role="bought")], [live_listed(1, role="buyer")], None)
+
+    class Odd(Book):
+        def __init__(self, tmp_path, report=None, copy="null"):
+            super().__init__(tmp_path)
+            self._report, self._copy = report, copy
+
+        def report(self, deal_id):
+            return self._report
+
+        def bundle(self, deal_id):
+            path = self.tmp_path / "odd.json"
+            path.write_text(self._copy)
+            return path
+
+    paid = lambda owed: {"report": {"rows": [{"id": pages.pt.PAID, "owed": owed}]}}  # noqa: E731
+    for report in (paid("2000 msat"), paid(None), {"report": {"rows": None}}, {"report": None}, {}):
+        assert pages._sealed_details(Odd(tmp_path, report), *args) == {key: {}}, report  # copy "null": no name either
+    assert pages._sealed_details(Odd(tmp_path, paid({"amount_minor": 5, "currency": "BTC"}), copy="[1]"), *args) == {key: {"msat": 5}}

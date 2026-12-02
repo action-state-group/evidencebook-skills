@@ -446,19 +446,20 @@ def _sealed_details(p: pt.Party, entries: list[dict], listing: list[dict], sampl
         found = {}
         try:
             rep = p.report(listed["deal_id"])
-            owed = next((r.get("owed") or {} for r in rep.get("report", rep).get("rows", []) if r.get("id") == pt.PAID), {})
-            if owed.get("currency", "BTC") == "BTC" and type(owed.get("amount_minor")) is int:
+            owed = next((r.get("owed") for r in rep.get("report", rep).get("rows", []) if r.get("id") == pt.PAID), None)
+            if isinstance(owed, dict) and owed.get("currency", "BTC") == "BTC" and type(owed.get("amount_minor")) is int:
                 found["msat"] = owed["amount_minor"]
-        except pt.Refused as exc:
+        except (pt.Refused, AttributeError, TypeError) as exc:  # a report of another shape leaves the price out, never the card
             p.log(f"report of {listed['deal_id']} for the History page: {exc!r}")
         if entry.get("role") == "bought":
             try:
                 copy = p.bundle(listed["deal_id"])
                 if p.verify(copy, report_on_fail=True).get("verdict") == "VALID":
-                    name = receipt.sealed_seller(json.loads(Path(copy).read_text()), domain=False)
+                    body = json.loads(Path(copy).read_text())
+                    name = receipt.sealed_seller(body, domain=False) if isinstance(body, dict) else ""
                     if name:
                         found["name"] = name
-            except (pt.Refused, OSError, ValueError) as exc:
+            except (pt.Refused, OSError, ValueError, AttributeError, TypeError) as exc:
                 p.log(f"copy of {listed['deal_id']} for the History page: {exc!r}")
         out[deal] = found
     return out
