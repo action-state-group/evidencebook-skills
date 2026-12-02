@@ -345,9 +345,20 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
     title_file = work / "presentation-title.json"
     title_file.write_text(json.dumps({"title": json.loads(result_path.read_text())["view"]["title"]}))
     out.parent.mkdir(parents=True, exist_ok=True)
+    # A sealed page is built in the run directory and reaches --out only once `report check` says it is the page
+    # the book sealed (as report.sh --seal does); any earlier page at --out goes first, so a failure leaves none.
+    built = work / "report.html" if args.seal else out
+    if args.seal:
+        out.unlink(missing_ok=True)
     page = run(ctl, "book", "report", "build", "--profile", args.profile, "--bundle", str(bundle), "--card", card,
                "--presentation", str(title_file), "--holder-checkpoint-key", args.holder_checkpoint_key,
-               "--out", str(out))
+               "--out", str(built), *(["--seal"] if args.seal else []))
+    if args.seal:
+        checked = run(ctl, "book", "report", "check", "--profile", args.profile, "--page", str(built), check=False)
+        if (checked or {}).get("page") != "match" or checked.get("verification") != "VALID":
+            raise EvidenceUnavailable(f"report check did not match (page and verification: "
+                                      f"{json.dumps(checked)[:300]}); the page is not handed over, it stays in {built}")
+        built.replace(out)
     coverage = run(ctl, "book", "report", "coverage", "--bundle", str(bundle),
                    "--holder-checkpoint-key", args.holder_checkpoint_key)
     return {"result_record": record_id, "bundle": str(bundle), "page": str(out),
@@ -369,6 +380,9 @@ def main(argv):
     ap.add_argument("--to", dest="period_to", default=None, metavar="YYYY-MM-DD",
                     help="with --from: only the cases whose first source row is on or before this UTC date; the "
                          "report states the period and its calendar spans it")
+    ap.add_argument("--seal", action="store_true",
+                    help="grade 2 (sealed and checked): `book report build --seal`, then `book report check` must "
+                         "say the page matches with the evidence VALID before the page reaches --out")
     ap.add_argument("--capsulectl", default="capsulectl")
     ap.add_argument("--judge-backend", choices=("mock", "live"), default="mock")
     ap.add_argument("--judge-cmd", default=DEFAULT_JUDGE_CMD)

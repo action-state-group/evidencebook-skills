@@ -104,7 +104,10 @@ if argv[:1] == ["disclose"]:
     out({"ok": True})
 if argv[:1] == ["verify"]:
     out({"verdict": "VALID"})
+if verb == ["book", "report", "check"]:
+    out({"page": "mismatch" if os.environ.get("CHECK_MISMATCH") else "match", "verification": "VALID"})
 if verb == ["book", "report", "build"]:
+    st["seal_flags"] = st.get("seal_flags", []) + ["--seal" in argv]
     open(opts["--out"], "w").write("<html>page</html>")
     out({"page": "written", "verdict": "VALID"})
 if verb == ["book", "report", "coverage"]:
@@ -359,6 +362,24 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(len(st["seal_args"]), 2)
         window = [n for n in st["plans"][0]["nodes"] if n["operator"] == "traditional.window"][0]["params"]
         self.assertEqual((window["from"], window["to"]), ("2026-11-28", "2026-12-03"), "empty days read not run")
+
+    def test_seal_builds_in_the_run_directory_and_hands_over_only_a_page_that_checks(self):
+        code, log = self.run_case_set("sealed", "--seal")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(self.load()["seal_flags"], [True])
+        self.assertTrue((self.dir / "sealed" / "report.html").exists())
+        self.assertEqual(self.run_case_set("plain")[0], 0)
+        self.assertEqual(self.load()["seal_flags"], [True, False], "no --seal, no check")
+
+    def test_a_sealed_page_that_does_not_match_is_not_handed_over(self):
+        (self.dir / "bad").mkdir()
+        (self.dir / "bad" / "report.html").write_text("an older page")
+        os.environ["CHECK_MISMATCH"] = "1"
+        self.addCleanup(os.environ.pop, "CHECK_MISMATCH", None)
+        code, log = self.run_case_set("bad", "--seal")
+        self.assertEqual(code, 2, log)
+        self.assertIn("did not match", log["evidence_unavailable"])
+        self.assertFalse((self.dir / "bad" / "report.html").exists(), "an earlier page at --out is removed and none written")
 
     def test_a_period_needs_both_dates(self):
         proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_case_set.py"), "--profile", "p", "--spec",
