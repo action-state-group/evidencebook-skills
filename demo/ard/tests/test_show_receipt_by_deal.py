@@ -172,6 +172,7 @@ def page_window(window, monkeypatch):
     monkeypatch.setattr(receipt, "receipt_page", lambda p, name, deal_id, **kw: written.append(deal_id) or "page.html")
     monkeypatch.setattr(pages, "open_page", lambda path: True)
     monkeypatch.setattr(ds.screens, "ruled_for_buyer", lambda *a: [])
+    monkeypatch.setattr(ds.flow, "delivery_record", lambda *a: None)  # the fake party has no folder to read it from
     return written
 
 
@@ -186,9 +187,9 @@ def test_a_page_request_with_a_wrong_number_is_refused_and_opens_no_page_715(pag
 
 
 def test_a_page_request_with_a_number_opens_that_deals_page_and_none_the_latest_715(page_window):
-    assert ds.ard_open_receipt_page("71ccc0ff").startswith("Your receipt page opened")
-    assert ds.ard_open_receipt_page().startswith("Your receipt page opened")
-    assert ds.ard_open_receipt_page("  ").startswith("Your receipt page opened")
+    assert ds.ard_open_receipt_page("71ccc0ff") == "Your receipt page opened in the browser."
+    assert ds.ard_open_receipt_page() == "Your receipt page opened in the browser."
+    assert ds.ard_open_receipt_page("  ") == "Your receipt page opened in the browser."
     assert page_window == [SECOND.deal_id, THIRD.deal_id, THIRD.deal_id]
 
 
