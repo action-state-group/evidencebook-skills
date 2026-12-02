@@ -420,7 +420,7 @@ A separate path that moves real bitcoin on Lightning mainnet: do a full run on t
    (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py reopen)
    ```
 
-   With `--agents cli`, end each agent session with Ctrl-C twice in its window instead (the window closes), then run the same command with `--agents cli`; it starts only the sessions that are gone, each on its own records, as a new chat:
+   With `--agents cli`, end each agent session in its window instead: press Ctrl-C until it prints "session closed" (two presses while it is idle, more while its turn is still running, since the first presses only interrupt the turn), and wait for the window to close, which can take about 30 seconds. Then run the same command with `--agents cli`; it starts only the sessions that are gone, each on its own records, as a new chat:
 
    ```
    (cd ~/ard-demo/evidencebook-skills && .venv/bin/python demo/ard/testbed.py reopen --agents cli)

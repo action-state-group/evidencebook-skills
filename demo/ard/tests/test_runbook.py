@@ -144,5 +144,5 @@ def test_the_testbed_section_names_the_goose_cli_path_for_bring_up_reentry_and_s
     """#726: PR 637 dropped the `--agents cli` path PR 538 documented; an agent with no screen needs all three."""
     section = RUNBOOK.split("\n## The testbed: every role in one step\n", 1)[1].split("\n## ", 1)[0]
     assert "testbed.sh --agents cli" in section
-    assert "Ctrl-C twice" in section and "testbed.py reopen --agents cli" in section
+    assert "Ctrl-C until it prints \"session closed\"" in section and "testbed.py reopen --agents cli" in section
     assert "testbed.py down --agents cli" in section
