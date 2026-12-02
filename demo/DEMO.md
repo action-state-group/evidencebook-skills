@@ -9,15 +9,29 @@ one editable `pack-source.yaml` from a value proposition, `scripts/pack_compile.
 ## Prerequisites
 
 ```sh
-# Capsule CLI (MySQL + SQLite backends). Installs the `capsulectl` binary; the
-# older builds installed it as `capsule`, which collided with the Python
-# capsule-emit CLI on PATH.
-CAPSULE_CLI=~/GitHub/capsule-cli   # cloned capsule-cli repo
-git -C "$CAPSULE_CLI" pull && (cd "$CAPSULE_CLI" && go install ./cmd/capsulectl)
-# remove any stale `capsule` from a previous install so it no longer shadows capsulectl
-BIN="$(go env GOBIN)"; GOPATH="$(go env GOPATH)"; rm -f "${BIN:-${GOPATH%%:*}/bin}/capsule"
-capsulectl --version    # capsulectl version 0.1.0-dev
+# capsulectl and its capsulectl-book plugin, from the latest release both capsule-cli and evidencebook have
+# published (needs gh signed in). The block stops, and installs nothing, if GitHub cannot say which or a checksum fails.
+EC=~/GitHub/evidencebook-skills     # this repo
+(
+  set -euo pipefail
+  . "$EC/scripts/latest_release.sh"; resolve_latest_capsulectl     # sets CAPSULECTL_VERSION
+  V=$CAPSULECTL_VERSION
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) P=darwin-arm64 ;; Linux-x86_64) P=linux-amd64 ;; Linux-aarch64|Linux-arm64) P=linux-arm64 ;;
+    *) echo "no released capsulectl for this machine"; exit 1 ;;
+  esac
+  D=$(mktemp -d); trap 'rm -rf "$D"' EXIT; mkdir "$D/book"
+  gh release download "$V" -R action-state-group/capsule-cli -D "$D" -p SHA256SUMS -p "capsulectl-$V-$P"
+  (cd "$D" && grep " capsulectl-$V-$P\$" SHA256SUMS | shasum -a 256 -c)
+  gh release download "capsulectl/$V" -R action-state-group/evidencebook -D "$D/book" -p SHA256SUMS -p "capsulectl-book-$V-$P"
+  (cd "$D/book" && grep " capsulectl-book-$V-$P\$" SHA256SUMS | shasum -a 256 -c)
+  mkdir -p ~/.local/bin && install -m 755 "$D/capsulectl-$V-$P" ~/.local/bin/capsulectl
+  ~/.local/bin/capsulectl plugin install "$D/book/capsulectl-book-$V-$P" | jq -r .version_check
+) && export PATH=~/.local/bin:$PATH
+capsulectl --version
+capsulectl plugin ls | jq -e '.plugins[] | select(.name == "book")' >/dev/null && echo "capsulectl-book plugin: installed"
 ```
+
 
 - The scripts need Python packages (pyyaml, rfc8785, jevals), and B2 already needs rfc8785, so
   install them first, in one terminal that stays open for B1 on:
@@ -25,15 +39,16 @@ capsulectl --version    # capsulectl version 0.1.0-dev
   ```sh
   EC=~/GitHub/evidencebook-skills     # this repo
   VENV=~/.local/share/evaluation-runs/venv   # outside B1's $DEMO, which B1 clears
-  mkdir -p "$VENV" && python3 -m venv "$VENV" && "$VENV/bin/pip" install -q -r "$EC/requirements.txt"
+  mkdir -p "$VENV" && python3 -m venv "$VENV" && grep -v '^capsule-engine' "$EC/requirements.txt" | "$VENV/bin/pip" install -q -r /dev/stdin
   export PATH="$VENV/bin:$PATH"
   ```
 
-- The `capsulectl-book` plugin, which B1's `book window init` and `store init` and `report.sh` need: install it as
-  [`docs/quickstart.md`](../docs/quickstart.md) shows (`capsulectl plugin install`), and check it with
-  `capsulectl plugin ls`.
+  (The `capsule-engine` line of `requirements.txt` is the tests' optional extra and is left out: its pinned
+  commit asks `capsule-emit` for an extra, `ledger-io`, that `capsule-emit` no longer has, which made pip warn.)
+
 - Claude Code, for B3's first step, with the skill installed where Claude Code finds user skills:
   `mkdir -p ~/.claude/skills && ln -s "$EC/skills/outcome-pack-author" ~/.claude/skills/outcome-pack-author`.
+- Go, only for `demo/quickstart/closed_day_book.sh` (it builds `tests/bookfixture`).
 - No database server — the JSONL store is a local folder. tau2 dataset at
   `~/GitHub/tau2-bench/data/tau2/domains/…` and the shipped benchmark runs at
   `~/GitHub/tau2-bench/data/tau2/results/final/…` (plain-tracked JSON; the airline
@@ -75,8 +90,13 @@ RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gp
 Otherwise go on with B1:
 
 ```sh
-umask 077   # new key/config files are created owner-only, no world-readable window
 DEMO=~/.local/share/evaluation-runs/tau2-airline-eval
+# the rest runs in a subshell that stops at the first failure, so a missing plugin or a failed step is not passed over
+(
+set -euo pipefail
+umask 077   # new key/config files are created owner-only, no world-readable window
+capsulectl plugin ls | jq -e '.plugins[] | select(.name == "book")' >/dev/null \
+  || { echo "Stop: the capsulectl-book plugin is not installed (Prerequisites)"; exit 1; }
 # re-runnable clean slate (store init / profile create are not idempotent):
 # delete the old airline CLL and the airlinedemo profile first
 rm -rf "$DEMO"                                                      # keys/, tau2/, any prior run
@@ -104,6 +124,7 @@ cat "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
 # name/type/log_id/namespace, connection.database (the store folder),
 # signing.file (path to the 0600 seed — NOT the secret itself),
 # trusted_keys (producer public key), checkpoint.* (the checkpoint key; the witness endpoint is added in C2)
+)
 ```
 
 The JSONL store keeps the artifacts, the CLL log and the evidence book (where the
@@ -188,8 +209,9 @@ cases are committed today, so run the commands below the next day with `DAY` set
 Then check the source, compile it and judge the 50 cases. `PACK` is the name the skill printed:
 
 ```sh
-PACK=PACK_ID_THE_SKILL_PRINTED    # the pack_id the skill chose; packs/$PACK/pack-source.yaml is its file
-[ -f "packs/$PACK/pack-source.yaml" ] || { echo "set PACK to the pack_id the skill printed (run from $EC)"; false; }
+cd "$EC"
+PACK=$(basename "$(dirname "$(ls -t packs/*/pack-source.yaml | head -1)")")   # the pack the skill just wrote
+echo "judging pack: $PACK (the pack_id the skill printed)"
 DAY=YYYY-MM-DD                    # closed_day_book.sh printed it, or the day B2 ran
 python3 "$EC/scripts/pack_compile.py" validate "packs/$PACK/pack-source.yaml"
 python3 "$EC/scripts/pack_compile.py" compile "packs/$PACK/pack-source.yaml" --out "packs/$PACK/compiled"
