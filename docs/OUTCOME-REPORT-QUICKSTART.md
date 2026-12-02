@@ -20,7 +20,7 @@ steps below use one variable, `V`, for both. If a step fails on a release newer
 than the one this page was last run on, say so in an issue on this repository
 instead of trying an older release by hand.
 
-Status (last run by hand, evidencebook-skills#515): 2026-11-29, capsulectl v0.1.3 (capsule-cli 5db6adb, evidencebook af2a845), on macOS arm64, every command of this page typed in order. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status (last run by hand, evidencebook-skills#707, on its branch before merge): 2026-12-01, capsulectl v0.1.3 (capsule-cli 5db6adb, evidencebook af2a845), on macOS arm64, every command of this page typed in order. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## Prerequisites
 
@@ -233,6 +233,10 @@ from the sealed claims and reports, or marked "not stated". The pack's
 producer's text, carried outside the signed records; the sealed Result pins
 its SHA-256, so a block changed after sealing reads as unsigned producer text.
 Verdicts and counts always come from the signed claims.
+The cases here were imported (each case record states `provenance_mode` `backfilled`),
+so the Result carries a coverage report counting them and the page opens with the line
+"Imported: the records behind this result were all backfilled after the fact; none was
+recorded at the time."
 
 ## What this page does not cover
 
