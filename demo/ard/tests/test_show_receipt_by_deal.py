@@ -160,3 +160,38 @@ def test_a_wrong_deal_number_is_answered_by_the_tool_in_the_tools_words(window, 
     assert out == (f"No deal is numbered {said.strip()}, so no receipt is shown; your deals are 71ccc09d (Alder Print Co.), "
                    "71ccc0ff (Kestrel Print), c139be6c (Alder Print Co.).")
     assert not out.startswith("Maya") and window == []
+
+
+@pytest.fixture
+def page_window(window, monkeypatch):
+    """The window above with the page tool's collaborators stood in for: the deal each page was written for, in order."""
+    import pages
+    written = []
+    monkeypatch.setattr(ds, "_rail_name", lambda: "fake")
+    monkeypatch.setattr(ds, "_own_deal", lambda: (types.SimpleNamespace(log=lambda *a: None, report=lambda d: {}), "Maya", THIRD.deal_id))
+    monkeypatch.setattr(receipt, "receipt_page", lambda p, name, deal_id, **kw: written.append(deal_id) or "page.html")
+    monkeypatch.setattr(pages, "open_page", lambda path: True)
+    monkeypatch.setattr(ds.screens, "ruled_for_buyer", lambda *a: [])
+    return written
+
+
+@pytest.mark.parametrize("said", ["99", "deal 99", "deal-99"])
+def test_a_page_request_with_a_wrong_number_is_refused_and_opens_no_page_715(page_window, said):
+    # #715 item 1 (Steven's 12-01c re-check 3): "Open the receipt for deal 99 as a page" went to the text tool. The page
+    # tool takes the number itself, so the request stays on the page path and a wrong number opens nothing.
+    out = ds.ard_open_receipt_page(said)
+    assert out == (f"No deal is numbered {said.strip()}, so no receipt is shown; your deals are 71ccc09d (Alder Print Co.), "
+                   "71ccc0ff (Kestrel Print), c139be6c (Alder Print Co.).")
+    assert page_window == []
+
+
+def test_a_page_request_with_a_number_opens_that_deals_page_and_none_the_latest_715(page_window):
+    assert ds.ard_open_receipt_page("71ccc0ff").startswith("Your receipt page opened")
+    assert ds.ard_open_receipt_page().startswith("Your receipt page opened")
+    assert ds.ard_open_receipt_page("  ").startswith("Your receipt page opened")
+    assert page_window == [SECOND.deal_id, THIRD.deal_id, THIRD.deal_id]
+
+
+def test_the_two_receipt_tools_point_each_other_to_the_right_one_715():
+    assert "ard_open_receipt_page" in ds.ard_show_receipt.__doc__ and "names a page" in ds.ard_show_receipt.__doc__
+    assert "never ard_show_receipt" in ds.ard_open_receipt_page.__doc__
