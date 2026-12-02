@@ -108,7 +108,7 @@ run_pack() {
   step "$name: run_case_set.py over $count cases ($from to $to), mock judge, sealed page"
   python3 "$REPO/scripts/run_case_set.py" --profile tau2 --spec "$spec" \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
-    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" --from "$from" --to "$to" --seal --out "./$name" \
+    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" --from "$from" --to "$to" --seal --capsulectl "$CTL" --out "./$name" \
     >"$work/$name.out" || { tail -n 20 "$work/$name.out"; fail "$name: run_case_set.py did not build the report"; }
   jq -e '.report_build.verdict == "VALID" and .report_build.unsupported_claims == 0 and .report_build.verification == "pass"' \
     "./$name/run.json" >/dev/null || fail "$name: the page did not verify (VALID, 0 unsupported claims)"
@@ -123,10 +123,10 @@ import sys
 b = open(sys.argv[1], "rb").read()
 open(sys.argv[2], "wb").write(b + b"\n<!-- edited -->")
 PYEOF
-  if "$CTL" book report check --profile tau2 --page "$work/$name.tampered.html" >"$work/$name.check2" 2>/dev/null \
-    && jq -e '.page == "match"' "$work/$name.check2" >/dev/null; then
-    fail "$name: report check accepted an edited copy of the page"
-  fi
+  rc=0
+  "$CTL" book report check --profile tau2 --page "$work/$name.tampered.html" >"$work/$name.check2" 2>/dev/null || rc=$?
+  [[ "$rc" -ne 0 ]] || fail "$name: report check exited 0 on an edited copy of the page"
+  jq -e '.page == "mismatch"' "$work/$name.check2" >/dev/null || fail "$name: report check on an edited copy did not say mismatch: $(cat "$work/$name.check2")"
   "$CHROME" --headless=new --use-mock-keychain --password-store=basic --user-data-dir="$work/chrome-$name" \
     --disable-gpu --window-size=1280,2400 --virtual-time-budget=60000 --dump-dom "file://$work/w/$name/report.html" \
     >"$work/$name.dom" 2>"$work/chrome-$name.log" || true

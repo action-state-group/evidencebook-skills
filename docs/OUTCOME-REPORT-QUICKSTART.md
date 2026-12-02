@@ -148,16 +148,17 @@ $ export TYPESAFE_API_KEY=<your-jev-api-key>
 and add `--judge-backend live` to the judge calls in steps 8 and 9. Without a Jev key, an `OPENROUTER_API_KEY` reaches TypeSafe's `jev-1.13` through OpenRouter (served by TypeSafe; OpenRouter does not pin the patch build). Conversations then pass through OpenRouter as well as TypeSafe, without zero data retention.
 
 **What a real run costs.** Both packs batch all their judged criteria into one
-judge request per conversation, so a real run of this page is 100 judge calls
-(50 conversations for each of the two packs; the EU run narrowed to one person
-in step 9 is 55). The 50 transcripts are about 1.6 MB, roughly 0.4 million
-input tokens by the rule of thumb of four characters a token, read once per
-pack, plus each pack's prompt: about 1 million input tokens in all. Jev's
+judge request per conversation, so a real run of this page makes 60 judge
+calls: the airline month (50 conversations) judges all of them, the airline
+week reuses those judgments, and the EU week judges its 10. The 50
+transcripts are about 1.6 MB, roughly 0.4 million input tokens by the rule of
+thumb of four characters a token, plus each pack's prompt, and the EU week's 10
+transcripts add about 0.1 million: about 0.5 million input tokens in all. Jev's
 price per token is not published (OpenRouter lists `typesafe/jev-router` with a
-variable price), so no dollar figure is stated here: the OpenRouter route
-records each call's `cost_usd` (`scripts/judges/jev_judge.py:519-526`), so the
-first real run measures it, and the mock run takes about 35 seconds for the
-airline pack. Do not start a real run before you have accepted that.
+variable price), so no dollar figure is stated here, and `run_case_set.py`
+does not record what each call cost: read the spend from your Jev or OpenRouter
+account. The mock run takes about 35 seconds for the airline month. Do not
+start a real run before you have accepted that.
 
 ## 6. Set up a book
 

@@ -29,7 +29,36 @@ SHARED = [
 ]
 
 
+def guide_runs():
+    """Each `scripts/run_case_set.py` command of the guide as (spec, from, to, seal, out)."""
+    runs = []
+    for block in re.findall(r"```console\n(.*?)```", GUIDE, flags=re.S):
+        for command in re.split(r"\n\$ ", "\n" + block):
+            command = re.sub(r"\\\n\s*", " ", command)
+            if "scripts/run_case_set.py" not in command:
+                continue
+            flag = lambda name: (re.search(rf"--{name} (\S+)", command) or [None, None])[1]
+            runs.append((flag("spec"), flag("from"), flag("to"), "--seal" in command, flag("out")))
+    return runs
+
+
+def script_runs():
+    """Each run_pack call of the script, resolved the way the script resolves its variables."""
+    spec = {"$AIRLINE": "packs/airline-support-outcomes/compiled/compiled.json",
+            "$EU": "packs/eu-ai-act-obligations/compiled/compiled.json"}
+    period = {"$WEEK_FROM": "2025-11-03", "$WEEK_TO": "2025-11-09"}
+    runs = []
+    for name, sp, a, b in re.findall(r'^run_pack (\S+) "(\$\w+)" (\S+) (\S+) ', SCRIPT, flags=re.M):
+        a, b = a.strip('"'), b.strip('"')
+        runs.append((spec[sp], period.get(a, a), period.get(b, b), True, f"./{name}"))
+    return runs
+
+
 class GuideAndScript(unittest.TestCase):
+    def test_the_guide_runs_what_the_script_runs(self):
+        self.assertEqual(guide_runs(), script_runs())
+        self.assertEqual(len(guide_runs()), 3)
+
     def test_every_shared_command_is_in_both(self):
         for fragment in SHARED:
             with self.subTest(fragment=fragment):
