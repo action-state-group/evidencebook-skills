@@ -217,7 +217,9 @@ mesh-llm's own export format) for two worked examples. `--profile` names an
 already set-up book (`tests/fresh_env_outcomes.sh` shows the steps that build one
 from this repo's own tau2 demo data: `profile create`, `store init`,
 `demo/quickstart/tau2_reader.py rows`, `capsulectl book backfill run`,
-`tau2_reader.py cases`, `seal`; `tests/tau2_book.sh` has the steps);
+`tau2_reader.py cases`, `seal`; `tests/tau2_book.sh` has the steps, and
+`tau2_reader.py rows --case-books` with `capsulectl book backfill run --case-books`
+puts each ticket in its own book: `docs/quickstart.md`, One book per ticket);
 `report.sh` only builds the report from it.
 
 ## Boundaries
