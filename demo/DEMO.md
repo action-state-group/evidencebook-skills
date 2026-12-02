@@ -9,28 +9,13 @@ one editable `pack-source.yaml` from a value proposition, `scripts/pack_compile.
 ## Prerequisites
 
 ```sh
-# capsulectl and its capsulectl-book plugin, from the latest release both capsule-cli and evidencebook have
-# published (needs gh signed in). The block stops, and installs nothing, if GitHub cannot say which or a checksum fails.
+# capsulectl and its capsulectl-book plugin, from the latest release both capsule-cli and evidencebook have published
+# (needs gh signed in). The script stops, and installs nothing, if GitHub cannot say which release or a checksum fails.
 EC=~/GitHub/evidencebook-skills     # this repo
-(
-  set -euo pipefail
-  . "$EC/scripts/latest_release.sh"; resolve_latest_capsulectl     # sets CAPSULECTL_VERSION
-  V=$CAPSULECTL_VERSION
-  case "$(uname -s)-$(uname -m)" in
-    Darwin-arm64) P=darwin-arm64 ;; Linux-x86_64) P=linux-amd64 ;; Linux-aarch64|Linux-arm64) P=linux-arm64 ;;
-    *) echo "no released capsulectl for this machine"; exit 1 ;;
-  esac
-  D=$(mktemp -d); trap 'rm -rf "$D"' EXIT; mkdir "$D/book"
-  gh release download "$V" -R action-state-group/capsule-cli -D "$D" -p SHA256SUMS -p "capsulectl-$V-$P"
-  (cd "$D" && grep " capsulectl-$V-$P\$" SHA256SUMS | shasum -a 256 -c)
-  gh release download "capsulectl/$V" -R action-state-group/evidencebook -D "$D/book" -p SHA256SUMS -p "capsulectl-book-$V-$P"
-  (cd "$D/book" && grep " capsulectl-book-$V-$P\$" SHA256SUMS | shasum -a 256 -c)
-  mkdir -p ~/.local/bin && install -m 755 "$D/capsulectl-$V-$P" ~/.local/bin/capsulectl
-  ~/.local/bin/capsulectl plugin install "$D/book/capsulectl-book-$V-$P" | jq -r .version_check
-) && export PATH=~/.local/bin:$PATH
+bash "$EC/demo/quickstart/install_capsulectl.sh" && export PATH=~/.local/bin:$PATH
 capsulectl --version
-capsulectl plugin ls | jq -e '.plugins[] | select(.name == "book")' >/dev/null && echo "capsulectl-book plugin: installed"
 ```
+
 
 
 - The scripts need Python packages (pyyaml, rfc8785, jevals), and B2 already needs rfc8785, so
@@ -206,18 +191,23 @@ Everything after step 1 is a command. `report.sh` judges only a day that has end
 closed-day path at the top of B1, `closed_day_book.sh` printed the `DAY` to use; on the B1 and B2 path the
 cases are committed today, so run the commands below the next day with `DAY` set to the day B2 ran (UTC).
 
-Then check the source, compile it and judge the 50 cases. `PACK` is the name the skill printed:
+Then check the source, compile it and judge the 50 cases. `PACK` is the `pack_id` the skill printed; type it into the block, since a guess from file times could pick another pack:
 
 ```sh
 cd "$EC"
-PACK=$(basename "$(dirname "$(ls -t packs/*/pack-source.yaml | head -1)")")   # the pack the skill just wrote
-echo "judging pack: $PACK (the pack_id the skill printed)"
-DAY=YYYY-MM-DD                    # closed_day_book.sh printed it, or the day B2 ran
+ls -t packs/*/pack-source.yaml | head -3                    # the skill printed the pack it wrote; normally the first line
+PACK=                                                       # type that pack_id here (the skill's printed name), then paste the rest
+DAY=YYYY-MM-DD                                              # closed_day_book.sh printed it, or the day B2 ran
+(
+set -euo pipefail                                           # stops at the first failure
+: "${PACK:?set PACK to the pack_id the skill printed}"
+[ -f "packs/$PACK/pack-source.yaml" ] || { echo "no packs/$PACK/pack-source.yaml (run from $EC)"; exit 1; }
 python3 "$EC/scripts/pack_compile.py" validate "packs/$PACK/pack-source.yaml"
 python3 "$EC/scripts/pack_compile.py" compile "packs/$PACK/pack-source.yaml" --out "packs/$PACK/compiled"
 python3 "$EC/scripts/evidence_contract.py" compile "packs/$PACK/pack-source.yaml"
 "$EC/scripts/report.sh" --spec "packs/$PACK/compiled/compiled.json" \
     --profile airlinedemo --date "$DAY" --out report.html --capsulectl capsulectl
+)
 ```
 
 Run these from `$EC` (the pack folder is under it). Run `report.sh` only for a day that has ended: today it
