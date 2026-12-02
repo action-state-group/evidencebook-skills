@@ -83,8 +83,8 @@ way.
   folder, and undo is `checkout` of an earlier digest, `run`, then `compare` of the two digests; no verb keeps an
   authoring transcript (`keep-transcript` is the opt-in, private copy).
   Every pack is one `pack-source.yaml`, told apart by `scope.kind` (admission, deal,
-  conduct, live, and the report kind, `after_the_fact`, which is also what an absent
-  scope means). [`schemas/pack-source.schema.json`](schemas/pack-source.schema.json)
+  conduct, live, and the report kind, `after_the_fact`; a pack source with no
+  `scope.kind` is refused). [`schemas/pack-source.schema.json`](schemas/pack-source.schema.json)
   is its JSON Schema: `terms lint` checks any kind against it and names the field
   that breaks it, then runs the kind's cross-field rules. `terms test` runs the met
   and not-met case of every row: a deal pack's by its evaluator, any other kind's

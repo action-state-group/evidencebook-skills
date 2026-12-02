@@ -23,6 +23,8 @@
 # reader trusts (a leg that does not verify, or whose signer the reader does not
 # trust, leaves the row self-attested and the claim's `reason` says
 # which); a row the records cannot decide is not_evaluable, never not_met.
+scope:
+  kind: after_the_fact
 pack_id: inference-deals
 pack_version: 0.1.2
 rubric_version: "0.1"

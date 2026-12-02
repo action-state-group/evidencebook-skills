@@ -162,15 +162,20 @@ def is_live(source):
 
 
 def validate_scope(source):
-    """Issues with the `scope` block, for any pack source."""
-    if not isinstance(source, dict) or "scope" not in source:
+    """Issues with the `scope` block, for any pack source: every source states
+    exactly one scope.kind from SCOPE_KINDS (#708), so an absent block is refused."""
+    if not isinstance(source, dict):
         return []
+    if "scope" not in source:
+        return [f"scope is required: state scope.kind, one of {list(SCOPE_KINDS)}"]
     scope = source["scope"]
     if not isinstance(scope, dict):
         return ["scope must be a mapping with a kind"]
     issues = [f"scope.{k} is not a known scope field (only kind)" for k in scope if k != "kind"]
     kind = scope.get("kind")
-    if kind not in SCOPE_KINDS:
+    if "kind" not in scope:
+        issues.append(f"scope.kind is required: one of {list(SCOPE_KINDS)}")
+    elif kind not in SCOPE_KINDS:
         issues.append(f"scope.kind {kind!r} must be one of {list(SCOPE_KINDS)}")
     return issues
 
