@@ -416,6 +416,20 @@ class CalendarRows(unittest.TestCase):
         self.assertIn("did not match", log["evidence_unavailable"])
         self.assertEqual((self.dir / "bad" / "report.html").read_text(), "an older page", "the new page is not handed over")
 
+    def test_run_json_states_the_selection_and_a_failed_run_names_the_page_it_kept(self):
+        code, log = self.run_case_set("sel", "--from", "2026-11-28", "--to", "2026-12-03")
+        self.assertEqual(code, 0, log)
+        self.assertEqual(log["selection"], {"cases": "all", "period": ["2026-11-28", "2026-12-03"], "payloads": "none"})
+        (self.dir / "kept").mkdir()
+        (self.dir / "kept" / "report.html").write_text("an older page")
+        os.environ["CHECK_MISMATCH"] = "1"
+        self.addCleanup(os.environ.pop, "CHECK_MISMATCH", None)
+        code, log = self.run_case_set("kept", "--seal")
+        self.assertEqual(code, 2, log)
+        on_disk = json.loads((self.dir / "kept" / "run.json").read_text())
+        self.assertIsNone(on_disk["page_of_this_run"])
+        self.assertEqual(on_disk["page_kept_from_earlier_run"]["sha256"], hashlib.sha256(b"an older page").hexdigest())
+
     def test_a_run_that_stops_early_leaves_the_earlier_page_where_it_was(self):
         (self.dir / "early").mkdir()
         (self.dir / "early" / "report.html").write_text("an older page")

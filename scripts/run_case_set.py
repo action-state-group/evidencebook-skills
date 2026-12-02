@@ -35,8 +35,9 @@ them, with a compiled pack contract, through the whole sequence and calls only c
 
 One Result over the whole selection, never one per day: a Result must cite every case of its
 case_set, so the calendar is drawn from the appended rows, not from per-day Results. --from/--to choose the cases of a UTC period (evidencebook#1219). The whole
-selection must fit one bundle (8 MiB today, about 40 EU cases at headers only; capsulectl refuses a
-larger one and names the size; evidencebook#1224 is to raise it). --judge-backend defaults to mock (no model reads
+selection must fit one bundle (capsulectl refuses a bundle over its size limit and names the size; the
+limit was 8 MiB, and a capsulectl with evidencebook#1224 carries 64 MiB; about 40 EU cases fit 8 MiB at
+headers only). --judge-backend defaults to mock (no model reads
 the conversation, and the sealed model id says so); live needs the coordinator's go.
 """
 
@@ -458,7 +459,9 @@ def main(argv):
     spec = json.loads(args.spec.read_text())
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)
-    log = {"profile": args.profile, "spec": str(args.spec), "judge_backend": args.judge_backend}
+    log = {"profile": args.profile, "spec": str(args.spec), "judge_backend": args.judge_backend,
+           "selection": {"cases": args.cases, "period": list(args.period) if args.period else None,
+                         "payloads": args.payloads}}
     import os
     os.environ["JEV_JUDGE_BACKEND"] = "mock" if args.judge_backend == "mock" else "jev"
     try:
@@ -473,6 +476,13 @@ def main(argv):
                                   args.out / "report.html", plan))
     except (EvidenceUnavailable, RollupError, KeyError, TypeError) as e:
         log["evidence_unavailable"] = str(e) if not isinstance(e, (KeyError, TypeError)) else f"malformed input: missing or mistyped {e}"
+        # This run built no page. Say so, and which page (if any) is still in --out from an earlier run, so
+        # run.json and report.html are never read as one run.
+        old = args.out / "report.html"
+        log["page_of_this_run"] = None
+        if old.is_file():
+            log["page_kept_from_earlier_run"] = {"path": str(old), "sha256": hashlib.sha256(old.read_bytes()).hexdigest()}
+        (args.out / "run.json").write_text(json.dumps(log, indent=2))
         print(json.dumps(log, indent=2))
         return 2
     (args.out / "run.json").write_text(json.dumps(log, indent=2))
