@@ -17,7 +17,7 @@ obligations a single conversation can show).
 3. [Pick or define a pack](#3-pick-or-define-a-pack)
 4. [A report with no judge](#4-a-report-with-no-judge)
 
-Dates in the sample outputs come from the run that produced them; yours will differ.
+Dates in the sample outputs come from the run that produced them; yours will differ, and so will the digests, line numbers and pack versions, which move whenever a pack does.
 Nothing on this page is pinned to a version. The first command asks GitHub for
 the latest capsulectl release (the newest one that both capsule-cli and
 evidencebook have published), and the page uses `main` of this repository,
@@ -235,8 +235,8 @@ grep -n "tier: recomputed" -B10 packs/eu-ai-act-obligations/pack-source.yaml | g
 ```
 
 ```
-271-        label: "AI disclosure before the first substantive turn"
-358-        card_label: "Allowed-action rules (compiled): eligibility checked; reason not checked"
+273-        label: "AI disclosure before the first substantive turn"
+360-        card_label: "Allowed-action rules (compiled): eligibility checked; reason not checked"
 ```
 
 To define your own, copy a pack and change it. This copy turns one judged
@@ -265,7 +265,7 @@ python3 scripts/pack_compile.py compile packs/my-airline-pack/pack-source.yaml -
   "rubric_version": "3.3",
   "contract": "my-airline-pack/v1",
   "contract_ref": "my-airline-pack@1.6.1",
-  "pack_source_digest": "a35f71c99257e27e3ed55df8bae07f054463ae56badbe2ebbfebc9fd97dcdafc",
+  "pack_source_digest": "1e1d4546a44bb0892072648fa26bca28e969526f9abc5ad7c24b887311500513",
   "clauses": 9,
   "out": "packs/my-airline-pack/compiled",
   "files": [
