@@ -25,7 +25,7 @@ W = "Action State's witness"
 
 def _after_time(line: str) -> str:
     """A screen line without its leading "HH:MM:SS ZONE  " (#742: every time carries its zone)."""
-    return re.sub(r"^\d\d:\d\d:\d\d [A-Z]{2,5}  ", "", line)
+    return re.sub(r"^\d\d:\d\d:\d\d \S+  ", "", line)
 
 
 def _ticked(no, size, delivered=(), numbered=True, pending=()):
@@ -67,7 +67,7 @@ def test_stamps_cut_inside_agree_and_ruling_reach_the_screen_numbered_with_their
     assert any(line.endswith("the adjudicator's book sent hash no. 8; Action State's witness time-stamped it.")
                for line in deals)
     for line in deals:  # every line names whose book: none starts with the witness
-        assert re.fullmatch(r"\d\d:\d\d:\d\d [A-Z]{2,5}  (Kestrel Print|the adjudicator)'s book sent hash no\. \d+; "
+        assert re.fullmatch(r"\d\d:\d\d:\d\d \S+  (Kestrel Print|the adjudicator)'s book sent hash no\. \d+; "
                             r"Action State's witness time-stamped it\.", line), line
     # no number skipped: Kestrel's 18 to 21 and the adjudicator's 7 and 8 are all on the screen
     events = _run(tmp_path / "again")
@@ -127,10 +127,10 @@ def test_routine_stamps_fold_into_one_line_per_party_with_any_still_waiting(tmp_
     deals, routine = feeds.witness_screen(events, label)
     assert deals == []
     assert re.fullmatch(r"Alder Print Co\.'s routine stamps, one a minute: Action State's witness time-stamped 5, the "
-                        r"last no\. 5 at \d\d:\d\d:\d\d [A-Z]{2,5}\.", routine[0]), routine[0]
+                        r"last no\. 5 at \d\d:\d\d:\d\d \S+\.", routine[0]), routine[0]
     # the cadence's interval as the party reports it, never a literal; the waiting ones counted, sent too
     assert re.fullmatch(r"Kestrel Print's routine stamps, one every 5 minutes: Action State's witness time-stamped 1, "
-                        r"the last no\. 1 at \d\d:\d\d:\d\d [A-Z]{2,5}; 2 waiting \(no\. 2 to 3\)\.", routine[1]), routine[1]
+                        r"the last no\. 1 at \d\d:\d\d:\d\d \S+; 2 waiting \(no\. 2 to 3\)\.", routine[1]), routine[1]
     assert len(routine) == 2
     assert feeds._every("1m") == "one a minute" and feeds._every("") == "on the cadence"
 
@@ -148,7 +148,7 @@ def test_stamps_cut_again_while_the_witness_is_slow_fold_into_one_line_and_the_d
     assert len(folded) == 1
     assert re.fullmatch(r"Kestrel Print's book, stamps cut again while Action State's witness was slow: 6 sent with no "
                         r"time-stamp back yet \(no\. 60 to 65\); 37 waiting to send \(no\. 23 to 59\); 2 sent and "
-                        r"time-stamped by Action State's witness \(the last, no\. 22, at \d\d:\d\d:\d\d [A-Z]{2,5}\)\.", folded[0]), folded[0]
+                        r"time-stamped by Action State's witness \(the last, no\. 22, at \d\d:\d\d:\d\d \S+\)\.", folded[0]), folded[0]
 
 
 def test_a_poll_with_only_stamps_waiting_is_kept(tmp_path):

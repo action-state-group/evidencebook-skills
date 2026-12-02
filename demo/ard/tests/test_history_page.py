@@ -680,4 +680,7 @@ def test_the_card_page_gives_two_overlapping_deals_each_its_own_price_and_name_7
     p = Overlapping(tmp_path, {f"deal-{n:016x}": STAMP for n in (1, 2)})
     page = pages.card_page(p, "Maya", rail="simulated", seller=False).read_text()
     rows = json.loads(page.split('id="history-input">')[1].split("</script>")[0])["rows"]
-    assert sorted((r["money"], r["counterparty"]) for r in rows) == [("2,000 msat", "Alder Print Co."), ("3,000 msat", "Birch Press")]
+    # each row keeps the details of its own deal, told apart by its own log's first and last record times
+    assert {r["opened_at"]: (r["money"], r["counterparty"], r["last_at"]) for r in rows} == {
+        "2026-11-29T10:00:00Z": ("2,000 msat", "Alder Print Co.", "2026-11-29T10:09:00Z"),
+        "2026-11-29T10:00:30Z": ("3,000 msat", "Birch Press", "2026-11-29T10:09:30Z")}
