@@ -270,6 +270,10 @@ jobs:
         run: |
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
             bash tests/fresh_env_obligations.sh
+      - name: the outcome report guide as written, both packs (case books, run_case_set.py, issued pages)
+        run: |
+          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
+            bash tests/quickstart_guide.sh
 
   report:
     # A red run on main reaches a person the same day: one open ci-red issue per workflow.
