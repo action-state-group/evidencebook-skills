@@ -174,3 +174,9 @@ def test_dns_aid_is_glossed_where_the_runbook_first_names_it():
     """#738."""
     first = RUNBOOK.index("DNS-AID")
     assert RUNBOOK[first:first + 120].startswith("DNS-AID (a way for an agent to find a seller by looking its name up")
+
+
+def test_step_6_does_not_send_a_short_screens_overlap_to_the_retile_line():
+    """#736: the overlap the script reports as the screen's cannot be removed by tiling again."""
+    six = _step(6)
+    assert "as far as this screen allows" in six and "which this line cannot remove" in six

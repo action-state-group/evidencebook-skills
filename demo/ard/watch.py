@@ -77,6 +77,7 @@ def witness(home: Path, out, poll_s: float = 0.5) -> None:
     events: list[dict] = []
     printed: set[tuple[tuple[str, int], str]] = set()  # each stamp's line, by the stamp and how far it got
     footer: list[str] = []
+    footer_rows = 0  # the terminal rows the footer took when it was written: a later resize cannot change what is there
     tty = out.isatty()
     for batch in feeds.batches(home, "witness", poll_s):
         events += batch
@@ -85,20 +86,22 @@ def witness(home: Path, out, poll_s: float = 0.5) -> None:
         if not new and routine == footer:
             continue
         if tty and footer:
-            out.write(f"\x1b[{_rows(footer, out)}A\x1b[J")  # up over the old footer, and clear to the end of the screen
+            out.write(f"\x1b[{footer_rows}A\x1b[J")  # up over the old footer, and clear to the end of the screen
         for line in new:
             out.write(fit(line.text, out) + "\n")
         printed.update((line.key, line.state) for line in new)
         if tty or routine != footer:
             for line in routine:
                 out.write(fit(line, out) + "\n")
-        footer = routine
+        footer, footer_rows = routine, _rows(routine, out)
         out.flush()
 
 
 def _rows(lines: list[str], out=None) -> int:
-    """How many terminal rows the lines take, wrapped at the terminal's width now."""
-    return sum(fit(line, out).count("\n") + 1 for line in lines)
+    """How many terminal rows the lines take, wrapped at the terminal's width now: a word longer than a row (which :func:`fit`
+    leaves to the terminal) takes the rows it runs over."""
+    width = max(shutil.get_terminal_size().columns, 1)
+    return sum(max(1, -(-len(row) // width)) for line in lines for row in fit(line, out).split("\n"))
 
 
 def fit(line: str, out=None) -> str:

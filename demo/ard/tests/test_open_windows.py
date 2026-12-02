@@ -248,6 +248,9 @@ Q = [(0, 30, 676, 409), (676, 30, 676, 409), (0, 439, 676, 409), (676, 439, 676,
     (SHORT, None),
     # the same overlap with windows taller than Goose's smallest are not forced by the screen: not a tile
     ([(0, 30, 676, 409), (676, 30, 676, 409), (0, 400, 676, 409), (676, 400, 676, 409)], "the four windows are not in quarters"),
+    # nearly stacked windows are not a short screen's rows, whatever their bounding box says
+    ([(0, 30, 676, 400), (300, 30, 676, 400), (0, 31, 676, 400), (300, 31, 676, 400)], "the four windows are not in quarters"),
+    ([(0, 30, 676, 400), (676, 30, 676, 400), (0, 31, 676, 400), (676, 31, 676, 400)], "the four windows are not in quarters"),
     # side by side windows that overlap are never excused, whatever their height
     ([(0, 30, 676, 400), (300, 30, 676, 400), (0, 344, 676, 400), (676, 344, 676, 400)], "the four windows are not in quarters"),
     ([*Q[:3], (676, 439, 0, 0)], "a window has no size"),

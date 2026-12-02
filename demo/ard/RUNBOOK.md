@@ -80,7 +80,7 @@ First wait until the time step 4 printed ("counts it from …"), which is a minu
 
 **Expect:** four Goose windows in quarters, and the terminal prints "tiled the four windows in quarters" (or it prints "could not tile"; then use the line below). On a screen too short for two rows of Goose's smallest windows it prints "tiled the four windows in quarters as far as this screen allows" and says by how many points the top two windows overlap the bottom two: that is as tiled as the screen can be, so click a window to bring it forward. A window opens each card and receipt page in your browser when you ask for one. The first time, allow macOS's two prompts (System Events, Accessibility).
 
-If it prints "could not tile", or the windows are stacked or overlap, run this line; it opens nothing and puts the four windows back in quarters:
+If it prints "could not tile", or the windows are stacked or overlap (but not the overlap of the short screen above, which this line cannot remove), run this line; it opens nothing and puts the four windows back in quarters:
 
 ```
 osascript -e 'tell application "System Events" to set frontmost of process "Goose" to true' -e 'tell application "System Events" to tell process "Goose" to click (first menu item of menu "Move & Resize" of menu item "Move & Resize" of menu "Window" of menu bar 1 whose name is "Quarters" and enabled is true)'

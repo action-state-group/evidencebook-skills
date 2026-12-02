@@ -260,3 +260,19 @@ def test_follow_wraps_every_printed_line_and_the_overwrite_counts_the_wrapped_ro
     assert all(len(r) <= 60 for r in rows)  # no row for the terminal to break mid-word
     ups = [int(n) for n in re.findall(r"\x1b\[(\d+)A", text)]
     assert ups and all(n > 1 for n in ups)  # the folded line took more than one row, and the overwrite went up over all of them
+
+
+def test_the_overwrite_goes_up_over_the_rows_the_footer_took_when_written(tmp_path, monkeypatch):
+    events = _run(tmp_path)
+    monkeypatch.setattr(watch.feeds, "batches", lambda home, role, poll_s=0.5: iter([events[:2], events[2:]]))
+    monkeypatch.setattr(watch.shutil, "get_terminal_size", lambda: os.terminal_size((60, 48)))
+    out = _Tty()
+    watch.witness(tmp_path, out)
+    first_footer = watch._rows(watch.feeds.witness_lines(events[:2], label)[1], out)
+    ups = [int(n) for n in re.findall(r"\x1b\[(\d+)A", out.getvalue())]
+    assert ups == [first_footer]
+
+
+def test_rows_count_the_rows_a_word_longer_than_the_terminal_runs_over(monkeypatch):
+    _tty_width(monkeypatch, 10)
+    assert watch._rows(["time-stamped now", "x" * 25], _Tty()) == (2 + 1) + 3  # "time-stamped" is 12 wide: two rows, then "now"; 25 x take three

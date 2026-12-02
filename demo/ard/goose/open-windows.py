@@ -273,11 +273,12 @@ def _overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> tupl
 
 
 def _allowed_overlap(seen: list[tuple[int, int, int, int]], height: int) -> int:
-    """How far two windows in a column may overlap vertically: :data:`EDGE_PT`, or, when every window is at Goose's smallest
-    height, what two such rows lack of ``height`` (the four windows' area, which Quarters fills to the visible area's
-    edges), so a tall screen's overlap is never excused."""
+    """How far two windows of one column may overlap vertically: :data:`EDGE_PT`, or, when every window is at Goose's
+    smallest height, what two such rows lack of ``height`` (the four windows' area, which Quarters fills to the visible
+    area's edges), at most half a window (a screen under three halves of Goose's smallest window high is not a screen
+    anyone has). A tall screen's overlap is never excused."""
     if all(f[3] <= MIN_WINDOW_H + EDGE_PT for f in seen):
-        return max(0, 2 * MIN_WINDOW_H - height) + EDGE_PT
+        return min(max(0, 2 * MIN_WINDOW_H - height) + EDGE_PT, MIN_WINDOW_H // 2)
     return EDGE_PT
 
 
@@ -303,7 +304,10 @@ def layout_problem(seen: list[tuple[int, int, int, int]]) -> str | None:
     left, top = min(f[0] for f in seen), min(f[1] for f in seen)
     width, height = max(f[0] + f[2] for f in seen) - left, max(f[1] + f[3] for f in seen) - top
     quarters = {(f[0] + f[2] / 2 >= left + width / 2, f[1] + f[3] / 2 >= top + height / 2) for f in seen}
-    overlap = any(_overlap(a, b)[0] > EDGE_PT and _overlap(a, b)[1] > _allowed_overlap(seen, height)
+    # windows side by side in a row never overlap; the two of a column may by what the screen's height forces
+    middle = top + height / 2
+    overlap = any(_overlap(a, b)[0] > EDGE_PT and _overlap(a, b)[1] > (
+        _allowed_overlap(seen, height) if (a[1] + a[3] / 2 >= middle) != (b[1] + b[3] / 2 >= middle) else EDGE_PT)
                   for i, a in enumerate(seen) for b in seen[i + 1:])
     small = any(w < QUARTER_MIN * width or h < QUARTER_MIN * height for _, _, w, h in seen)
     if overlap or small or len(quarters) != 4:
