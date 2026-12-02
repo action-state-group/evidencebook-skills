@@ -8,7 +8,7 @@ You need a Mac on Apple silicon with an internet connection and its password, an
 
 ### 1. Set up, once
 
-Run one command below: the first for anyone outside Action State, the second for Action State's own runs on a new Mac, the third for Action State's own runs on a Mac that already has the checkout. It asks you once to choose the model you have (a Claude Code subscription, else a ChatGPT account, else an API key) and has you check it by typing `hello` in the chat.
+Run the one command below whose label fits you. It asks you once to choose a model: the first of these you have, a Claude Code subscription, a ChatGPT account or an API key. It then has you check that the model answers `hello`.
 
 Anyone outside Action State:
 
@@ -22,7 +22,7 @@ Action State's own runs, on a new Mac:
 f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/ard/setup.sh -o "$f" && /bin/bash "$f" --main
 ```
 
-Action State's own runs, on a Mac that already has `~/ard-demo/evidencebook-skills` (on that Mac, run only this one):
+Action State's own runs, on a Mac that already has `~/ard-demo/evidencebook-skills` (run this one instead of the two above):
 
 ```
 ~/ard-demo/evidencebook-skills/demo/ard/setup.sh --main
@@ -32,7 +32,7 @@ Action State's own runs add `--main` to resolve evidencebook, capsule-cli, capsu
 
 The script asks `Type 1 or 2, then press Return:`: **1** with a Claude Code subscription (nothing to paste); **2** for a ChatGPT account or an API key. The demo's own Goose then opens (on its own settings, never yours): click Connect to a Provider, pick Claude Code ACP (search `claude`; wait for "ACP adapter found"), ChatGPT Codex (sign in) or your provider (paste the key), then Get Started (with ChatGPT Codex, then choose the model gpt-5.6-sol in Settings, Models: Goose presets gpt-5.5, which a ChatGPT account refuses), type `hello` in the chat, wait for an answer and press Return in the terminal. If it prints `Not yet: <reason>.`, do what it says and press Return again.
 
-**Expect:** the last lines say `Set-up is done at evidencebook-skills <commit>` and end `provider <the one you chose>`, which means the model answered your `hello`, then `Next: "In every terminal" in the RUNBOOK.` If it stops with a message instead, fix what it says and run the same line again: it skips what is already done.
+**Expect:** the last lines say `Set-up is done at evidencebook-skills <commit>` and end `provider <the one you chose>`, then `Next: "In every terminal" in the RUNBOOK.` If it stops with a message instead, fix what it says and run the same line again: it skips what is already done.
 
 ### 2. In every terminal: set the three paths
 
@@ -150,7 +150,7 @@ Pick Kestrel Print, the cheaper one.
 
 Type nothing: the question is already in her window (a form waits 5 minutes, a typed reply 10; only your answer releases the payment).
 
-**Expect:** a question about buying from Kestrel Print for 1,000 msat (a first payment, not refundable); answer Buy anyway, and Maya lists each reason the order was held ("No earlier payment to this merchant from this profile", "The payment is not refundable"), says the simulated payment succeeded and Kestrel's own record says 150 of 200 badges shipped, and that you can dispute if fewer arrived (a statement, not a dialog). If the question timed out, ask for the step again.
+**Expect:** a question about buying from Kestrel Print for 1,000 msat (a first payment, not refundable); answer Buy anyway, and Maya lists each reason the order was held ("No earlier payment to this merchant from this profile", "The payment is not refundable"), says the simulated payment succeeded and Kestrel's own record says 150 of 200 badges shipped, and that you can dispute if fewer arrived (a statement, not a question). If the question timed out, ask for the step again.
 
 ### Run 7. Maya's window: dispute
 
