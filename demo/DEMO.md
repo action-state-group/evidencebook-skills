@@ -8,32 +8,31 @@ one editable `pack-source.yaml` from a value proposition, `scripts/pack_compile.
 
 ## Prerequisites
 
-In a stock macOS zsh a pasted `# comment` line prints a harmless `command not found: #`, unless
-`setopt interactive_comments` is on. No command line in this file carries an inline comment, so every
-command still runs either way.
+The shell blocks in this file carry no `#` comment, so pasting one into a stock macOS zsh (where
+`interactive_comments` is off) prints no `command not found: #`; what a block does is said in the prose around it.
+`tests/test_demo_md.py` fails on any comment in a shell block.
 
 ```sh
-# capsulectl and its capsulectl-book plugin, from the latest release both capsule-cli and evidencebook have published
-# (needs gh signed in). The script stops, and installs nothing, if GitHub cannot say which release or a checksum fails.
-# this repo
 EC=~/GitHub/evidencebook-skills
 bash "$EC/demo/quickstart/install_capsulectl.sh" && export PATH=~/.local/bin:$PATH
 capsulectl --version
 ```
 
-
+`EC` is this repo. The script installs capsulectl and its capsulectl-book plugin from the latest release both
+capsule-cli and evidencebook have published (it needs `gh` signed in), and stops, installing nothing, if GitHub
+cannot say which release or a checksum fails.
 
 - The scripts need Python packages (pyyaml, rfc8785, jevals), and B2 already needs rfc8785, so
   install them first, in one terminal that stays open for B1 on:
 
   ```sh
-  # this repo
   EC=~/GitHub/evidencebook-skills
-  # outside B1's $DEMO, which B1 clears
   VENV=~/.local/share/evaluation-runs/venv
   mkdir -p "$VENV" && python3 -m venv "$VENV" && grep -v '^capsule-engine' "$EC/requirements.txt" | "$VENV/bin/pip" install -q -r /dev/stdin
   export PATH="$VENV/bin:$PATH"
   ```
+
+  `EC` is this repo. `VENV` sits outside B1's `$DEMO`, which B1 clears.
 
   (The `capsule-engine` line of `requirements.txt` is the tests' optional extra and is left out: its pinned
   commit asks `capsule-emit` for an extra, `ledger-io`, that `capsule-emit` no longer has, which made pip warn.)
@@ -72,58 +71,60 @@ a closed day in one step (it needs a new folder, and no profile named `airlinede
 deletes none), run this instead and go on to B3:
 
 ```sh
-# this repo
 EC=~/GitHub/evidencebook-skills
-# a new folder
 DEMO=~/.local/share/evaluation-runs/tau2-airline-eval-closed
 TAU2=~/GitHub/tau2-bench
 RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json"
-# needs Go; prints DAY=YYYY-MM-DD for B3
 "$EC/demo/quickstart/closed_day_book.sh" "$RES" "$DEMO"
 ```
+
+`EC` is this repo, `DEMO` is a new folder, and `TAU2` is your tau2-bench clone. The script needs Go and prints
+`DAY=YYYY-MM-DD` for B3.
 
 Otherwise go on with B1:
 
 ```sh
 DEMO=~/.local/share/evaluation-runs/tau2-airline-eval
-# the rest runs in a subshell that stops at the first failure, so a missing plugin or a failed step is not passed over
 (
 set -euo pipefail
-# new key/config files are created owner-only, no world-readable window
 umask 077
 capsulectl plugin ls | jq -e '.plugins[] | select(.name == "book")' >/dev/null \
   || { echo "Stop: the capsulectl-book plugin is not installed (Prerequisites)"; exit 1; }
-# re-runnable clean slate (store init / profile create are not idempotent):
-# delete the old airline CLL and the airlinedemo profile first
-# keys/, tau2/, any prior run
 rm -rf "$DEMO"
 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
 mkdir -p "$DEMO/keys"
-# generate the producer signing key (CLI writes the seed file 0600; prints the public key)
 PUB=$(capsulectl key generate --output "$DEMO/keys/airline.ed25519" \
       | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
-# the book signs its checkpoints with a second key, distinct from the producer key
 CKEY="$DEMO/keys/airline-checkpoint.ed25519"
 CPUB=$(capsulectl key generate --output "$CKEY" \
        | python3 -c 'import sys,json;print(json.load(sys.stdin)["public_key"])')
 
-# a JSONL profile: `capsulectl book backfill run` (B2) commits its import records to the profile's book
 capsulectl profile create --name airlinedemo --type jsonl --jsonl-path "$DEMO/store" \
   --namespace tau2 --log-id tau2-airline-20260910 --log book --operator tau2-demo \
   --signing-key-file "$DEMO/keys/airline.ed25519" --trusted-key "$PUB" \
   --checkpoint-signing-key-file "$CKEY" --checkpoint-trusted-key "$CPUB"
-# one book over the store's whole history (a `store init` alone splits a new store by month)
 capsulectl book window init --profile airlinedemo --period none
-# generates + pins store_id into the profile
 capsulectl store init --profile airlinedemo
 
-# inspect what the profile stored (safe to print: identity, backend, key-file PATHS)
 cat "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
-# name/type/log_id/namespace, connection.database (the store folder),
-# signing.file (path to the 0600 seed — NOT the secret itself),
-# trusted_keys (producer public key), checkpoint.* (the checkpoint key; the witness endpoint is added in C2)
 )
 ```
+
+What the block does:
+
+- It runs in a subshell that stops at the first failure, so a missing plugin or a failed step is not passed
+  over, and `umask 077` makes the new key and config files owner-only.
+- It is re-runnable: `store init` and `profile create` are not idempotent, so it first deletes the old airline
+  CLL (`$DEMO`: keys, tau2, any prior run) and the `airlinedemo` profile.
+- It generates the producer signing key (the CLI writes the seed file 0600 and prints the public key) and a
+  second key, distinct from the producer key, that the book signs its checkpoints with.
+- The JSONL profile is what `capsulectl book backfill run` (B2) commits its import records to.
+  `book window init --period none` makes one book over the store's whole history (a `store init` alone splits a
+  new store by month), and `store init` generates and pins `store_id` into the profile.
+- The last line prints what the profile stored, which is safe to print: name, type, `log_id`, `namespace`,
+  `connection.database` (the store folder), `signing.file` (the path to the 0600 seed, not the secret),
+  `trusted_keys` (the producer public key) and `checkpoint.*` (the checkpoint key; the witness endpoint is
+  added in C2).
 
 The JSONL store keeps the artifacts, the CLL log and the evidence book (where the
 import records go) in one folder. The profile holds
@@ -157,20 +158,20 @@ instead and `capsulectl book case list --person ID` lists one person's tickets
 until one Result over many case books exists (evidencebook#1210).
 
 ```sh
-# cloned tau2-bench repo
 TAU2=~/GitHub/tau2-bench
-# this repo
 EC=~/GitHub/evidencebook-skills
 RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json"
 python3 "$EC/demo/quickstart/tau2_reader.py" rows --results "$RES" --no-handoff --out "$DEMO/tau2"
 capsulectl book backfill run --profile airlinedemo --source "$DEMO/tau2/rows.jsonl" > "$DEMO/tau2/pass.json"
 python3 "$EC/demo/quickstart/tau2_reader.py" cases --plan "$DEMO/tau2" \
   --import-batch "$(jq -r .import_batch "$DEMO/tau2/pass.json")" --imported-at "$(jq -r .imported_at "$DEMO/tau2/pass.json")"
-# publish every imported interaction (one per task) as one CLL entry
 for f in "$DEMO"/tau2/requests/*.json; do capsulectl publish --profile airlinedemo --request "$f" >/dev/null; done
 capsulectl cll list --profile airlinedemo --after 0 --limit 1000 \
   | python3 -c 'import sys,json;print("CLL entries:",len(json.load(sys.stdin)["entries"]))'
 ```
+
+`TAU2` is the cloned tau2-bench repo and `EC` is this repo. The loop publishes every imported interaction (one
+per task) as one CLL entry.
 
 The airline file imports **50 tasks** → 50 CLL entries (sequence 2 to 51: the pass's import record is sequence 1 and is listed only with `--all`). A Capsule's ID is
 content-addressed (JCS over the metadata and payload digest), and its metadata now
@@ -210,14 +211,10 @@ Then check the source, compile it and judge the 50 cases. `PACK` is the `pack_id
 
 ```sh
 cd "$EC"
-# the skill printed the pack it wrote; normally the first line
 ls -t packs/*/pack-source.yaml | head -3
-# type that pack_id here (the skill's printed name), then paste the rest
 PACK=
-# closed_day_book.sh printed it, or the day B2 ran
 DAY=YYYY-MM-DD
 (
-# stops at the first failure
 set -euo pipefail
 : "${PACK:?set PACK to the pack_id the skill printed}"
 [ -f "packs/$PACK/pack-source.yaml" ] || { echo "no packs/$PACK/pack-source.yaml (run from $EC)"; exit 1; }
@@ -228,6 +225,10 @@ python3 "$EC/scripts/evidence_contract.py" compile "packs/$PACK/pack-source.yaml
     --profile airlinedemo --date "$DAY" --out report.html --capsulectl capsulectl
 )
 ```
+
+`ls -t` lists the newest pack sources: the skill printed the pack it wrote, normally the first line. Type that
+`pack_id` after `PACK=` and paste the rest. `DAY` is the day `closed_day_book.sh` printed, or the day B2 ran.
+Everything in the parentheses stops at the first failure.
 
 Run these from `$EC` (the pack folder is under it). Run `report.sh` only for a day that has ended: today it
 judges and seals every case before it refuses a day that has not (tracked with `report.sh`, not here).
@@ -260,24 +261,30 @@ generate it and add it with `capsulectl profile update --profile NAME
 
 ```sh
 CP=$(capsulectl cll checkpoint create --profile airlinedemo); echo "$CP"
-# after B1+B2 (the import record and 50 entries): {"checkpoint":102,"indexed_sequence":53,"statement":"<base64 COSE>", ...}
-# checkpoint is the MMR size (2*n - popcount(n)) over the log's leaves (the 50 entries, the import
-# record and the index roots), not the entry count; running B3 appends more and makes it larger.
 ```
+
+After B1 and B2 (the import record and 50 entries) it prints
+`{"checkpoint":102,"indexed_sequence":53,"statement":"<base64 COSE>", ...}`. The checkpoint is the MMR size
+(2*n - popcount(n)) over the log's leaves (the 50 entries, the import record and the index roots), not the entry
+count; running B3 appends more and makes it larger.
 
 With no endpoint configured, `create` is fully local: it builds and COSE-signs the
 checkpoint over the current MMR and stores it; no network, no witness. Verify it
 offline (optionally with a Capsule inclusion proof):
 
 ```sh
-# reuse the create above
 STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")
-# owner-only (umask 077); avoids a shared /tmp symlink target
 mkdir -p "$DEMO/run"
 python3 -c "import json,sys;open(sys.argv[1],'w').write(json.dumps({'checkpoint':sys.argv[2]}))" "$DEMO/run/proof.json" "$STMT"
 capsulectl cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
-# -> checkpoint_signature_and_trust=passed, log_id=passed, embedded_consistency=passed
-#    inclusion=not_performed (exit 3, partial) unless the proof includes capsule_id + path
+```
+
+`$STMT` reuses the `create` above, and `$DEMO/run` is owner-only (umask 077), which avoids a shared `/tmp`
+symlink target. The check answers:
+
+```text
+checkpoint_signature_and_trust=passed, log_id=passed, embedded_consistency=passed
+inclusion=not_performed (exit 3, partial) unless the proof includes capsule_id + path
 ```
 
 ### C2. Configure the Action State Group witness endpoint
@@ -288,15 +295,17 @@ unauthenticated for a non-enrolled `log_id` (no token). Resolve its authority ke
 and add the endpoint + key to the profile:
 
 ```sh
-# resolve the witness authority public key (do not trust a hardcoded copy blindly)
 curl -s https://witness.agentactioncapsule.org/anchor/authority-pubkey
-# -> {"pubkey_hex":"39bb654c9dc0afe1c0edef0deffaa69099b8518836c9ba26e0491535840f96b5","key_id":"19a9ab3e02fad55c"}
-# same key at /.well-known/did.json as publicKeyJwk.x (base64url) = ObtlTJ3Ar-HA7e8N7_qmkJm4UYg2ybom4EkVNYQPlrU
 
 capsulectl profile update --profile airlinedemo \
   --checkpoint-endpoint https://witness.agentactioncapsule.org \
   --checkpoint-public-key 39bb654c9dc0afe1c0edef0deffaa69099b8518836c9ba26e0491535840f96b5
 ```
+
+The first command resolves the witness authority public key; do not trust a hardcoded copy blindly. It prints
+`{"pubkey_hex":"39bb654c9dc0afe1c0edef0deffaa69099b8518836c9ba26e0491535840f96b5","key_id":"19a9ab3e02fad55c"}`,
+and the same key is at `/.well-known/did.json` as `publicKeyJwk.x` (base64url)
+`ObtlTJ3Ar-HA7e8N7_qmkJm4UYg2ybom4EkVNYQPlrU`.
 
 The pinned authority public key is
 `39bb654c9dc0afe1c0edef0deffaa69099b8518836c9ba26e0491535840f96b5` (`key_id`
@@ -315,15 +324,15 @@ append one more entry (`cll append`, or run B3) before this `create`. With the
 endpoint configured (C2) and a fresh size, deliver by MMR size:
 
 ```sh
-# the only create at this size
 CP=$(capsulectl cll checkpoint create --profile airlinedemo)
 SIZE=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['checkpoint'])")
-# reused in C4
 STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")
 capsulectl cll checkpoint publish --profile airlinedemo --checkpoint "$SIZE"
-# -> {"state":"verified","receipt":{...}}   (pending/failed otherwise)
 capsulectl cll checkpoint status  --profile airlinedemo --checkpoint "$SIZE"
 ```
+
+The `create` is the only one at this size, and `$STMT` is reused in C4. `status` answers
+`{"state":"verified","receipt":{...}}` (`pending` or `failed` otherwise).
 
 `--checkpoint` is the MMR size (not the entry count). On `publish` the witness
 verifies the checkpoint's COSE signature against its embedded `key_id`, grades it
@@ -351,24 +360,32 @@ consistency, not the fetched receipt):
 
 ```sh
 LOG=tau2-airline-20260910
-# the witness's countersigned checkpoint(s) for this log (this curl only prints it).
-# Populated once C3's publish has run; the shape (from the retail run) is:
 curl -s "https://witness.agentactioncapsule.org/checkpoints/$LOG"
-# -> {"log_id":"<LOG>","mmr_size":98,"prev_size":97,
-#     "root":"<hex>", "prev_root":"<hex>",
-#     "key_id":"<this log's checkpoint signing key, distinct from the authority key>",
-#     "receipt_b64":"0oRH…",  # COSE receipt
-#     "leaf_index":<witness tree pos>,"tree_size":<witness tree size>,"equivocations":[]}
 
-# verify the checkpoint offline against the trusted checkpoint key (no network).
-# Reuse $STMT captured from the single C3 create above — do not re-create at this size.
 mkdir -p "$DEMO/run"
 python3 -c "import json,sys;open(sys.argv[1],'w').write(json.dumps({'checkpoint':sys.argv[2]}))" "$DEMO/run/proof.json" "$STMT"
 capsulectl cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
-# -> checkpoint_signature_and_trust=passed, embedded_consistency=passed, log_id=passed
-#    inclusion=not_performed (exit 3, partial): this CLI build has no per-Capsule
-#    audit-path emitter, so a single Capsule's inclusion against the checkpointed
-#    root is not proven here — the checkpoint (hence the whole MMR) is.
+```
+
+The `curl` prints the witness's countersigned checkpoint(s) for this log (it only prints them), populated once
+C3's publish has run. The shape, from the retail run:
+
+```text
+{"log_id":"<LOG>","mmr_size":98,"prev_size":97,
+ "root":"<hex>", "prev_root":"<hex>",
+ "key_id":"<this log's checkpoint signing key, distinct from the authority key>",
+ "receipt_b64":"0oRH…",   (the COSE receipt)
+ "leaf_index":<witness tree pos>,"tree_size":<witness tree size>,"equivocations":[]}
+```
+
+The second half verifies the checkpoint offline against the trusted checkpoint key (no network), reusing `$STMT`
+captured from the single C3 `create` (do not create again at this size). It answers:
+
+```text
+checkpoint_signature_and_trust=passed, embedded_consistency=passed, log_id=passed
+inclusion=not_performed (exit 3, partial): this CLI build has no per-Capsule
+audit-path emitter, so a single Capsule's inclusion against the checkpointed
+root is not proven here; the checkpoint (hence the whole MMR) is.
 ```
 
 The witness `root` is the bagged MMR root; the local checkpoint `statement` carries
@@ -380,12 +397,12 @@ an `airlinedemo` Capsule id.
 ### C5. Query the witness endpoint directly
 
 ```sh
-# {"ok":true,"key_id":...,"tree_size":...,"latest_root_hash":...}
 curl -s https://witness.agentactioncapsule.org/health
-# authority Ed25519 key (JWK)
 curl -s https://witness.agentactioncapsule.org/.well-known/did.json
-# interactive API docs: https://witness.agentactioncapsule.org/docs
 ```
+
+The first prints `{"ok":true,"key_id":...,"tree_size":...,"latest_root_hash":...}`, the second the authority
+Ed25519 key (JWK). Interactive API docs: https://witness.agentactioncapsule.org/docs
 
 Network vs local: `create` (C1) and `status` (C3) are local — only `publish` (C3)
 and the curls (C4/C5) contact the witness. `status`/`publish` both require the
@@ -425,10 +442,14 @@ ID=$(capsulectl cll list --profile airlinedemo --after 0 --limit 1 \
      | python3 -c 'import sys,json;print(json.load(sys.stdin)["entries"][0]["capsule_id"])')
 capsulectl get    --profile airlinedemo --capsule-id "$ID" --raw --output rec.json
 capsulectl verify --profile airlinedemo --capsule rec.json ; echo "exit=$?"
-# -> {"artifacts":{"payload":{"State":"present","Bound":true,"Verified":true}},
-#     "capsule_identity":"passed","producer_signature_and_trust":"passed",
-#     "cll_inclusion":"not_performed","business_truth":"not_performed", ...}
-#    exit=0
+```
+
+It answers, with exit 0:
+
+```text
+{"artifacts":{"payload":{"State":"present","Bound":true,"Verified":true}},
+ "capsule_identity":"passed","producer_signature_and_trust":"passed",
+ "cll_inclusion":"not_performed","business_truth":"not_performed", ...}
 ```
 
 Identity, the producer signature/trust, and the bound payload all pass.
@@ -452,9 +473,13 @@ json.dump(rec,open(sys.argv[2],"w"))
 PY
 
 capsulectl verify --profile airlinedemo --capsule tampered.json ; echo "exit=$?"
-# -> {"capsule_and_artifacts":"failed","cll_inclusion":"not_performed", ...}
-#    capsulectl: operation failed; ...
-#    exit=1
+```
+
+It answers, with exit 1:
+
+```text
+{"capsule_and_artifacts":"failed","cll_inclusion":"not_performed", ...}
+capsulectl: operation failed; ...
 ```
 
 The recomputed payload digest no longer matches the `agent_input_digest` the Capsule
