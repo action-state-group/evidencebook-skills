@@ -122,7 +122,7 @@ if req.get("describe") is True:
     sys.exit(0)
 with open(os.environ["JUDGE_COUNT"], "a") as f:
     f.write(json.dumps(sorted(c["id"] for c in req["clauses"])) + "\n")
-ans = {"verdict": "met", "rationale": "test judge"}
+ans = {"verdict": os.environ.get("JUDGE_VERDICT", "met"), "rationale": "test judge"}
 json.dump({"answers": {c["id"]: ans for c in req["clauses"]}}, sys.stdout)
 '''
 
@@ -314,7 +314,7 @@ class CalendarRows(unittest.TestCase):
         packs = {r["pack"] for r in st["rows"]}
         self.assertEqual(len(packs), 1)
         pack = packs.pop()
-        self.assertRegex(pack, r"^airline-support-outcomes.*\+[0-9a-f]{12}$")
+        self.assertRegex(pack, r"^airline-support-outcomes.*\+[0-9a-f]{16}$")
         nodes = {n["id"]: n for n in st["plans"][0]["nodes"]}
         self.assertEqual(nodes["pack"]["params"]["where"], [{"field": "statement.pack", "equal": pack}])
         self.assertEqual(nodes["population"]["params"]["through_seq"], 100 + len(st["rows"]) - 1)
@@ -322,6 +322,26 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(code, 0, log)
         st = self.load()
         self.assertEqual(nodes["population"]["params"]["through_seq"], st["plans"][1]["nodes"][0]["params"]["through_seq"])
+
+    def test_a_judge_pin_switched_and_back_keeps_the_calendar_to_the_current_verdicts(self):
+        self.assertEqual(self.run_case_set("a")[0], 0)
+        os.environ["JUDGE_VERDICT"] = "not_met"
+        self.addCleanup(os.environ.pop, "JUDGE_VERDICT", None)
+        self.assertEqual(self.run_case_set("b", model="judge-b/1")[0], 0)
+        os.environ.pop("JUDGE_VERDICT")
+        calls = self.calls()
+        self.assertEqual(self.run_case_set("c")[0], 0)
+        self.assertEqual(self.calls(), calls, "the third run reuses pin A's reports")
+        st = self.load()
+        plans = [n["params"]["where"][0]["equal"] for p in st["plans"] for n in p["nodes"] if n["id"] == "pack"]
+        by_pack = {}
+        for r in st["rows"]:
+            if r["kind"] == "case":
+                by_pack.setdefault(r["pack"], set()).add(r["verdict"])
+        # C reuses A's reports, so it reads the same case set as B did; only the rows' own digest tells them apart.
+        self.assertEqual(len(set(plans)), 3)
+        self.assertEqual(by_pack[plans[1]], {"not_met"})
+        self.assertNotIn("not_met", by_pack[plans[2]], "the third run's calendar holds its own verdicts only")
 
     def test_a_case_day_is_the_utc_day_of_a_time_with_an_offset(self):
         record = {"capsule_id": "c" * 64, "provenance_mode": {"source_asserted_at": "2026-12-01T23:30:00-06:00"}}

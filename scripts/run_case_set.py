@@ -43,6 +43,7 @@ the conversation, and the sealed model id says so); live needs the coordinator's
 import argparse
 import copy
 import datetime
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -280,15 +281,16 @@ def calendar(ctl, args, spec, document, days, work, set_id):
     by_day = {}
     for claim in document["claims"]:
         by_day.setdefault(days[claim["id"].split(CASE_SEPARATOR)[0]], []).append(claim)
-    # Rows are tagged with this case set, so the plan selects exactly this selection's rows: an earlier run of
-    # another selection, or of a case judged otherwise, in the same book stays out of the calendar.
-    pack = f"{contract_ref}+{set_id[:12]}"
-    appended = []
-    for day in sorted(by_day):
-        # Dated at the day's start, never its end: capsulectl refuses a row dated in the future, and a case of
-        # today is judged before today ends. The same day and verdict give the same row on a re-run.
-        for kind, _, statement in calendar_rows.day_rows(day, {"claims": by_day[day]}, good):
-            appended.append(calendar_rows.append_rows(run, ctl, args.profile, [(kind, f"{day}T00:00:00Z", statement)], pack))
+    rows = [(kind, f"{day}T00:00:00Z", statement) for day in sorted(by_day)
+            for kind, _, statement in calendar_rows.day_rows(day, {"claims": by_day[day]}, good)]
+    # Rows are tagged with the case set AND a digest of the rows themselves, so the plan selects exactly this
+    # run's rows: another selection, another judge pin's verdicts or a case judged otherwise in the same book
+    # (the case set can be the same when nothing new was published) never enter this calendar. Dated at the
+    # day's start, never its end: capsulectl refuses a row dated in the future, and a case of today is judged
+    # before today ends. The same day and verdict give the same row on a re-run.
+    digest = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+    pack = f"{contract_ref}+{set_id[:8]}{digest[:8]}"
+    appended = [calendar_rows.append_rows(run, ctl, args.profile, [row], pack) for row in rows]
     # An append that finds its row held returns the older seq, so the plan reads through the highest of all.
     last = max(appended, key=lambda a: a["seq"])
     # The calendar spans the whole period when one is given, so its empty days read "not run".
