@@ -281,15 +281,22 @@ class ReportShJudgedPath(unittest.TestCase):
         proc = self.run_report("--date", "2026-11-02", "--period", "quarter", days="2026-09-30,2026-10-01,2026-10-02,2026-11-02,2026-11-03")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(self.reported_days(), ["2026-10-01", "2026-10-02", "2026-11-02"])  # empty days are not run
-        proc = self.run_report("--date", "2026-12-31", "--period", "month", days="2026-12-01,2026-12-31,2027-01-01")
+        proc = self.run_report("--date", "2025-12-31", "--period", "month", days="2025-12-01,2025-12-31,2026-01-01")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        self.assertEqual(self.reported_days(), ["2026-12-01", "2026-12-31"])
-        self.assertTrue(self.sealed()["view"]["title"].endswith("2026-12-01 to 2026-12-31 (month)"))
+        self.assertEqual(self.reported_days(), ["2025-12-01", "2025-12-31"])
+        self.assertTrue(self.sealed()["view"]["title"].endswith("2025-12-01 to 2025-12-31 (month)"))
 
     def test_a_period_with_one_day_still_states_its_window(self):
         proc = self.run_report("--date", "2026-10-05", "--period", "week", days="2026-10-05")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-05 to 2026-10-05 (week, open: through 2026-10-05)"))
+
+    def test_a_day_that_has_not_ended_is_refused_before_anything_is_judged(self):
+        for args in (("--date", "2999-01-01"), ("--date", "2999-01-01", "--period", "week")):
+            proc = self.run_report(*args, days="2999-01-01")
+            self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
+            self.assertIn("has not ended yet", proc.stderr)
+            self.assertFalse(self.log.exists() and self.log.read_text().strip(), "something ran before the refusal")
 
     def test_period_and_to_are_refused_together_and_an_unknown_period_too(self):
         for args in (("--period", "week", "--to", "2026-10-09"), ("--period", "year")):

@@ -283,6 +283,15 @@ elif [[ "$MODE" == "evaluator" ]]; then
     || fail "evaluators/$EVALUATOR.py wrote no Result (its output above says why)"
   DEFAULT_CARD=$(python3 -c "import json,sys; print((json.load(open(sys.argv[1])).get('presentation') or {}).get('card', 'outcome'))" "$SPEC")
 else
+  # `book close` refuses a day that has not ended, and run_daily.py reaches it only after judging and
+  # sealing the day's clauses, so refuse here, before anything is judged or sealed.
+  python3 -c "
+import datetime as d, sys
+now = d.datetime.now(d.timezone.utc).date()
+open_days = [x for x in sys.argv[1:] if d.date.fromisoformat(x) >= now]
+if open_days:
+    sys.exit('report.sh: the day has not ended yet (UTC): ' + ', '.join(open_days) + '; nothing was judged. Give a --date or --to through yesterday')
+" "${DATES[@]}" || exit 2
   JUDGE_MODEL_ID=${JUDGE_MODEL_ID:-$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['judge']['model_id'])" "$SPEC")}
   JUDGE_CMD=${JUDGE_CMD:-"python3 $REPO/scripts/judges/jev_judge.py"}
   # Set in BOTH branches, never inherited: a caller's JEV_JUDGE_BACKEND=mock
