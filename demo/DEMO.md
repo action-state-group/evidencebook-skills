@@ -56,6 +56,21 @@ authoring step is presenter-driven.
 
 ### B1. Create a local CLL (a JSONL profile)
 
+**To judge today, skip B1 and B2.** `report.sh` judges only a day that has ended, and B1 and B2 commit the
+cases at the wall clock, so on their path B3 waits for the next day. To get a book with the same 50 cases on
+a closed day in one step (it needs a new folder, and no profile named `airlinedemo` or `tau2-pass`; it
+deletes none), run this instead and go on to B3:
+
+```sh
+EC=~/GitHub/evidencebook-skills     # this repo
+DEMO=~/.local/share/evaluation-runs/tau2-airline-eval-closed   # a new folder
+TAU2=~/GitHub/tau2-bench
+RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json"
+"$EC/demo/quickstart/closed_day_book.sh" "$RES" "$DEMO"   # needs Go; prints DAY=YYYY-MM-DD for B3
+```
+
+Otherwise go on with B1:
+
 ```sh
 umask 077   # new key/config files are created owner-only, no world-readable window
 DEMO=~/.local/share/evaluation-runs/tau2-airline-eval
@@ -163,14 +178,9 @@ with minimal effort."* The judge sees each case's conversation and the airline p
 (`airline-data/policy.md`), so the criteria ask only what those can decide;
 it is not given the task's declared scenario, and tau2's own `reward_info` is not used.
 
-Everything after step 1 is a command. `report.sh` judges only a day that has ended, and B2 commits
-the cases at the wall clock, so either run the commands below the next day with `DAY` set to the day B2
-ran (UTC), or build the book on a closed day in one step instead of B1 and B2:
-
-```sh
-# instead of B1 and B2: the same book `airlinedemo`, its 50 cases committed on last week's Wednesday
-"$EC/demo/quickstart/closed_day_book.sh" "$RES" "$DEMO"   # needs $RES from B2; prints DAY=YYYY-MM-DD
-```
+Everything after step 1 is a command. `report.sh` judges only a day that has ended. If you took the
+closed-day path at the top of B1, `closed_day_book.sh` printed the `DAY` to use; on the B1 and B2 path the
+cases are committed today, so run the commands below the next day with `DAY` set to the day B2 ran (UTC).
 
 Then check the source, compile it and judge the 50 cases. `PACK` is the name the skill printed:
 

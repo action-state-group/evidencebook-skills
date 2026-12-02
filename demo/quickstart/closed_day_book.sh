@@ -15,14 +15,22 @@
 set -euo pipefail
 [[ $# -eq 2 ]] || { echo "usage: closed_day_book.sh RESULTS_FILE WORK_DIR" >&2; exit 2; }
 EC=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-RES=$1 work=$2
+[[ -f $1 ]] || { echo "closed_day_book.sh: no results file at $1" >&2; exit 1; }
+RES=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+mkdir -p "$(dirname "$2")"
+work=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")   # absolute: the script changes directory to build the fixture
 CTL=${CAPSULECTL:-capsulectl}
 python3 -c 'import rfc8785' 2>/dev/null || { echo "closed_day_book.sh: python3 lacks rfc8785; install requirements.txt into the venv first (DEMO.md Prerequisites)" >&2; exit 1; }
 [[ ! -e $work ]] || { echo "closed_day_book.sh: $work exists; give a new folder" >&2; exit 1; }
-rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml" "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/tau2-pass.yaml"
+profiles=${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles
+fail() { echo "closed_day_book.sh: $*" >&2; exit 1; }
+# Never delete a profile this script did not make: the book is `airlinedemo`, and the import pass runs in `tau2-pass`.
+for name in airlinedemo tau2-pass; do
+  [[ ! -e $profiles/$name.yaml ]] || fail "the profile $name already exists ($profiles/$name.yaml); remove it yourself if it is a leftover of an earlier run"
+done
 umask 077
 mkdir -p "$work"
-fail() { echo "closed_day_book.sh: $*" >&2; exit 1; }
+trap 'rm -f "$profiles/tau2-pass.yaml"' EXIT   # the scratch profile is this script's own
 (cd "$EC/tests/bookfixture" && go build -o "$work/bookfixture" .)
 $CTL key generate --output "$work/producer.seed" >"$work/producer.json"
 $CTL key generate --output "$work/checkpoint.seed" >"$work/checkpoint.json"
@@ -36,7 +44,9 @@ TAU2_REPO=$EC
 day=$(python3 -c 'import datetime as d; t=d.date.today(); m=t-d.timedelta(days=t.weekday()+7); print(m+d.timedelta(days=2))')
 tau2_pass_scratch "$CTL" "$work/bookfixture" "$RES" "$work" "${day}T12:00:00Z" 50
 mkdir -p "$work/cases"
-for request in $(ls "$work/tau2/requests"/task-*.json | sort | head -n 50); do
+requests=("$work/tau2/requests"/task-*.json)   # the glob is sorted and keeps names with spaces whole
+[[ ${#requests[@]} -ge 50 ]] || fail "the reader made only ${#requests[@]} seal requests"
+for request in "${requests[@]:0:50}"; do
   $CTL seal --profile airlinedemo --request "$request" --output "$work/cases/$(basename "$request")" >/dev/null
 done
 "$work/bookfixture" seed --store "$work/store" --log-id tau2-airline --operator tau2-demo --namespace tau2 \
