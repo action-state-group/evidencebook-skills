@@ -201,11 +201,11 @@ def _live_own_rows(p: pt.Party, entries: list[dict], sample_before: float | None
             if any(r.get("status") in ("ruled", "in_dispute", "in_disagreement") for r in rows):
                 continue
             row = next((r for r in rows if r.get("id") == _OWN_REPORT_ROW.get(entry.get("role", ""))), None)
+            status, value = (row.get("status"), row.get("value")) if row else (None, None)
+            if isinstance(status, str) and status in _LAGGED:  # a report of another shape leaves the card's word, never fails the page
+                out[deal] = {"status": status, "value": value if isinstance(value, str) else ""}
         except (pt.Refused, AttributeError, TypeError) as exc:
             p.log(f"report of {listed['deal_id']} for the History page: {exc!r}")
-            continue
-        if row and row.get("status") in _LAGGED:
-            out[deal] = {"status": row["status"], "value": row.get("value") or ""}
     return out
 
 

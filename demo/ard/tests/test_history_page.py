@@ -771,3 +771,10 @@ def test_a_sample_deal_and_the_other_partys_row_are_left_alone_767():
     assert sampled == {}  # a sample deal is history from before this run
     rows = pages._caught_up(d["rows"], {"status": "agreed_so_far", "value": "met"})
     assert rows[0] == {"owed_by": "counterparty", "status": "not_due"} and rows[1]["status"] == "agreed_so_far"
+
+
+@pytest.mark.parametrize("odd", [[{"id": pages.pt.PAID, "status": []}], [{"id": pages.pt.PAID, "status": {"a": 1}}],
+                                 [{"id": pages.pt.PAID, "status": "waiting", "value": ["met"]}], ["not a row"], None])
+def test_a_report_of_another_shape_keeps_the_card_and_never_fails_the_page_767(odd):
+    outcome, result, book = _page_sentence("not_due", odd)
+    assert result == "open" and outcome in ("Nothing is due yet", "Waiting for the other party to say how it went")
