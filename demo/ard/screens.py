@@ -223,8 +223,8 @@ def ruled_for_buyer(report: dict, seller: str, record=None) -> list[str]:
     the seller. ``record`` is the seller's own signed delivery record as her files hold it (:func:`flow.delivery_record`),
     or None. Sherlock2 on #457 (buzz 7e446929, 79366361): the line says who ruled, on what, and how many were delivered,
     and names what was signed, not our reading of it; her agent had said the seller "didn't deliver", then "because".
-    While another row of the deal is still open (:data:`OPEN_ROWS`), the line says which, so her card's "still open to
-    dispute" count reads with the ruling (Sherlock2 on #462): "Another part of the deal is still open to dispute, so this
+    While another row of the deal is still open (:data:`OPEN_ROWS`), the line says which, so her card's "can still be
+    disputed" count reads with the ruling (Sherlock2 on #462): "Another part of the deal is still open to dispute, so this
     deal is too."; her payment alone reads "The payment term is still open to dispute until {date}." (Sherlock2, #674:
     the date is the row's ``window_end``, left off when the row has none). The buyer owes the payment row and the seller the delivery row (``party.Party.offer``). A row whose id
     :data:`ROW_WORDS` does not know reads :data:`UNKNOWN_ROW`, in the ruled line and in the open list: never its raw
