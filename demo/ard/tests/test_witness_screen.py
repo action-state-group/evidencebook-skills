@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import pytest
 import subprocess
 import sys
 from pathlib import Path
@@ -219,3 +220,43 @@ def test_follow_prints_two_stamps_whose_lines_read_the_same(tmp_path, monkeypatc
     out = io.StringIO()
     watch.witness(tmp_path, out)
     assert out.getvalue().count("Kestrel Print's book sent a hash for this deal step;") == 2
+
+
+def _tty_width(monkeypatch, columns):
+    monkeypatch.setattr(watch.shutil, "get_terminal_size", lambda: os.terminal_size((columns, 48)))
+
+
+@pytest.mark.parametrize("columns", [80, 160])
+def test_fit_wraps_at_word_boundaries_and_indents_under_the_clock(monkeypatch, columns):
+    # #736: the terminal itself broke "The names" and "time-stamped it." mid-word
+    _tty_width(monkeypatch, columns)
+    line = ("20:27:36  Kestrel Print's book sent hash no. 20; Action State's witness time-stamped it. And then some more "
+            "words so that even 160 columns are not enough for this one line to hold all of them in one row of text.")
+    rows = watch.fit(line, _Tty()).split("\n")
+    assert len(rows) > 1 and all(len(r) <= columns for r in rows)
+    assert all(r.startswith(" " * 10) for r in rows[1:])
+    assert "".join(rows).replace(" ", "") == line.replace(" ", "")  # nothing lost or split into a different word
+
+
+def test_fit_leaves_a_short_line_a_blank_one_and_a_pipe_alone(monkeypatch):
+    _tty_width(monkeypatch, 80)
+    assert watch.fit("short", _Tty()) == "short" and watch.fit("", _Tty()) == ""
+    assert watch.fit("word " * 40, io.StringIO()) == "word " * 40  # not a terminal: nothing to fit to
+
+
+def test_fit_never_splits_a_word_longer_than_a_row(monkeypatch):
+    _tty_width(monkeypatch, 20)
+    assert watch.fit("see " + "x" * 30 + " now", _Tty()).split("\n") == ["see", "x" * 30, "now"]
+
+
+def test_follow_wraps_every_printed_line_and_the_overwrite_counts_the_wrapped_rows(tmp_path, monkeypatch):
+    events = _run(tmp_path)
+    monkeypatch.setattr(watch.feeds, "batches", lambda home, role, poll_s=0.5: iter([events[:2], events[2:4], events[4:]]))
+    _tty_width(monkeypatch, 60)
+    out = _Tty()
+    watch.witness(tmp_path, out)
+    text = out.getvalue()
+    rows = re.sub(r"\x1b\[\d+A\x1b\[J", "", text).split("\n")
+    assert all(len(r) <= 60 for r in rows)  # no row for the terminal to break mid-word
+    ups = [int(n) for n in re.findall(r"\x1b\[(\d+)A", text)]
+    assert ups and all(n > 1 for n in ups)  # the folded line took more than one row, and the overwrite went up over all of them
