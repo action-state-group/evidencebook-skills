@@ -66,7 +66,7 @@ def script_runs(script=None):
 class GuideAndScript(unittest.TestCase):
     def test_the_guide_runs_what_the_script_runs(self):
         self.assertEqual(guide_runs(), script_runs())
-        self.assertEqual(len(guide_runs()), 3)
+        self.assertEqual(len(guide_runs()), 4)
 
     def test_the_comparison_sees_a_change_on_either_side(self):
         base = script_runs()

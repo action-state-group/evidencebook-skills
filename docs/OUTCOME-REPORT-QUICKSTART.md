@@ -296,8 +296,7 @@ verification, is embedded) and it **verifies offline**, with no server and no
 network call.
 
 Run the whole-month report first: every judgment goes into its case book, and
-a case set that holds many packs' judgments over many cases grows past the
-8 MiB bundle limit (see step 9).
+the week reuses them.
 
 ### Two checks: the evidence, and the page
 
@@ -329,9 +328,16 @@ page the book issued.
 
 ## 9. The EU AI Act report, the same way
 
-Same shelf, same command, the shipped pack, the same week:
+Same shelf, same command, the shipped pack. The EU pages keep the default
+`--payloads none`, so the conversation text stays out of them. First the whole
+month, then the same week:
 
 ```console
+$ python3 scripts/run_case_set.py --profile tau2 \
+    --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+    --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+    --from 2025-11-01 --to 2025-11-30 --seal --out ./eu-month
 $ python3 scripts/run_case_set.py --profile tau2 \
     --spec packs/eu-ai-act-obligations/compiled/compiled.json \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
@@ -340,13 +346,8 @@ $ python3 scripts/run_case_set.py --profile tau2 \
 $ capsulectl book report check --profile tau2 --page ./eu-week/report.html
 ```
 
-The EU pack's month does not fit yet. With all 50 conversations the case
-bundles alone are over 8 MiB, and a bundle over 8 MiB cannot be verified by its
-reader, so `capsulectl` refuses it before sealing anything
-([evidencebook#1224](https://github.com/action-state-group/evidencebook/issues/1224)
-asks for a larger limit for report bundles). A period of about 40 conversations
-or fewer fits; the week above has 10. This page does not cover the EU month
-until that lands.
+The month's bundle is about 9.5 MiB, over the old 8 MiB limit, so it needs a
+`capsulectl` built from evidencebook#1225 on, as the airline month does.
 
 ## 10. What the pages show
 

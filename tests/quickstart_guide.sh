@@ -168,11 +168,11 @@ echo "airline month page: 50 case lines, tallies drawn"
 run_pack airline-week "$AIRLINE" "$WEEK_FROM" "$WEEK_TO" "$week" selected
 echo "airline week page: $week case lines"
 
+run_pack eu-month "$EU" 2025-11-01 2025-11-30 50 none
 run_pack eu-week "$EU" "$WEEK_FROM" "$WEEK_TO" "$week" none
 grep -q "Could not be checked Not evaluable against the agent on tau2 data" "$work/eu-week.txt" \
   || fail "eu week: the recomputed requirements do not read could-not-be-checked"
 grep -q "evaluations of 38 requirements" "$work/eu-week.txt" || fail "eu week: the page does not state the 38 requirements"
 echo "eu week page: $week case lines, could-not-be-checked rows drawn"
-echo "NOT RUN: the EU month page (50 conversations): the case bundles over the 8 MiB limit (evidencebook#1224)"
 
 printf '\nQUICKSTART-GUIDE: PASS (log: %s; capsulectl %s)\n' "$log" "$("$CTL" --version)"
