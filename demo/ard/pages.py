@@ -215,6 +215,20 @@ def countersign_slot(stamp: dict | None) -> dict:
     return slot
 
 
+def _exact_money(listed: dict | None) -> str | None:
+    """The deal's own price as its owner's book says it (``deal list --json`` ``summary.amount``, on the opening or offer
+    terms), where the card entry carries only the value band's floor (:func:`_money`). A BTC ``amount_minor`` is msat
+    (party.py CURRENCY). None when the listing has no such amount (no listed deal, another basis such as the net paid, or
+    another currency): the row then keeps the card's band text, which says "or more" and so claims nothing more."""
+    amount = ((listed or {}).get("summary") or {}).get("amount")
+    if not isinstance(amount, dict) or amount.get("basis") not in ("offer_terms", "opening_terms"):
+        return None
+    minor = amount.get("amount_minor")
+    if amount.get("currency") != "BTC" or type(minor) is not int or minor < 0:
+        return None
+    return f"{minor:,} msat"
+
+
 def _counterparty(listed: dict | None) -> str | None:
     """The other side of a deal as the owner's own page names it (the viewer's ``counterparty``, owner rows only): the name
     the deal's opening step sealed (``deal list --json`` ``summary.counterparty``), or the counterparty's key reference
@@ -283,8 +297,11 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
         if d["deal"] in sampled:
             row["sample"] = True
         elif v5 is not None:  # a sample deal's line draws neither (the viewer refuses them there)
-            # The owner's own page keeps the row's exact ``money``: the band is for pages other people see (Sherlock2,
-            # capsule-viewer#713 step 8, evidencebook-skills#674); ``value_band`` is not sent here.
+            # The owner's own page says the deal's own price, not the card's band floor, and never a ``value_band``: the
+            # band is for pages other people see (Sherlock2, capsule-viewer#713 step 8, evidencebook-skills#674).
+            exact = _exact_money(joined.get(d["deal"]))
+            if exact:
+                row["money"] = exact
             who = _counterparty(joined.get(d["deal"]))
             if who:
                 row["counterparty"] = who

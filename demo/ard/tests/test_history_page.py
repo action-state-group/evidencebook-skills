@@ -466,13 +466,15 @@ def test_the_main_viewer_draws_the_countersign_the_history_row_says(tmp_path, st
     the count are the viewer's and change with it (a partly countersigned book read "not checked here" before capsule-viewer
     #690), so only the countersign line and its count are pinned."""
     import re
+    price = {"summary": {"amount": {"amount_minor": 100000, "currency": "BTC", "basis": "offer_terms"}}}
+    listing = [{**listed(n, AT.format(n), AT.format(n), role="buyer"), **price} for n in (1, 2)]
     rows = view([deal(1, role="bought"), deal(2, role="bought")],
                 countersigns={deal(2, role="bought")["deal"]: stamps[0], deal(1, role="bought")["deal"]: stamps[1]},
-                v5={"site": None, "disputes": {"open": 0, "decided": 0}})
+                listing=listing, v5={"site": None, "disputes": {"open": 0, "decided": 0}})
     text = _drawn_text(rows, tmp_path)
     line = text[text.index("Another key also signed"):]
     assert count in line.split("Each deal's own report")[0] and "0 of 2" not in line.split("Each deal's own report")[0]
-    assert "or more" not in text  # a 100 sat deal reads as its tier, never as "or more"
+    assert "or more" not in text and "100,000 msat" in text  # the owner's own page says the deal's own price (#674)
 
 
 def _owner_rows(listing, **kw):
@@ -485,6 +487,16 @@ def test_an_owner_row_names_the_other_side_by_the_name_its_deal_sealed_674():
     row = _owner_rows([{**listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z"), "summary": {"counterparty": "Alder Print Co."},
                         "counterparty_key": "ab" * 32}])[0]
     assert row["counterparty"] == "Alder Print Co." and row["money"] and "value_band" not in row
+    assert row["money"].endswith("or more")  # no amount in the listing: the card's own band text, which claims no more
+
+
+def test_an_owner_row_says_the_deals_own_price_and_a_band_floor_only_when_the_book_has_none_674():
+    base = listed(1, "2026-11-29T10:00:00Z", "2026-11-29T10:00:09Z")
+    price = lambda basis, cur="BTC", minor=2000: {**base, "summary": {"amount": {"amount_minor": minor, "currency": cur, "basis": basis}}}  # noqa: E731
+    assert _owner_rows([price("offer_terms")])[0]["money"] == "2,000 msat"
+    assert _owner_rows([price("opening_terms", minor=1000)])[0]["money"] == "1,000 msat"
+    for other in (price("paid"), price("offer_terms", cur="USD"), price("offer_terms", minor=-1), base):
+        assert _owner_rows([other])[0]["money"] == "100 sat or more"  # the card's band text, as before
 
 
 def test_an_owner_row_without_a_recorded_name_says_the_key_reference_and_never_a_guess_674():
