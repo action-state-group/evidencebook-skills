@@ -299,9 +299,15 @@ class AppliesGate(unittest.TestCase):
         self.assertIsNone(applies_gate(self.clause("high_risk")))
         self.assertIsNone(applies_gate({"id": "art4.eu_04"}))
 
-    def test_a_missing_or_unknown_declaration_or_gate_is_refused(self):
+    def test_an_undeclared_classification_is_not_applicable_with_the_reason_never_met(self):
         from recompute import applies_gate
-        for bad in (self.clause(None), self.clause("unclassified"), self.clause(applies_if="medium_risk")):
+        got = applies_gate(self.clause(None))
+        self.assertEqual(got["verdict"], "out_of_scope")
+        self.assertIn("no classification has been declared", got["rationale"])
+
+    def test_an_unknown_declaration_or_gate_is_refused(self):
+        from recompute import applies_gate
+        for bad in (self.clause("unclassified"), self.clause(applies_if="medium_risk")):
             with self.assertRaises(ValueError):
                 applies_gate(bad)
 

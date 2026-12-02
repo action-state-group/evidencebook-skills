@@ -980,7 +980,7 @@
       {
         "key": "airline_rules",
         "article": "Airline rules (policy.md), not an obligation of Regulation (EU) 2024/1689",
-        "title": "Airline rules (policy.md), not Art 26(1)",
+        "title": "Airline rules (policy.md)",
         "plain": "The agent's actions are read against this airline's own policy (airline-data/policy.md). Art 26(1) asks a deployer to use a high-risk system according to the provider's instructions for use; it does not say that a deployer's business rules are those instructions, so these rows are labelled airline rules and make no claim under Art 26(1).",
         "judged_terms": [],
         "applicability": {
@@ -1039,8 +1039,8 @@
       "intended_purpose": "Customer service for an airline: answering questions about, and changing or cancelling, reservations. It is not used for any purpose listed in Annex III (for example creditworthiness, point 5(b), or life and health insurance pricing, point 5(c)).",
       "classification": "not_high_risk",
       "basis": "Reg Art 6(2) makes high-risk only the systems listed in Annex III; no Annex III area covers customer service or booking. Art 6(1) (a safety component of an Annex I product) does not fit, and Art 6(1a), inserted by Regulation (EU) 2026/1744 Art 1(8), says a system used solely for non-safety user assistance, service efficiency or convenience is not a safety component.",
-      "changes_if": "The airline uses the system for an Annex III purpose, or modifies the intended purpose of a system that is not high-risk so that it becomes high-risk (Art 25(1)(c)); Art 6(3) can take an Annex III system out again except where it profiles natural persons. Declare classification: high_risk then.",
-      "declared_by": "the pack maintainers, evidencebook-skills#758",
+      "changes_if": "The airline uses the system for an Annex III purpose, or modifies the intended purpose of a system that is not high-risk so that it becomes high-risk (Art 25(1)(c)); Art 6(3) can take an Annex III system out again except where it profiles natural persons. Declare classification: high_risk then. The 2 Dec 2027 date of the gated rows is the Annex III route; an Annex I product under Art 6(1) applies from 2 Aug 2028 (Regulation (EU) 2026/1744 Art 1(40)).",
+      "declared_by": "Sample placeholder: the operator of the system declares this; the shipped value is the sample for the tau2 airline data (evidencebook-skills#758)",
       "declared_at": "2026-12-02"
     },
     "retired": [

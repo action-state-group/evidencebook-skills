@@ -997,8 +997,8 @@ def applies_gate(clause):
     classification is not_high_risk the clause is out_of_scope, "not applicable
     (Art 6(2))", and no judge or checker reads the session; declared high_risk, the
     gate returns None and the clause is decided as it always was. A gated clause with
-    no declared classification, or one this function does not know, is a ValueError:
-    the run fails closed rather than guessing which way the declaration points.
+    no declared classification is out_of_scope too, saying so; one this function does not know
+    is a ValueError: the run fails closed rather than guessing which way the declaration points.
     Returns the answer (marked `gate`, so its report names this function as the
     checker) or None."""
     if clause.get("applies_if") is None:
@@ -1009,9 +1009,14 @@ def applies_gate(clause):
     classification = pre.get("classification") if isinstance(pre, dict) else None
     if classification == "high_risk":
         return None
+    if classification is None:
+        # Sherlock2 (buzz 3e0d0751, 2026-12-02): nobody has declared it, so the row says not applicable and why, never met.
+        return {"verdict": "out_of_scope", "gate": True,
+                "rationale": "not applicable (Art 6(2)): this row binds high-risk systems only, and no classification "
+                             "has been declared, so it is not treated as applying"}
     if classification != "not_high_risk":
-        raise ValueError(f"clause {clause.get('id')!r} is gated by applies_if high_risk but carries no declared "
-                         f"classification of not_high_risk or high_risk (got {classification!r})")
+        raise ValueError(f"clause {clause.get('id')!r} is gated by applies_if high_risk but its declared "
+                         f"classification {classification!r} is neither not_high_risk nor high_risk")
     return {"verdict": "out_of_scope", "gate": True,
             "rationale": "not applicable (Art 6(2)): this row binds high-risk systems only, and the declared "
                          f"classification is not high-risk (declared by {pre.get('declared_by')} on {pre.get('declared_at')})"}

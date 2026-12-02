@@ -250,6 +250,17 @@ class Wanted758(unittest.TestCase):
         self.assertFalse({r["id"] for r in ec.from_pack(s)["requirements"]} & set(RETIRED))
         self.assertFalse(set(RETIRED) & set(DECLARED_NOT_MEASURED))
 
+    def test_the_practice_and_airline_rows_carry_no_binding_date(self):
+        by = {c["id"]: c for c in load()["checks"]}
+        for gid in ("practice", "airline_rules"):
+            for k in by[gid]["criteria"]:
+                self.assertNotIn("effective_from", k, f"{gid}.{k['id']}")
+        self.assertNotIn("not Art 26(1)", by["airline_rules"]["title"])
+
+    def test_the_shipped_declaration_is_marked_a_sample(self):
+        pre = load()["precondition"]
+        self.assertTrue(pre["declared_by"].startswith("Sample placeholder"))
+
     def test_item_5_6_the_practice_and_airline_rows_cite_no_ai_act_article(self):
         s = load()
         by = {c["id"]: c for c in s["checks"]}

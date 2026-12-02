@@ -503,8 +503,14 @@ class DeclaredPreconditionGate(unittest.TestCase):
         self.assertEqual(answers[self.GATED_JUDGED]["rationale"], "judge")
         self.assertNotIn(self.GATED_JUDGED, prechecked)
 
-    def test_a_missing_or_unknown_declaration_fails_closed(self):
-        for bad in (None, "maybe"):
+    def test_an_undeclared_classification_is_out_of_scope_and_an_unknown_one_fails_closed(self):
+        spec = self._spec("not_high_risk")
+        for clause in spec["clauses"]:
+            clause.pop("precondition", None)
+        answers, _ = self._answers(spec)
+        self.assertEqual(answers[self.GATED_RECOMPUTED]["verdict"], "out_of_scope")
+        self.assertIn("no classification has been declared", answers[self.GATED_RECOMPUTED]["rationale"])
+        for bad in ("maybe",):
             spec = self._spec("not_high_risk")
             for clause in spec["clauses"]:
                 if "precondition" in clause:
