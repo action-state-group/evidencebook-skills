@@ -5,8 +5,8 @@ compiles to, and the projection to capsule-engine's pack definition.
 SEAMS ruling 1: one pack format. A pack source declares `scope.kind`, `live`
 (rules a guard enforces on an agent's action before it runs, capsule-engine's
 `pack.yaml` packs) or `after_the_fact` (outcome and obligation rows judged over a
-finished session, the rest of scripts/pack_compile.py). Absent means
-`after_the_fact`, so no existing pack changes.
+finished session, the rest of scripts/pack_compile.py). Every source states its
+kind: one with no `scope.kind` is refused (#708).
 
 A live source states what capsule-engine's `pack.yaml` states, under the same
 key names, and the engine's loader (`packs/loader.py` `load_pack_dir`) reads the
@@ -149,8 +149,10 @@ _ISO_DATE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
 
 
 def scope_kind(source):
-    """The source's scope kind, `after_the_fact` when it declares none. A value
-    outside SCOPE_KINDS is returned as is, for validate_scope to refuse."""
+    """The source's scope kind, for a caller that reads a source before it is
+    validated: `after_the_fact` when it declares none, which validate_scope refuses,
+    so no source without one is ever accepted. A value outside SCOPE_KINDS is
+    returned as is, for validate_scope to refuse."""
     scope = source.get("scope") if isinstance(source, dict) else None
     if isinstance(scope, dict) and "kind" in scope:
         return scope["kind"]

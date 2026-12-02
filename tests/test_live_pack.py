@@ -1,5 +1,5 @@
-"""`scope.kind: live` pack sources (scripts/live_pack.py): the scope default, a
-rejected unknown kind, row-naming errors, the contract a live pack compiles to,
+"""`scope.kind: live` pack sources (scripts/live_pack.py): the required scope kind, a
+rejected missing or unknown kind, row-naming errors, the contract a live pack compiles to,
 and the projection reproducing capsule-engine's definition_digest.
 
 The fixtures are capsule-engine's packs written as live pack sources:

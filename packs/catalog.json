@@ -104,9 +104,9 @@
     {
       "path": "packs/inference-deals",
       "id": "inference-deals",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "scope": "after_the_fact",
-      "definition_digest": "120473d801ad81ad3052ebb5373c19acaf7c220ff3222b09aed7a5408f450849",
+      "definition_digest": "f110746cc5be8c28509c3a6659e5876ce66be58b19bc457d7354f77261c0d958",
       "source": "packs/inference-deals/pack-source.yaml",
       "compiled": "packs/inference-deals/compiled",
       "label": "supported"
