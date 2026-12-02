@@ -368,7 +368,7 @@ if [[ -n "$PERIOD" ]]; then
   if [[ "$PERIOD_STATE" == "period-open" ]]; then PERIOD_LABEL="$PERIOD_LABEL ($PERIOD, open: through $LAST_DATE)"
   else PERIOD_LABEL="$PERIOD_LABEL ($PERIOD)"; fi
 fi
-if [[ ${#DAY_RESULTS[@]} -eq 1 && ${#CALIBRATION_ARGS[@]} -eq 0 && -z "$PERIOD" ]]; then
+if [[ ${#DAY_RESULTS[@]} -eq 1 && ${#DATES[@]} -eq 1 && ${#CALIBRATION_ARGS[@]} -eq 0 && -z "$PERIOD" ]]; then
   RESULT_V0="${DAY_RESULTS[0]}"
 else
   step "merge_results.py: combine ${#DAY_RESULTS[@]} days into one Result v0"

@@ -189,6 +189,14 @@ class ReportShJudgedPath(unittest.TestCase):
         empty = list(self.tmp.glob("work/last-run/empty-days.txt"))
         self.assertEqual(empty[0].read_text().split(), ["2026-10-02"])
 
+    def test_a_range_with_one_populated_day_still_states_the_requested_range(self):
+        spec = json.loads(self.spec.read_text())
+        spec["title"] = "Stub pack"
+        self.spec.write_text(json.dumps(spec))
+        proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-03", days="2026-10-02")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.sealed()["view"]["title"], "Stub pack — 2026-10-01 to 2026-10-03")
+
     def test_a_day_whose_cases_the_rollup_left_out_is_not_an_empty_day(self):
         proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-03", days="2026-10-01,2026-10-03",
                                env_extra={"STUB_CASES_NO_RESULT": "2026-10-02"})
