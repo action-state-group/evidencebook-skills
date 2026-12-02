@@ -166,7 +166,7 @@ Only 150 arrived. Dispute the delivery.
 Show my History card.
 ```
 
-**Expect:** 11 deals with "you fell short on 1" (or "1 still open to dispute" before the ruling; with a slow witness the card counts only the stamped deals and says how many wait). In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
+**Expect:** 11 deals with "you fell short on 1" (or "1 can still be disputed" before the ruling; with a slow witness the card counts only the stamped deals and says how many wait). In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
 
 Then, in the same window:
 
@@ -256,7 +256,7 @@ I received all 200.
 Show your History card, then your receipt.
 ```
 
-**Expect:** a card of 2 deals, you fell short on none, 2 still open to dispute, never "not final yet"; the receipt says Alder's deal is met so far and still open to dispute, signed by both sides, time-stamped by the witness, not countersigned yet, and paid on a simulated rail with no real money. With a slow witness the card counts only the stamped deals and says how many wait ("1 more deal not counted yet: waiting for a time-stamp."): that is what is pending, not a failure.
+**Expect:** a card of 2 deals, you fell short on none, 2 can still be disputed, never "not final yet"; the receipt says Alder's deal is met so far and still open to dispute, signed by both sides, time-stamped by the witness, not countersigned yet, and paid on a simulated rail with no real money. With a slow witness the card counts only the stamped deals and says how many wait ("1 more deal not counted yet: waiting for a time-stamp."): that is what is pending, not a failure.
 
 Then, in the same window:
 
