@@ -306,6 +306,17 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(self.reported_days(), [f"2026-11-{d:02d}" for d in (23, 24, 25)])
 
+    def test_now_is_read_as_a_utc_date_and_a_bad_one_is_refused(self):
+        days = ",".join(f"2026-11-{d:02d}" for d in range(20, 31))
+        # 2026-11-30T00:30+02:00 is still 2026-11-29 in UTC: the week ending 11-29 has not ended.
+        proc = self.run_report("--date", "2026-11-25", "--period", "week", "--now", "2026-11-30T00:30:00+02:00", days=days)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.reported_days(), [f"2026-11-{d:02d}" for d in (23, 24, 25)])
+        self.assertTrue(self.sealed()["view"]["title"].endswith("(week, open: through 2026-11-25)"))
+        proc = self.run_report("--date", "2026-11-25", "--period", "week", "--now", "yesterday", days=days)
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("not an RFC 3339 time", proc.stderr)
+
     def test_a_month_is_the_calendar_month_and_an_open_one_says_so(self):
         days = ",".join(f"2026-09-{d:02d}" for d in range(28, 31)) + "," + ",".join(f"2026-10-{d:02d}" for d in range(1, 10))
         proc = self.run_report("--date", "2026-10-04", "--period", "month", "--now", "2026-10-05T00:00:00Z", days=days)
@@ -314,7 +325,7 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertTrue(self.sealed()["view"]["title"].endswith("2026-10-01 to 2026-10-04 (month, open: through 2026-10-04)"))
 
     def test_a_quarter_runs_from_the_quarter_start_and_a_december_month_ends_on_the_31st(self):
-        proc = self.run_report("--date", "2026-11-02", "--period", "quarter", days="2026-09-30,2026-10-01,2026-10-02,2026-11-02,2026-11-03")
+        proc = self.run_report("--date", "2026-11-02", "--period", "quarter", "--now", "2026-11-03T00:00:00Z", days="2026-09-30,2026-10-01,2026-10-02,2026-11-02,2026-11-03")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(self.reported_days(), ["2026-10-01", "2026-10-02", "2026-11-02"])  # empty days are not run
         proc = self.run_report("--date", "2025-12-31", "--period", "month", days="2025-12-01,2025-12-31,2026-01-01")

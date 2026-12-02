@@ -201,6 +201,18 @@ fail() { printf 'report.sh: FAIL -- %s\n' "$*" >&2; exit 1; }
 # (not `mapfile < <(...)`, whose own exit status -- not the process
 # substitution's -- is what `set -e` would see, silently losing a failure
 # from the Python below) so a bad --date/--to actually stops the script here.
+# --now as a UTC date: a time with an offset is converted, one with none is read as UTC.
+NOW_DAY=
+if [[ -n "$NOW" ]]; then
+  NOW_DAY=$(python3 -c "
+import datetime as d, sys
+try:
+    t = d.datetime.fromisoformat(sys.argv[1].replace('Z', '+00:00'))
+except ValueError:
+    sys.exit('report.sh: --now ' + sys.argv[1] + ' is not an RFC 3339 time')
+print((t.astimezone(d.timezone.utc) if t.tzinfo else t).date().isoformat())
+" "$NOW") || exit 2
+fi
 DATES_RAW=$(python3 -c "
 import datetime as d, sys
 a = d.date.fromisoformat(sys.argv[1])
@@ -220,7 +232,7 @@ if period:
         a = a.replace(month=first, day=1)
         nxt = a.replace(year=a.year + (first + span > 12), month=(first + span - 1) % 12 + 1)
         end = nxt - d.timedelta(days=1)
-    today = d.date.fromisoformat(sys.argv[4][:10]) if len(sys.argv) > 4 and sys.argv[4] else d.datetime.now(d.timezone.utc).date()
+    today = d.date.fromisoformat(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4] else d.datetime.now(d.timezone.utc).date()
     b = end if end < today else min(end, d.date.fromisoformat(sys.argv[1]))
     print('period-open' if b < end else 'period-closed')
 if b < a:
@@ -229,7 +241,7 @@ cur = a
 while cur <= b:
     print(cur.isoformat())
     cur += d.timedelta(days=1)
-" "$DATE" "${TO:-}" "${PERIOD:-}" "${NOW:-}")
+" "$DATE" "${TO:-}" "${PERIOD:-}" "$NOW_DAY")
 PERIOD_STATE=
 if [[ -n "$PERIOD" ]]; then
   PERIOD_STATE=${DATES_RAW%%$'\n'*}
@@ -291,11 +303,11 @@ else
   # sealing the day's clauses, so refuse here, before anything is judged or sealed.
   python3 -c "
 import datetime as d, sys
-now = d.date.fromisoformat(sys.argv[1][:10]) if sys.argv[1] else d.datetime.now(d.timezone.utc).date()
+now = d.date.fromisoformat(sys.argv[1]) if sys.argv[1] else d.datetime.now(d.timezone.utc).date()
 open_days = [x for x in sys.argv[2:] if d.date.fromisoformat(x) >= now]
 if open_days:
     sys.exit('report.sh: the day has not ended yet (UTC): ' + ', '.join(open_days) + '; nothing was judged. Give a --date or --to through yesterday')
-" "${NOW:-}" "${DATES[@]}" || exit 2
+" "$NOW_DAY" "${DATES[@]}" || exit 2
   JUDGE_MODEL_ID=${JUDGE_MODEL_ID:-$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['judge']['model_id'])" "$SPEC")}
   JUDGE_CMD=${JUDGE_CMD:-"python3 $REPO/scripts/judges/jev_judge.py"}
   # Set in BOTH branches, never inherited: a caller's JEV_JUDGE_BACKEND=mock
