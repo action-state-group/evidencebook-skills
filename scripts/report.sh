@@ -416,9 +416,33 @@ if [[ "$MODE" == "judged" ]]; then
   fi
 fi
 
+# The calendar's rows: a pack that declares a calendar view has its days' daily_run and case rows
+# appended to the book, and the Result is built over the dataset plan that selects them, so the
+# viewer's calendar draws (evidencebook-skills#747). Any other pack, or a capsulectl without
+# `book record append`, builds the Result as before.
+PLAN_ARGS=()
+if [[ "$MODE" == "judged" ]]; then
+  DAY_ARGS=()
+  for f in "${DAY_RESULTS[@]}"; do
+    base=$(basename "$f" .json)
+    DAY_ARGS+=(--day-result "${base#result-v0-}=$f")
+  done
+  step "calendar rows: append the days' daily_run and case rows, plan the dataset"
+  set +e
+  python3 "$REPO/scripts/calendar_rows.py" --profile "$PROFILE" --spec "$SPEC" --capsulectl "$CAPSULECTL" \
+    --first "${DATES[0]}" --last "$LAST_DATE" --plan-out "$WORK/calendar-plan.json" "${DAY_ARGS[@]}"
+  rows_rc=$?
+  set -e
+  case "$rows_rc" in
+    0) PLAN_ARGS=(--plan "$WORK/calendar-plan.json") ;;
+    3) ;;
+    *) fail "calendar rows: could not append the rows or plan the dataset (its output above says why)" ;;
+  esac
+fi
+
 step "capsulectl book result build: seal the Result v0 into the book"
 "$CAPSULECTL" book result build --profile "$PROFILE" --result "$RESULT_V0" --out "$WORK/result-sealed.json" \
-  | tee "$WORK/result-build.json"
+  ${PLAN_ARGS[@]+"${PLAN_ARGS[@]}"} | tee "$WORK/result-build.json"
 RESULT_CAPSULE=$(jq -r '.record_id' "$WORK/result-build.json")
 [[ -n "$RESULT_CAPSULE" && "$RESULT_CAPSULE" != "null" ]] || fail "book result build printed no .record_id"
 

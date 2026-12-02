@@ -43,18 +43,24 @@ class DayRows(unittest.TestCase):
 
 class DatasetPlan(unittest.TestCase):
     def test_the_window_is_exactly_the_reports_days_over_the_two_record_types(self):
-        plan = calendar_rows.dataset_plan("book-1", 7, "2026-10-05", "2026-10-07", "pack@1")
-        population, window = plan["nodes"]
+        plan = calendar_rows.dataset_plan("book-1", 7, "2026-10-05", "2026-10-07", "pack@1", "pack-a")
+        population, window, pack = plan["nodes"]
         self.assertEqual(population["params"], {"book_id": "book-1", "through_seq": 7,
                                                 "record_types": ["case", "daily_run"]})
         self.assertEqual(window["params"], {"field": "event_time_claim", "from": "2026-10-05", "to": "2026-10-07"})
         self.assertEqual(window["inputs"], [{"by": "node", "node_id": "population"}])
+        self.assertEqual(pack["params"], {"where": [{"field": "statement.pack", "equal": "pack-a"}]})
+        self.assertEqual(pack["inputs"], [{"by": "node", "node_id": "window"}])
+
+    def test_another_pack_gives_another_plan(self):
+        a = calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1", "pack-a")
+        self.assertNotEqual(a, calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1", "pack-b"))
 
     def test_the_same_inputs_give_the_same_plan_and_a_bad_day_is_refused(self):
-        a = calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1")
-        self.assertEqual(a, calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1"))
+        a = calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1", "pack-a")
+        self.assertEqual(a, calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-10-07", "p@1", "pack-a"))
         with self.assertRaises(ValueError):
-            calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-13-07", "p@1")
+            calendar_rows.dataset_plan("b", 1, "2026-10-05", "2026-13-07", "p@1", "pack-a")
 
 
 class AppendRows(unittest.TestCase):
@@ -66,10 +72,12 @@ class AppendRows(unittest.TestCase):
             return {"book_id": "b", "seq": len(calls)}
 
         rows = calendar_rows.day_rows("2026-10-05", result(a=["met"]))
-        out = calendar_rows.append_rows(run, "capsulectl", "p", rows)
+        out = calendar_rows.append_rows(run, "capsulectl", "p", rows, "pack-a")
         self.assertEqual(out, {"book_id": "b", "seq": 2})
         self.assertEqual(calls[0][:4], ("book", "record", "append", "daily-run"))
         self.assertEqual(calls[1][:4], ("book", "record", "append", "case"))
+        self.assertIn("--case-id", calls[1])
+        self.assertEqual(calls[0][calls[0].index("--pack") + 1], "pack-a")
 
 
 if __name__ == "__main__":

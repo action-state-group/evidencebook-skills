@@ -806,6 +806,7 @@
               "data": {
                 "name": "dataset"
               },
+              "description": "count of activity rows per UTC day",
               "transform": [
                 {
                   "filter": {
@@ -836,6 +837,7 @@
               "data": {
                 "name": "dataset"
               },
+              "description": "count of judgment rows per UTC day, split by statement.verdict",
               "transform": [
                 {
                   "filter": {
@@ -875,6 +877,7 @@
               "data": {
                 "name": "dataset"
               },
+              "description": "count of adjudications rows per UTC day, split by statement.agreement",
               "transform": [
                 {
                   "filter": {
@@ -918,6 +921,7 @@
               "data": {
                 "name": "dataset"
               },
+              "description": "count of routed rows per UTC day",
               "transform": [
                 {
                   "filter": {
@@ -948,6 +952,7 @@
               "data": {
                 "name": "dataset"
               },
+              "description": "count of effects_unconfirmed rows per UTC day",
               "transform": [
                 {
                   "filter": {
@@ -978,6 +983,7 @@
               "data": {
                 "name": "dataset"
               },
+              "description": "count of incident_flags rows per UTC day",
               "transform": [
                 {
                   "filter": {
@@ -1008,6 +1014,7 @@
               "data": {
                 "name": "dataset"
               },
+              "description": "count of adjudications_close rows per UTC day",
               "transform": [
                 {
                   "filter": {
@@ -1050,6 +1057,7 @@
             "data": {
               "name": "dataset"
             },
+            "description": "count of failing rows per UTC day, split by statement.requirement",
             "transform": [
               {
                 "filter": {

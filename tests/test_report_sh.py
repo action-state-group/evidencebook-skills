@@ -75,8 +75,20 @@ def opt(name):
 cap = os.environ["STUB_CAPTURE"]
 if argv[:3] == ["book", "result", "build"]:
     shutil.copy(opt("--result"), os.path.join(cap, "sealed-result.json"))
+    if "--plan" in argv:
+        shutil.copy(opt("--plan"), os.path.join(cap, "plan.json"))
     shutil.copy(opt("--result"), opt("--out"))
     print(json.dumps({"record_id": "rec-1"}))
+elif argv[:3] == ["book", "record", "append"]:
+    if os.environ.get("STUB_NO_APPEND"):
+        sys.exit("unknown command")
+    if "--help" in argv:
+        print("usage")
+    else:
+        n = len(open(cap + "/appends.log").read().splitlines()) + 1 if os.path.exists(cap + "/appends.log") else 1
+        with open(cap + "/appends.log", "a") as f:
+            f.write(json.dumps(argv) + "\n")
+        print(json.dumps({"record_id": f"r{n}", "seq": n, "book_id": "book-1", "already_recorded": False}))
 elif argv[:3] == ["cll", "checkpoint", "create"]:
     print("{}")
 elif argv[:1] == ["disclose"]:
@@ -183,6 +195,49 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("no judged result for 2026-10-02", proc.stderr)
         self.assertFalse((self.capture / "sealed-result.json").exists())
+
+    def calendar_pack(self):
+        """The spec as the airline pack, whose chart_views declaration has a calendar."""
+        spec = self.tmp / "calendar-pack.json"  # not compiled.json: no presentation block to seal here
+        spec.write_text(json.dumps({"contract": "airline-support-outcomes/v1", "contract_ref": "airline-support-outcomes@9",
+                                    "clauses": [{"id": "c1"}], "judge": {"model_id": "jev-1.13.0"}}))
+        self.spec = spec
+
+    def appends(self):
+        return [json.loads(l) for l in (self.capture / "appends.log").read_text().splitlines()]
+
+    def test_a_calendar_pack_has_its_days_rows_appended_and_the_result_built_over_the_plan(self):
+        self.calendar_pack()
+        proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-03", days="2026-10-01,2026-10-03")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        kinds = [a[3] for a in self.appends()]
+        self.assertEqual(kinds, ["daily-run", "case", "daily-run", "case"])  # 10-02 is empty: no daily_run
+        self.assertTrue(all("airline-support-outcomes@9" in a for a in self.appends()))
+        plan = json.loads((self.capture / "plan.json").read_text())
+        window = [n for n in plan["nodes"] if n["operator"] == "traditional.window"][0]["params"]
+        self.assertEqual((window["from"], window["to"]), ("2026-10-01", "2026-10-03"))
+        self.assertEqual(plan["nodes"][0]["params"]["through_seq"], 4)
+
+    def test_a_week_plan_window_is_the_weeks_days_through_the_given_date(self):
+        self.calendar_pack()
+        proc = self.run_report("--date", "2026-10-07", "--period", "week", days="2026-10-05,2026-10-06,2026-10-07,2026-10-08")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        plan = json.loads((self.capture / "plan.json").read_text())
+        window = [n for n in plan["nodes"] if n["operator"] == "traditional.window"][0]["params"]
+        self.assertEqual((window["from"], window["to"]), ("2026-10-05", "2026-10-07"))
+
+    def test_a_capsulectl_without_record_append_builds_the_result_without_a_plan(self):
+        self.calendar_pack()
+        proc = self.run_report("--date", "2026-10-01", env_extra={"STUB_NO_APPEND": "1"})
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertIn("book record append", proc.stderr)
+        self.assertFalse((self.capture / "plan.json").exists())
+
+    def test_a_pack_without_a_calendar_appends_nothing(self):
+        proc = self.run_report("--date", "2026-10-01")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertFalse((self.capture / "appends.log").exists())
+        self.assertFalse((self.capture / "plan.json").exists())
 
     def test_a_range_with_no_result_on_any_day_still_stops_the_run(self):
         proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-03", days="")

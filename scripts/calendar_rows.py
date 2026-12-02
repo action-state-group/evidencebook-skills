@@ -16,8 +16,15 @@ The row shapes are the viewer note's; the plan is a population over the two reco
 a window over `event_time_claim` that is exactly the report's days, so the viewer's "not run"
 covers the days inside the window and never the days after an open period.
 """
+import argparse
 import datetime
 import json
+import pathlib
+import subprocess
+import sys
+
+import capsulectl_calls
+import chart_views
 
 DAILY_RUN = "daily_run"
 CASE = "case"
@@ -59,10 +66,11 @@ def day_rows(day, result, good_verdict="met"):
     return rows
 
 
-def dataset_plan(book_id, through_seq, first_day, last_day, contract_ref):
+def dataset_plan(book_id, through_seq, first_day, last_day, contract_ref, pack):
     """The Plan IR v0 (aac spec/evidence-plan-ir-v0.md) `book result build --plan` runs: the
-    book's daily_run and case records through `through_seq`, windowed to the report's days. The
-    header holds fixed values and the window's last day, so the same rows give the same plan."""
+    book's daily_run and case records through `through_seq`, windowed to the report's days and
+    to this pack's rows (`statement.pack`), so two packs or two runs in one book never add to one
+    another's day. The header holds fixed values and the window's last day, so the same rows give the same plan."""
     datetime.date.fromisoformat(first_day)
     datetime.date.fromisoformat(last_day)
 
@@ -80,23 +88,74 @@ def dataset_plan(book_id, through_seq, first_day, last_day, contract_ref):
             node("window", "traditional.window",
                  {"field": WINDOW_FIELD, "from": first_day, "to": last_day},
                  [{"by": "node", "node_id": "population"}]),
+            node("pack", "traditional.filter", {"where": [{"field": "statement.pack", "equal": pack}]},
+                 [{"by": "node", "node_id": "window"}]),
         ],
     }
 
 
-def append_rows(run, capsulectl, profile, rows):
+def append_rows(run, capsulectl, profile, rows, pack):
     """Seal each row with `capsulectl book record append` and return the last append's printed
-    {book_id, seq}: the plan reads the book through that seq. `run(capsulectl, *args)` is
+    {book_id, seq, ...} (record_id, event_time_claim, already_recorded): the plan reads the book through that seq. `run(capsulectl, *args)` is
     capsulectl_calls.run (the parsed JSON of the command)."""
     last = None
     for record_type, at, statement in rows:
         if record_type == DAILY_RUN:
-            args = ["daily-run", "--at", at, "--judgment", statement["judgment"]]
+            args = ["daily-run", "--at", at, "--judgment", statement["judgment"], "--pack", pack]
         else:
-            args = ["case", "--at", at, "--case", statement["case"], "--verdict", statement["verdict"]]
+            args = ["case", "--at", at, "--case-id", statement["case"], "--verdict", statement["verdict"], "--pack", pack]
         last = run(capsulectl, "book", "record", "append", *args, "--profile", profile)
     return last
 
 
+def calendar_decl(spec_path):
+    """(pack_id, good_verdict) when the pack declares a calendar view in chart_views.PACK_VIEWS
+    (the pack is the compiled contract's id, `<pack_id>/v<n>`), else None."""
+    pack_id = json.loads(pathlib.Path(spec_path).read_text()).get("contract", "").split("/")[0]
+    lanes = (chart_views.PACK_VIEWS.get(pack_id) or {}).get("calendar")
+    if not lanes:
+        return None
+    classes = next(l["classes"] for l in lanes if l["role"] == "judgment")
+    return pack_id, next(v for v, c in classes.items() if c == "good")
+
+
+def main(argv):
+    """Append the window's rows to the book and write the dataset plan `book result build --plan`
+    runs. Exit 0: plan written. Exit 3: nothing to draw (the pack declares no calendar, or this
+    capsulectl cannot append rows); report.sh then builds the Result without a plan, as before."""
+    ap = argparse.ArgumentParser(description=main.__doc__)
+    ap.add_argument("--profile", required=True)
+    ap.add_argument("--spec", required=True)
+    ap.add_argument("--capsulectl", default="capsulectl")
+    ap.add_argument("--first", required=True)
+    ap.add_argument("--last", required=True)
+    ap.add_argument("--plan-out", required=True, type=pathlib.Path)
+    ap.add_argument("--day-result", action="append", default=[], metavar="DAY=FILE")
+    args = ap.parse_args(argv)
+    decl = calendar_decl(args.spec)
+    if decl is None:
+        print("calendar rows: the pack declares no calendar view, none appended", file=sys.stderr)
+        return 3
+    probe = subprocess.run([args.capsulectl, "book", "record", "append", "--help"], capture_output=True, text=True)
+    if probe.returncode != 0:
+        print(f"calendar rows: {args.capsulectl} has no `book record append` (evidencebook#1217); "
+              "the page is built without a calendar", file=sys.stderr)
+        return 3
+    pack_id, good = decl
+    spec = json.loads(pathlib.Path(args.spec).read_text())
+    contract_ref = spec.get("contract_ref") or spec["contract"]
+    rows = []
+    for item in args.day_result:
+        day, _, path = item.partition("=")
+        rows += day_rows(day, json.loads(pathlib.Path(path).read_text()), good)
+    last = append_rows(capsulectl_calls.run, args.capsulectl, args.profile, rows, contract_ref)
+    if last is None:
+        print("calendar rows: no day to record", file=sys.stderr)
+        return 3
+    plan = dataset_plan(last["book_id"], last["seq"], args.first, args.last, contract_ref, contract_ref)
+    args.plan_out.write_text(json.dumps(plan, indent=2))
+    return 0
+
+
 if __name__ == "__main__":
-    print(json.dumps(dataset_plan("book", 0, "2026-10-01", "2026-10-01", "x@1"), indent=1))
+    sys.exit(main(sys.argv[1:]))
