@@ -1,16 +1,15 @@
-# evaluation-compiler
+# evidencebook-skills
 
-A Claude Code skill that compiles a natural-language **scenario + value
-proposition** into evaluation **axes** and an executable **evaluation-skill
-bundle**. The output is instructions for an agent, not a program: the generated
-bundle's host agent selects a range of cases (a sequence range or time window),
-verifies each, extracts outcomes in three isolated contexts, judges against the
-axes, and publishes one evaluation Capsule per case.
+The skills and scripts that author, judge and report outcome packs over recorded agent runs.
+A person goes from a **value proposition** to a judged report with one skill,
+[`outcome-pack-author`](skills/outcome-pack-author/SKILL.md): an agent drafts one editable
+`pack-source.yaml` from the value proposition and a named source of recorded runs, the person
+edits it, and `scripts/pack_compile.py` and `scripts/evidence_contract.py` compile it (no model).
+`scripts/report.sh` judges it and builds the page.
 
-The evaluation source is always a **CLL** (Capsule Ledger Log) of recorded agent
-interactions, read through the Capsule CLI. A plain dataset (e.g. a customer-service
-task set) is first **backfilled** into a CLL as Capsules and then evaluated the same
-way.
+The recorded runs are a book of agent interactions, read through the Capsule CLI. A plain dataset
+(e.g. a customer-service task set) is first **backfilled** into a book as Capsules and then judged
+the same way.
 
 ## Contents
 
@@ -19,17 +18,11 @@ way.
 - [`skills/`](skills/) — every skill in this repository, one directory each, with
   its `SKILL.md` and an `AGENTS.md` copy. [`skills/README.md`](skills/README.md)
   lists them.
-- [`skills/evaluation-compiler/SKILL.md`](skills/evaluation-compiler/SKILL.md) — the
-  compiler skill (intake, bundle generation, exercise).
-- [`skills/evaluation-compiler/assets/execution.md`](skills/evaluation-compiler/assets/execution.md)
-  — the per-case execution template adapted into each generated bundle.
-- [`skills/evaluation-compiler/assets/aggregation.md`](skills/evaluation-compiler/assets/aggregation.md)
-  — the cross-case aggregation template; adapted into a second **aggregation**
-  bundle only when `cross_case_aggregation` is requested. It reduces
-  `case-evaluation/v1` Capsules into one `evaluation-summary/v1` Capsule, never
-  re-judging.
-- [`skills/evaluation-compiler/references/capsule-cli.md`](skills/evaluation-compiler/references/capsule-cli.md)
-  — the Capsule CLI contract copied verbatim into bundles.
+- [`skills/outcome-pack-author/SKILL.md`](skills/outcome-pack-author/SKILL.md) — the authoring
+  skill (draft `pack-source.yaml`, validate, compile, judge).
+- [`docs/retired-evaluation-records.md`](docs/retired-evaluation-records.md) — the
+  `case-evaluation/v1` and `evaluation-summary/v1` records of the retired agent-run evaluation
+  bundles.
 - **Supported Terms Packs** (three; every other pack in `packs/` is an example):
   `inference-deals` (a Mesh node's paid exchanges, recomputed with no model),
   `sticker-sale` (a seller's three sticker-sale rows, recomputed with no model) and
@@ -224,10 +217,8 @@ puts each ticket in its own book: `docs/quickstart.md`, One book per ticket);
 
 ## Boundaries
 
-The compiler is the only editable source of evaluation instructions. Generated
-bundles are immutable outputs — fix the compiler and regenerate, never patch a
-bundle. The host agent uses the Capsule CLI and ordinary tools; no helper programs,
-runners, or scripts are generated. Operator-side data-prep and demonstrations (the
-`demo/` folder) may live in this repo but are never copied into a bundle and are
-ignored during compilation: the compiler's own `assets/` and `references/`
-(under `skills/evaluation-compiler/`) are the only bundle-source material.
+`pack-source.yaml` is the only editable source of a pack's criteria. Compiled files are outputs:
+fix the source and compile again, never patch them. The agent drafts the source; no helper
+programs, runners or scripts are generated. Operator-side data-prep and demonstrations (the
+`demo/` folder) may live in this repo but are not inputs to a pack and are ignored when
+authoring one.
