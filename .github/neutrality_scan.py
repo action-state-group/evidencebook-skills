@@ -22,7 +22,8 @@ Secret schema (JSON):
                   phrase on the same line — not every occurrence of the token on
                   the line (two-occurrence fix: track spans, not just presence).
 
-Reading: only regular files inside the scanned root are read. A path whose
+Reading: only regular files inside the scanned root are read. The root itself
+must not be a symbolic link (exit 2). A path whose
 own name or any parent directory is a symbolic link, or that resolves outside
 the root, is skipped and never opened. Tracked names are listed with
 ``git ls-files -z``, so a name git would quote (a non-ASCII character, a
@@ -315,6 +316,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     root = Path(argv[0]) if argv else Path(".")
+    if root.is_symlink():
+        # Every check below the root compares against the root itself, so a
+        # linked root would let the scan read the link's target.
+        print("error: the scan root must not be a symbolic link.", file=sys.stderr)
+        return 2
     pattern, allow = _load_config()
     reveal = _reveal_matches()
     offenders = scan(root, pattern, allow, reveal=reveal)

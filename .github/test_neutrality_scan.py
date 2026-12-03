@@ -39,11 +39,12 @@ TERMS_JSON = json.dumps({"substring": [TERM]})
 REPO = "action-state-group/evidencebook-skills"
 
 
-def _git_commit_all(root: Path) -> None:
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(root)]
-    subprocess.run(git + ["init", "-q"], check=True)
-    subprocess.run(git + ["add", "-A"], check=True)
-    subprocess.run(git + ["commit", "-q", "-m", "t"], check=True)
+def _git_track_all(root: Path) -> None:
+    """Make every file under *root* a tracked file, as a checkout has them.
+    Staging is enough for `git ls-files`; no commit, so no signing or hook
+    setting of the person running the tests applies."""
+    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
 
 
 @contextlib.contextmanager
@@ -174,11 +175,20 @@ class ScannerReading(unittest.TestCase):
         self.assertEqual(ns._read_regular_file(r, r / "inner" / "real.md"), "inside\n")
         self.assertEqual(ns._read_regular_file(r, r / "clean.md"), "clean\n")
 
+    def test_a_linked_root_is_refused(self):
+        os.symlink(self.root.parent / "outside", self.root.parent / "linked-root")
+        with _env(NEUTRALITY_TERMS=TERMS_JSON, NEUTRALITY_REVEAL="1"):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = ns.main([str(self.root.parent / "linked-root")])
+        self.assertEqual(rc, 2)
+        self.assertNotIn(TERM, out.getvalue() + err.getvalue())
+
     def test_plain_tree_scan_reads_no_link(self):
         self.assertEqual(ns.scan(self.root, self.pattern, (), reveal=True), [])
 
     def test_git_tracked_link_is_not_followed(self):
-        _git_commit_all(self.root)
+        _git_track_all(self.root)
         tracked = subprocess.run(["git", "-C", str(self.root), "ls-files"],
                                  capture_output=True, text=True, check=True).stdout
         self.assertIn("link.md", tracked)
@@ -189,16 +199,12 @@ class ScannerNames(unittest.TestCase):
     def test_names_git_would_quote_are_scanned(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            names = []
-            for name in ("café.md", "a\nb.md", 'q"x.md', "tab\there.md"):
-                try:
-                    (root / name).write_text(f"{TERM}\n", encoding="utf-8")
-                except OSError:
-                    continue
-                names.append(name)
-            _git_commit_all(root)
-            quoted = subprocess.run(["git", "-C", td, "ls-files"], capture_output=True,
-                                    text=True, check=True).stdout
+            names = ["café.md", "a\nb.md", 'q"x.md', "tab\there.md"]
+            for name in names:
+                (root / name).write_text(f"{TERM}\n", encoding="utf-8")
+            _git_track_all(root)
+            quoted = subprocess.run(["git", "-c", "core.quotePath=true", "-C", td, "ls-files"],
+                                    capture_output=True, text=True, check=True).stdout
             # The default listing quotes at least the non-ASCII name: the case -z fixes.
             self.assertIn('"caf', quoted)
             found = ns.scan(root, re.compile(TERM), (), reveal=True)
@@ -242,9 +248,27 @@ class WorkflowShape(unittest.TestCase):
         self.assertNotIn("secrets.", json.dumps(steps[0]))
         self.assertNotIn("if", steps[0])
 
+    def test_the_decision_reads_the_event_it_claims_to(self):
+        self.assertEqual(_steps()[0]["env"], {
+            "EVENT": "${{ github.event_name }}",
+            "HEAD_REPO": "${{ github.event.pull_request.head.repo.full_name }}",
+            "PR_AUTHOR": "${{ github.event.pull_request.user.login }}",
+            "ACTOR": "${{ github.actor }}",
+            "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+            "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        })
+
     def test_only_the_scan_step_has_the_secret(self):
+        wf = _workflow()
+        # No env a step could inherit, at the workflow or the job level.
+        self.assertNotIn("env", wf)
+        for body in wf["jobs"].values():
+            self.assertNotIn("env", body)
         with_secret = [s.get("name") for s in _steps() if "secrets." in json.dumps(s)]
         self.assertEqual(with_secret, [_step(SCAN)["name"]])
+        # The one reference in the whole file is the scan step's.
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"secrets\.\w+", text), ["secrets.NEUTRALITY_TERMS"])
         self.assertNotIn("if", _step(SCAN))
         for job, body in _workflow()["jobs"].items():
             if job != "neutrality":
@@ -348,12 +372,27 @@ class DecisionStep(unittest.TestCase):
         self.assert_fails_closed(self.decide(HEAD_SHA=""), "SHA")
 
 
+#: The capture tests' own made-up term. It must not occur in the scanner source,
+#: which the fixture's base tree tracks, so a scan of the wrong tree comes out clean.
+CAPTURE_TERM = "qqcapturefixtureterm"
+CAPTURE_TERMS_JSON = json.dumps({"substring": [CAPTURE_TERM]})
+
+
 class CaptureLayer(unittest.TestCase):
     """The scan step's script prints only the fixed verdict, whatever the scanner prints."""
 
     script = _step(SCAN)["run"]
 
-    def run_step(self, scanner_source: str, terms: str | None = TERMS_JSON):
+    def test_fixture_term_is_absent_from_the_scanner(self):
+        self.assertNotIn(CAPTURE_TERM, SCANNER.read_text(encoding="utf-8"))
+
+    def test_only_the_head_tree_holds_the_hit(self):
+        source = SCANNER.read_text(encoding="utf-8")
+        self.assertEqual(self.run_step(source, scan_root=".").returncode, 0)
+        self.assertEqual(self.run_step(source, scan_root="pr").returncode, 1)
+
+    def run_step(self, scanner_source: str, terms: str | None = CAPTURE_TERMS_JSON,
+                 scan_root: str = "pr"):
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td)
             (ws / ".github").mkdir()
@@ -361,15 +400,15 @@ class CaptureLayer(unittest.TestCase):
             # Two checkouts as the job has them: the base tree at "." (clean,
             # holding the scanner) and the head tree in ./pr (the only hit).
             (ws / "README.md").write_text("clean base tree\n", encoding="utf-8")
-            _git_commit_all(ws)
+            _git_track_all(ws)
             (ws / "pr").mkdir()
-            (ws / "pr" / "doc.md").write_text(f"clean\n{TERM} here\n", encoding="utf-8")
-            _git_commit_all(ws / "pr")
+            (ws / "pr" / "doc.md").write_text(f"clean\n{CAPTURE_TERM} here\n", encoding="utf-8")
+            _git_track_all(ws / "pr")
             # `python` as the runner has it after setup-python.
             bindir = ws / "bin"
             bindir.mkdir()
             (bindir / "python").symlink_to(sys.executable)
-            env = {"SCAN_ROOT": "pr", "NEUTRALITY_REVEAL": "false"}
+            env = {"SCAN_ROOT": scan_root, "NEUTRALITY_REVEAL": "false"}
             if terms is not None:
                 env["NEUTRALITY_TERMS"] = terms
             r = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", self.script],
@@ -378,7 +417,7 @@ class CaptureLayer(unittest.TestCase):
         return r
 
     def assert_no_leak(self, r) -> None:
-        self.assertNotIn(TERM, (r.stdout + r.stderr).lower())
+        self.assertNotIn(CAPTURE_TERM, (r.stdout + r.stderr).lower())
         self.assertNotIn("doc.md", r.stdout + r.stderr)
 
     def test_hit_with_this_scanner(self):
@@ -399,7 +438,7 @@ class CaptureLayer(unittest.TestCase):
         loud = (
             "import os, sys\n"
             "print('NEUTRALITY VIOLATION: pr/doc.md:2: ' + repr(os.environ['NEUTRALITY_TERMS']))\n"
-            f"print({TERM!r}, file=sys.stderr)\n"
+            f"print({CAPTURE_TERM!r}, file=sys.stderr)\n"
             "raise SystemExit(1)\n"
         )
         r = self.run_step(loud)
@@ -414,14 +453,14 @@ class CaptureLayer(unittest.TestCase):
         self.assertIn("neutrality scanner exit code: 2", r.stdout)
 
     def test_a_scanner_crash_is_not_shown(self):
-        crash = f"raise RuntimeError({TERM!r})\n"
+        crash = f"raise RuntimeError({CAPTURE_TERM!r})\n"
         r = self.run_step(crash)
         self.assertEqual(r.returncode, 1)
         self.assertIn("or the scanner stopped with an error", r.stdout)
         self.assert_no_leak(r)
 
     def test_unexpected_exit_code(self):
-        r = self.run_step(f"print({TERM!r})\nraise SystemExit(3)\n")
+        r = self.run_step(f"print({CAPTURE_TERM!r})\nraise SystemExit(3)\n")
         self.assertEqual(r.returncode, 3)
         self.assertEqual(r.stdout.splitlines(), [
             "::error::neutrality: the scanner failed unexpectedly.",
@@ -430,7 +469,7 @@ class CaptureLayer(unittest.TestCase):
         self.assert_no_leak(r)
 
     def test_mis_shaped_term_list(self):
-        r = self.run_step(SCANNER.read_text(encoding="utf-8"), terms=json.dumps([TERM]))
+        r = self.run_step(SCANNER.read_text(encoding="utf-8"), terms=json.dumps([CAPTURE_TERM]))
         self.assertEqual(r.returncode, 2)
         self.assertIn("the term list is missing or invalid", r.stdout)
         self.assert_no_leak(r)
