@@ -228,7 +228,7 @@ jobs:
     # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh): tau2 conversations
     # spread over the last ended month go into case books, run_case_set.py judges that month's cases with the
     # mock judge into one Result and page, and headless Chrome shows its finding rows; then
-    # docs/OUTCOME-REPORT-QUICKSTART.md as written (tests/quickstart_guide.sh). capsulectl and capsulectl-book
+    # demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh). capsulectl and capsulectl-book
     # are built from capsule-cli's and evidencebook's current main (evidencebook-skills#513), so a change to the
     # case-book format shows here first.
     runs-on: ubuntu-latest
