@@ -3,9 +3,9 @@
 §3.6 item 11).
 
 The page is capsule-viewer's History view (``history-view/v0``, capsule-viewer
-``docs/design/history-view.md``), drawn by the released script itself: ``vendor/capsule-viewer-0.30.0/
+``docs/design/history-view.md``), drawn by the released script itself: ``vendor/capsule-viewer-0.30.1/
 history-view.iife.js`` is ``dist/history-view.iife.js`` of the npm package
-``@action-state-group/capsule-viewer@0.30.0``, copied unchanged with the package's own ``.sha256`` and
+``@action-state-group/capsule-viewer@0.30.1``, copied unchanged with the package's own ``.sha256`` and
 licences, and :data:`VIEWER_SHA256` pins it. The view draws and never verifies: the party builds the
 view model from its own ``standard_history/3`` card (``capsulectl deal standard-history card``, its own copy, which
 lists the deal entries the card counts), and the page inlines the script and the model, so it opens offline and
@@ -42,11 +42,11 @@ import party as pt
 from cast import HELD_FROM, SAMPLE_DEALS, label as seller_label
 
 HERE = Path(__file__).resolve().parent
-VIEWER = "capsule-viewer-0.30.0"
+VIEWER = "capsule-viewer-0.30.1"
 VIEWER_DIR = HERE / "vendor" / VIEWER
 VIEWER_SCRIPT = VIEWER_DIR / "history-view.iife.js"
 #: The package's own digest of the script (``dist/history-view.iife.js.sha256``).
-VIEWER_SHA256 = "de34c64a32c838e6bc6dea37045c9b5cd75fed9542bd5bba7b0305d2fbae0d7c"
+VIEWER_SHA256 = "bf8a274fe6abf3dd5daa64faaf6d59eb28f0bf19b7472bcb4c07a887a9573536"
 DEFAULT_HOME = "~/.config/ard-commerce-demo"
 
 

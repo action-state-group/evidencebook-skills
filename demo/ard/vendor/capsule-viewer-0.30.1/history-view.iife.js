@@ -433,8 +433,8 @@ var HistoryView = (() => {
       "deals.all.ruled_not_met": "ruled against you",
       "deals.all.open": "still open",
       "deals.all.not_evaluable": "can't be judged from the record",
-      "deals.cap.samples.one": "Plus {n} sample deal, marked below and not counted",
-      "deals.cap.samples.other": "Plus {n} sample deals, marked below and not counted",
+      "deals.cap.samples.one": "Plus {n} sample deal, listed below and not counted",
+      "deals.cap.samples.other": "Plus {n} sample deals, listed below and not counted",
       "deals.seal.done": "Every deal went as agreed",
       "deals.seal.waiting": "Still open: not every deal is settled yet",
       "deals.seal.not_as_agreed": "Didn't go as agreed",
@@ -4595,8 +4595,11 @@ var HistoryView = (() => {
     const stateWord = (st, id) => st === "fail" ? "failed" : st === "not_run" ? "not-checked" : drawnWhere === "page" || namedRun(id) ? "passed" : "reported";
     const ranBy = drawnWhere === "page" ? "page" : checkedBy === "" ? "builder" : checkedBy;
     const shown = drawRows ? rows : [];
-    const nRows = shown.length;
-    const countOf = (pick) => shown.filter((x) => pick(x) === "passed").length;
+    const sampleOut = dealsMode && drawRows;
+    const counted = sampleOut ? shown.filter((x) => !x.sample) : shown;
+    const nRows = counted.length;
+    const noTotals = sampleOut && nRows === 0;
+    const countOf = (pick) => counted.filter((x) => pick(x) === "passed").length;
     const signedBoth = countOf((x) => signedOf(x).state);
     const signedCarried = countOf((x) => x.signed.state);
     const stamped = countOf((x) => x.witness.state);
@@ -4612,27 +4615,25 @@ var HistoryView = (() => {
         true
       )
     };
-    const countersignNone = dealsMode && drawRows && nRows > 0 && shown.every((x) => x.second.state === "none") && statusOf("second_signature") !== "fail";
-    const nShown = inputDerived(
-      drawRows ? "len" : "none",
-      ["/rows"],
-      String(nRows)
-    );
+    const countersignNone = dealsMode && drawRows && nRows > 0 && counted.every((x) => x.second.state === "none") && // A failed countersignature on a sample row still fails the stamp; "none" never hides it.
+    !shown.some((x) => x.second.state === "failed") && statusOf("second_signature") !== "fail";
+    const nShown = sampleOut ? inputDerived("count:real:all", ["/rows"], String(nRows)) : inputDerived(drawRows ? "len" : "none", ["/rows"], String(nRows));
+    const scope = sampleOut ? "real:" : "";
     const kSigned = {
       k: inputDerived(
-        "slotpass:both_sides_signed",
+        `slotpass:${scope}both_sides_signed`,
         ["/rows", "/checks"],
         String(signedBoth)
       ),
       n: nShown
     };
     const kStamped = {
-      k: inputDerived("slotpass:witness", ["/rows"], String(stamped)),
+      k: inputDerived(`slotpass:${scope}witness`, ["/rows"], String(stamped)),
       n: nShown
     };
     const kCounter = {
       k: inputDerived(
-        "slotpass:second_signature",
+        `slotpass:${scope}second_signature`,
         ["/rows"],
         String(countersigned)
       ),
@@ -4640,7 +4641,7 @@ var HistoryView = (() => {
     };
     const rowLead = (st) => st === "not-checked" ? `${say("trust.lead.not-checked")} ` : `${say(`trust.state.${st}`)}: `;
     const trustRows = [
-      ...drawRows ? [
+      ...drawRows && !noTotals ? [
         [
           "signed",
           // Only when no row carries a signed agreement and no check ran does the line say the copy holds none (#753).
@@ -4648,7 +4649,7 @@ var HistoryView = (() => {
           // sets the badge's state, not how many rows carry one (Codex, plan review and round 1).
           signedCarried > 0 || statusOf("both_sides_signed") !== void 0 ? say("trust.badge.signed.rows", {
             k: inputDerived(
-              "slotcarried:both_sides_signed",
+              `slotcarried:${scope}both_sides_signed`,
               ["/rows"],
               String(signedCarried)
             ),
@@ -4710,7 +4711,7 @@ var HistoryView = (() => {
       el("span", { class: "cvh-tile-label" }, label)
     );
     let tiles = null;
-    if (drawRows)
+    if (drawRows && !noTotals)
       tiles = el(
         "ul",
         { class: "cvh-tiles", "data-history": "tiles" },
@@ -4725,7 +4726,7 @@ var HistoryView = (() => {
     const anchorKey = `${(rows[0]?.record ?? "page").replace(/[^A-Za-z0-9_-]/gu, "_")}`;
     const checkAnchor = (k) => `cvh-check-${anchorKey}-${k}`;
     let reached = true;
-    const badges = drawRows ? el(
+    const badges = drawRows && !noTotals ? el(
       "ul",
       { class: "cvh-badges", "data-history": "badges" },
       ...["signed", "witnessed", "countersigned"].map((k, i) => {
@@ -4781,7 +4782,9 @@ var HistoryView = (() => {
       Object.entries(CHECK_OF_BADGE).map(([b, c]) => [c, b])
     );
     const verifierPassed = ownerNamed && drawnWhere !== "page" && checks.some((c) => c.status === "pass" && c.ranBy !== void 0);
-    const trustShown = dealsMode ? trustRows.filter((r2) => !(r2.status !== void 0 && BADGE_OF_CHECK.has(r2.id))).map((r2) => {
+    const trustShown = dealsMode ? trustRows.filter(
+      (r2) => noTotals || !(r2.status !== void 0 && BADGE_OF_CHECK.has(r2.id))
+    ).map((r2) => {
       const check = CHECK_OF_BADGE[r2.id];
       const status = r2.status === void 0 && check !== void 0 ? statusOf(check) : void 0;
       return status === void 0 ? r2 : { ...r2, status };
@@ -4920,7 +4923,7 @@ var HistoryView = (() => {
       const fraction = TRUST_FRACTION[r2.id];
       const partialCounter = r2.id === "countersigned" && r2.state === "passed" && countersigned > 0 && countersigned < nRows;
       if (partialCounter) {
-        const noneN = shown.filter((x) => x.second.state === "none").length;
+        const noneN = counted.filter((x) => x.second.state === "none").length;
         return [
           el("span", { class: "cvh-trust-title" }, words2),
           el(
@@ -4936,7 +4939,7 @@ var HistoryView = (() => {
                 noneN,
                 {},
                 inputDerived(
-                  "slotpass:second_signature_other",
+                  `slotpass:${scope}second_signature_other`,
                   ["/rows"],
                   String(noneN)
                 )
@@ -5140,13 +5143,13 @@ var HistoryView = (() => {
       const kinds = DEAL_RESULTS;
       const countOf2 = (list, k) => list.filter((x) => x.result === k).length;
       const known = (list) => list.every((x) => x.result !== void 0);
-      const cnt = (scope, what, n) => inputDerived(`count:${scope}:${what}`, ["/rows"], String(n));
-      const whatOf = (list, scope) => {
+      const cnt = (scope2, what, n) => inputDerived(`count:${scope2}:${what}`, ["/rows"], String(n));
+      const whatOf = (list, scope2) => {
         const present = kinds.filter((k) => countOf2(list, k) > 0);
         if (present.length === 1) return say(`deals.all.${present[0]}`);
         return markedList(
           present.map(
-            (k) => say(`deals.count.${k}`, { n: cnt(scope, k, countOf2(list, k)) })
+            (k) => say(`deals.count.${k}`, { n: cnt(scope2, k, countOf2(list, k)) })
           ),
           ", "
         );
@@ -5362,7 +5365,13 @@ var HistoryView = (() => {
                   ...against ? { "data-state": "against" } : {}
                 },
                 headline
-              )
+              ),
+              // The one line the design puts under the headline when sample rows exist (history-view.md:757-767).
+              samples.length > 0 ? el(
+                "p",
+                { class: "cvh-cap", "data-history": "sample-cap" },
+                plural("deals.cap.samples", samples.length, {}, sampleN)
+              ) : null
             )
           ),
           el(
@@ -5562,7 +5571,7 @@ var HistoryView = (() => {
 .cvh-command{margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px ui-monospace,Menlo,monospace}
 .cvh-wide{display:grid;gap:12px}.cvh-technical summary{cursor:pointer;font-weight:700;color:var(--cvh-navy)}.cvh-technical dd{margin:0 0 8px;overflow-wrap:anywhere}.cvh-id{display:block}
 .cvh-footer{font-size:13px;color:var(--cvh-slate)}.cvh-footer p{margin:0 0 4px}.cvh-link{color:var(--cvh-navy);font-weight:600}
-.cvh-outcome{background:var(--cv-color-surface);border:1px solid var(--cvh-line);border-radius:var(--cv-radius-card);padding:16px;display:grid;gap:12px}.cvh-outcome .cvh-hero{display:flex;gap:12px;align-items:center}.cvh-outcome .cvh-seal-art{width:56px;height:56px;flex:none}.cvh-outcome .cvh-hero-line{font-size:24px;line-height:1.2}.cvh-outcome .cvh-hero-line[data-state=against]{color:var(--cvh-bad)}.cvh-why{margin:0;color:var(--cvh-slate)}
+.cvh-outcome{background:var(--cv-color-surface);border:1px solid var(--cvh-line);border-radius:var(--cv-radius-card);padding:16px;display:grid;gap:12px}.cvh-outcome .cvh-hero{display:flex;gap:12px;align-items:center}.cvh-outcome .cvh-seal-art{width:56px;height:56px;flex:none}.cvh-outcome .cvh-hero-line{font-size:24px;line-height:1.2}.cvh-outcome .cvh-hero-line[data-state=against]{color:var(--cvh-bad)}.cvh-why{margin:0;color:var(--cvh-slate)}.cvh-cap{margin:4px 0 0;font-size:14px;color:var(--cvh-slate)}.cvh-outcome .cvh-badge-item .cvh-stamp-state{padding:0 8px;text-wrap:balance}
 .cvh-outcome .cvh-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.cvh-tile-note{font-size:12px;color:var(--cvh-slate)}
 .cvh-outcome .cvh-badges{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
 .cvh-deals .cvh-deal{border:1px solid var(--cvh-line);border-left-width:4px;border-radius:var(--cv-radius-card);padding:10px 12px;margin:0 0 10px;background:var(--cv-color-surface)}.cvh-deal[data-result=ruled_not_met],.cvh-deal[data-result=not_met]{border-left-color:var(--cvh-bad)}.cvh-deal[data-result=met]{border-left-color:var(--cvh-ok)}

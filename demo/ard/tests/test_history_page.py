@@ -468,7 +468,7 @@ def _drawn_text(rows, tmp_path) -> str:
 
 
 def test_the_released_script_draws_a_countersigned_slot_with_its_coverage_and_refuses_nothing(monkeypatch, tmp_path):
-    """The slot's by, at and through are 0.30.0's own members, so a release set-up draws the page (it refuses unknown ones)."""
+    """The slot's by, at and through are 0.30.1's own members, so a release set-up draws the page (it refuses unknown ones)."""
     monkeypatch.delenv("ARD_VIEWER_MAIN", raising=False)
     monkeypatch.setenv("ARD_DEMO_DIR", str(tmp_path / "none"))
     part = {**STAMP, "rung": "countersigned_in_part", "through_step": 2}
