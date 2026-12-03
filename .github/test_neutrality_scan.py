@@ -404,6 +404,7 @@ class CaptureLayer(unittest.TestCase):
             (ws / "pr").mkdir()
             (ws / "pr" / "doc.md").write_text(f"clean\n{CAPTURE_TERM} here\n", encoding="utf-8")
             _git_track_all(ws / "pr")
+            (ws / "linked-pr").symlink_to(ws / "pr")
             # `python` as the runner has it after setup-python.
             bindir = ws / "bin"
             bindir.mkdir()
@@ -449,7 +450,7 @@ class CaptureLayer(unittest.TestCase):
     def test_missing_term_list(self):
         r = self.run_step(SCANNER.read_text(encoding="utf-8"), terms=None)
         self.assertEqual(r.returncode, 2)
-        self.assertIn("the term list is missing or invalid", r.stdout)
+        self.assertIn("the check cannot run: the term list is missing or invalid", r.stdout)
         self.assertIn("neutrality scanner exit code: 2", r.stdout)
 
     def test_a_scanner_crash_is_not_shown(self):
@@ -468,10 +469,16 @@ class CaptureLayer(unittest.TestCase):
         ])
         self.assert_no_leak(r)
 
+    def test_a_linked_scan_root(self):
+        r = self.run_step(SCANNER.read_text(encoding="utf-8"), scan_root="linked-pr")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("or the scan root was refused", r.stdout)
+        self.assert_no_leak(r)
+
     def test_mis_shaped_term_list(self):
         r = self.run_step(SCANNER.read_text(encoding="utf-8"), terms=json.dumps([CAPTURE_TERM]))
         self.assertEqual(r.returncode, 2)
-        self.assertIn("the term list is missing or invalid", r.stdout)
+        self.assertIn("the check cannot run: the term list is missing or invalid", r.stdout)
         self.assert_no_leak(r)
 
     def test_clean_tree_passes(self):

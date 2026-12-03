@@ -170,7 +170,7 @@ jobs:
           case "$rc" in
             0) echo "neutrality: OK, no reserved vocabulary found." ;;
             1) echo "::error::neutrality: reserved vocabulary found, or the scanner stopped with an error. Details are withheld from this public log; run the scanner locally with the term list and NEUTRALITY_REVEAL=1 to see which." ;;
-            2) echo "::error::neutrality: the term list is missing or invalid (NEUTRALITY_TERMS empty, unset or not the expected JSON), so the check cannot run." ;;
+            2) echo "::error::neutrality: the check cannot run: the term list is missing or invalid (NEUTRALITY_TERMS empty, unset or not the expected JSON), or the scan root was refused (a symbolic link)." ;;
             *) echo "::error::neutrality: the scanner failed unexpectedly." ;;
           esac
           echo "neutrality scanner exit code: $rc"
