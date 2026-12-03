@@ -10,9 +10,11 @@ whose downloaded capsulectl and plugin are scripts that answer --version and `pl
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -87,8 +89,9 @@ class SetUp(unittest.TestCase):
         # python3 -m venv makes a .venv whose python logs pip installs and says the packages are there once installed
         write_exe(self.bin / "python3", f'''\
             case "$1" in
-              -c) exit 0 ;;
+              -c) case "$2" in *version_info*) [ ! -f "{self.t}/old-python" ] ;; *) exit 0 ;; esac; exit ;;
               -m) [ "$2" = venv ] || exit 2; d=${{!#}}; mkdir -p "$d/bin"; echo "venv $d" >>"{self.log}"
+                  : >"$d/bin/activate"
                   cat >"$d/bin/python" <<'PY'
             #!/bin/bash
             d=$(cd "$(dirname "$0")/.." && pwd)
@@ -129,33 +132,41 @@ class SetUp(unittest.TestCase):
         self.assertIn(f"install_capsulectl {self.second[:7]}", log)
         self.assertIn("pip install --quiet pyyaml rfc8785 jsonschema jevals==0.1.4", log)
         # the two lines a person types next, since this script cannot change the terminal that ran it
-        self.assertIn(f'  export PATH="$HOME/.local/bin:$PATH"\n  cd "{self.checkout}" && . .venv/bin/activate\n', run.stdout)
+        self.assertIn(f'  cd {self.checkout} && . .venv/bin/activate\n  export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"\n',
+                      run.stdout)
         self.assertIn(f"Set-up is done at evidencebook-skills {self.second[:7]}, capsulectl v0.0.1", run.stdout)
 
-    def test_the_two_printed_lines_work_from_a_folder_with_spaces(self):
-        """Typed as printed, they enter the checkout and put the venv's python ahead of ~/.local/bin."""
-        d = self.t / "my reports"
+    def test_the_two_printed_lines_work_from_any_folder_and_an_active_venv(self):
+        """Typed as printed, from another folder and in a terminal with another venv active, they enter the checkout
+        (whose name holds a space, a quote and a $) and put its python ahead of ~/.local/bin, with capsulectl found."""
+        d = self.t / "my 'reports' $HOME"
         run = self.run_setup(QUICKSTART_DIR=str(d))
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        lines = run.stdout.rstrip("\n").splitlines()[-2:]
-        (self.home / ".local/bin/python3").write_text("#!/bin/bash\n")  # a python of the person's own there
-        (self.home / ".local/bin/python3").chmod(0o755)
+        lines = [l.strip() for l in run.stdout.rstrip("\n").splitlines()[-2:]]
+        write_exe(self.home / ".local/bin/python3", "")  # a python of the person's own there
         venv = d / "evidencebook-skills" / ".venv"
-        (venv / "bin" / "activate").write_text(f'export PATH="{venv}/bin:$PATH"\n')
-        (venv / "bin" / "python3").symlink_to(venv / "bin" / "python")
-        typed = "\n".join(l.strip() for l in lines) + '\npwd; command -v python3; command -v capsulectl\n'
+        shutil.rmtree(venv)  # a real venv, for its real activate script
+        other = self.t / "other-venv"
+        for v in (venv, other):
+            subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(v)], check=True)
+        typed = f". {shlex.quote(str(other))}/bin/activate\ncd /\n" + "\n".join(lines) + \
+            "\npwd; command -v python3; command -v capsulectl\n"
         out = subprocess.run(["/bin/bash", "-c", typed], env={"PATH": str(self.bin), "HOME": str(self.home)},
                              capture_output=True, text=True, timeout=60)
         self.assertEqual(out.stdout.splitlines(), [str(d / "evidencebook-skills"), str(venv / "bin" / "python3"),
                                                    str(self.home / ".local/bin/capsulectl")], out.stderr)
 
     def test_a_venv_cut_short_is_made_again(self):
-        broken = self.checkout / ".venv" / "bin" / "python"
-        git("clone", "-q", str(self.origin), str(self.checkout))
-        write_exe(broken, "exit 1\n")  # python there, pip not
-        run = self.run_setup()
-        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn(f"venv {self.checkout / '.venv'}", self.logged())
+        venv = self.checkout / ".venv"
+        for name, cut in (("python there, pip not", lambda: write_exe(venv / "bin" / "python", "exit 1\n")),
+                          ("activate missing", lambda: (venv / "bin" / "activate").unlink())):
+            with self.subTest(cut=name):
+                self.assertEqual(self.run_setup().returncode, 0)
+                cut()
+                self.log.write_text("")
+                run = self.run_setup()
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertIn(f"venv {venv}", self.logged())
 
     def test_a_second_run_moves_nothing_and_makes_no_new_venv(self):
         self.assertEqual(self.run_setup().returncode, 0)
@@ -190,7 +201,29 @@ class SetUp(unittest.TestCase):
         self.assertIn(f"install_capsulectl {self.first[:7]}", self.logged())
 
     def test_an_unknown_ref_stops(self):
-        self.assert_stopped(self.run_setup(QUICKSTART_REF="no-such-branch"), "has no branch or commit no-such-branch")
+        self.assert_stopped(self.run_setup(QUICKSTART_REF="no-such-branch"), "could not get no-such-branch")
+
+    def test_a_branch_deleted_at_origin_is_not_taken_from_an_earlier_fetch(self):
+        git("push", "-q", str(self.origin), f"{self.first}:refs/heads/try", cwd=self.src)
+        self.assertEqual(self.run_setup(QUICKSTART_REF="try").returncode, 0)
+        git("fetch", "-q", "origin", cwd=self.checkout)  # origin/try is now in the checkout
+        git("push", "-q", str(self.origin), ":refs/heads/try", cwd=self.src)
+        self.assert_stopped(self.run_setup(QUICKSTART_REF="try"), "could not get try")
+
+    def test_python_older_than_3_10_stops_before_anything_is_done(self):
+        (self.t / "old-python").write_text("")
+        self.assert_stopped(self.run_setup(), "older than 3.10")
+        self.assertFalse(self.checkout.exists())
+
+    def test_an_ssh_clone_of_this_repository_is_accepted(self):
+        url = "https://github.com/action-state-group/evidencebook-skills"
+        git("clone", "-q", str(self.origin), str(self.checkout))
+        git("remote", "set-url", "origin", "git@github.com:action-state-group/evidencebook-skills.git", cwd=self.checkout)
+        # the URL setup.sh expects is the public one; the clone's fetch goes to the local stand-in through insteadOf
+        cfg = self.t / "gitconfig"
+        cfg.write_text(f'[url "{self.origin}"]\n\tinsteadOf = git@github.com:action-state-group/evidencebook-skills.git\n')
+        run = self.run_setup(QUICKSTART_REPO_URL=url, GIT_CONFIG_GLOBAL=str(cfg))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_a_missing_tool_stops(self):
         for tool in ("jq", "gh"):
@@ -295,13 +328,15 @@ CAPSULECTL_TMPL = r'''
 P=$HOME/.local/lib/capsulectl/plugins
 case "$1 ${2:-}" in
   "--version "*) echo "capsulectl @V@ (commit @C@)" ;;
+  "book --version") if [ -x "$STUB/shadow" ]; then "$STUB/shadow"; else "$P/capsulectl-book" --version; fi ;;
   "plugin install") cp "$3" "$P/capsulectl-book"; chmod +x "$P/capsulectl-book"
                     echo "{\"version_check\":\"matches capsulectl @V@\"}" ;;
   "plugin ls") if [ -x "$P/capsulectl-book" ]; then
                  v=$("$P/capsulectl-book" --version | awk '{print $2}')
                  path=$P/capsulectl-book; [ ! -x "$STUB/shadow" ] || path=$STUB/shadow
                  view='[]'; [ ! -d "$P/standard-history-module" ] || view='[{"id":"capsuleviewer.standard-history/v0"}]'
-                 echo "{\"plugins\":[{\"name\":\"book\",\"path\":\"$path\",\"version\":\"$v\",\"presentations\":$view}],\"refused\":[]}"
+                 refused=$(cat "$STUB/refused" 2>/dev/null || echo '[]')
+                 echo "{\"plugins\":[{\"name\":\"book\",\"path\":\"$path\",\"version\":\"$v\",\"presentations\":$view}],\"refused\":$refused}"
                else echo '{"plugins":[],"refused":[]}'; fi ;;
 esac
 '''
@@ -393,7 +428,16 @@ class InstallSkip(unittest.TestCase):
         run, downloads = self.install()
         self.assertEqual(len(downloads), 2, downloads)
         self.assertNotEqual(run.returncode, 0)
-        self.assertIn("does not load the book plugin", run.stderr)
+        self.assertIn("does not load the book plugin just installed", run.stderr)
+
+    def test_another_refused_plugin_is_named_and_does_not_stop_the_install(self):
+        self.release("v0.1.4", "a" * 40, "b" * 40)
+        (self.stub / "refused").write_text('[{"path": "/x/capsulectl-other", "reason": "handshake failed"}]')
+        run, downloads = self.install()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn("capsulectl refuses another plugin", run.stderr)
+        run, downloads = self.install()
+        self.assertEqual(downloads, [])
 
     def test_a_failed_release_lookup_downloads_and_changes_nothing(self):
         self.release("v0.1.4", "a" * 40, "b" * 40)

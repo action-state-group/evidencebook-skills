@@ -12,7 +12,7 @@ airline tasks of tau2-bench (Sierra Research), a public customer-support
 benchmark; the guide imports its published results file.
 
 You need macOS on Apple silicon or Linux (amd64 or arm64), with `git`, `curl`, `jq`,
-`python3` (with its `venv` module), `shasum`, `tar` and `gh` signed in to GitHub
+`python3` 3.10 or later (with its `venv` module), `shasum`, `tar` and `gh` signed in to GitHub
 (`gh auth login`). Do the steps in order; each is one command or block to
 paste and what to expect. If a screen differs from what a step says, stop at
 that step and note which one.
@@ -56,11 +56,12 @@ environment, `.venv`, with the packages the scripts import (`pyyaml`,
 
 Type the two lines step 1 printed, in this terminal and in every new one you
 use for the steps below (a script cannot change the folder or `PATH` of the
-terminal that ran it):
+terminal that ran it). The second line puts `capsulectl` on your `PATH`, behind
+the checkout's own Python:
 
 ```
-export PATH="$HOME/.local/bin:$PATH"
 cd ~/outcome-report/evidencebook-skills && . .venv/bin/activate
+export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"
 ```
 
 **Expect:** nothing printed. `capsulectl book --help` now lists the book verbs

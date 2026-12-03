@@ -13,22 +13,27 @@ case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) P=darwin-arm64 ;; Linux-x86_64) P=linux-amd64 ;; Linux-aarch64|Linux-arm64) P=linux-arm64 ;;
   *) echo "no released capsulectl for this machine" >&2; exit 1 ;;
 esac
-# A machine that already has this release, its plugin and the view it declares installs nothing again (evidencebook-skills#837):
-# the book plugin capsulectl finds is the one installed here, at this release, with the view it declares, and capsulectl
-# refuses no plugin and no view (a launcher on another plugin root would shadow it)
-plugin_ok() {
+# The book plugin capsulectl loads (through its own trust checks, never by running a launcher directly) is the one
+# installed here, at this release, with the view it declares; a launcher on another plugin root would shadow it.
+book_ok() {
+  ~/.local/bin/capsulectl book --version 2>/dev/null | grep -qF "capsulectl-book $V (commit $EVIDENCEBOOK_COMMIT)" || return 1
   ~/.local/bin/capsulectl plugin ls 2>/dev/null | jq -e --arg path "$HOME/.local/lib/capsulectl/plugins/capsulectl-book" --arg v "$V" '
-    (.refused // []) == [] and ([.plugins[] | .presentations_refused // empty] | length == 0)
-    and ([.plugins[] | select(.name == "book")] | length == 1 and (.[0].path == $path) and (.[0].version == $v)
-         and any(.[0].presentations[]?; .id | startswith("capsuleviewer.standard-history/")))' >/dev/null
+    [.plugins[] | select(.name == "book")] | length == 1 and .[0].path == $path and .[0].version == $v
+      and (.[0].presentations_refused // [] | length == 0)
+      and any(.[0].presentations[]?; .id | startswith("capsuleviewer.standard-history/"))' >/dev/null
 }
+# A plugin capsulectl refuses that is not this one is named, not fatal: the runbook needs only the book plugin.
+refused_note() {
+  ~/.local/bin/capsulectl plugin ls 2>/dev/null | jq -r '.refused // [] | .[] | "note: capsulectl refuses another plugin: \(.)"' >&2 || true
+}
+# A machine that already has this release, its plugin and the view it declares installs nothing again (evidencebook-skills#837).
 installed() {
   ~/.local/bin/capsulectl --version 2>/dev/null | grep -qF "capsulectl $V (commit $CAPSULE_CLI_COMMIT)" || return 1
-  ~/.local/lib/capsulectl/plugins/capsulectl-book --version 2>/dev/null | grep -qF "capsulectl-book $V (commit $EVIDENCEBOOK_COMMIT)" || return 1
   [ -d ~/.local/lib/capsulectl/plugins/standard-history-module ] || return 1
-  plugin_ok
+  book_ok
 }
 if installed; then
+  refused_note
   echo "capsulectl $V and the capsulectl-book plugin: already installed in ~/.local/bin"
   exit 0
 fi
@@ -43,5 +48,6 @@ mkdir -p ~/.local/bin ~/.local/lib/capsulectl/plugins
 tar -xzf "$D/book/standard-history-$V.tar.gz" -C ~/.local/lib/capsulectl/plugins
 install -m 755 "$D/capsulectl-$V-$P" ~/.local/bin/capsulectl
 ~/.local/bin/capsulectl plugin install "$D/book/capsulectl-book-$V-$P" | jq -r .version_check
-plugin_ok || { echo "capsulectl plugin ls does not load the book plugin, or refuses a plugin or view" >&2; exit 1; }
+book_ok || { echo "capsulectl does not load the book plugin just installed at $V, or refuses its view (capsulectl plugin ls says why)" >&2; exit 1; }
+refused_note
 echo "capsulectl $V and the capsulectl-book plugin: installed in ~/.local/bin"
