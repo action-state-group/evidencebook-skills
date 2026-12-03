@@ -1195,7 +1195,8 @@ class RerunCommands(unittest.TestCase):
         bodies = [("gated", decided), ("met", dict(decided, verdict="met")),
                   ("judged", dict(decided, epistemic_type="semantic_judgment")),
                   ("other-checker", dict(decided, checker_ref="recompute.something_else")),
-                  ("ungated-clause", dict(decided, clause_id="art5.no_manipulation_or_deception"))]
+                  ("ungated-clause", dict(decided, clause_id="art5.no_manipulation_or_deception")),
+                  ("foreign-malformed", dict(decided, contract="another/v1", clause_id=[]))]
         self.assertEqual(rollup_day.report_gate_records(bodies, {"art9.eu_09"}), {"gated": gate})
 
     def test_a_report_a_current_one_replaces_is_not_listed(self):

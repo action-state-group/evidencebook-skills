@@ -341,7 +341,7 @@ def report_gate_records(capsule_bodies, gated_clauses):
     clause ids with `applies_if`); any other `gate` member is ignored, never shown on a claim."""
     return {capsule_id: body["gate"] for capsule_id, body in capsule_bodies
             if is_clause_report(body) and isinstance(body.get("gate"), dict)
-            and body.get("clause_id") in gated_clauses
+            and isinstance(body.get("clause_id"), str) and body["clause_id"] in gated_clauses
             and body.get("verdict") == "out_of_scope" and body.get("epistemic_type") == "recomputed_determination"
             and body.get("checker_ref") == "recompute.applies_gate"}
 
