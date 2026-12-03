@@ -393,10 +393,10 @@ Verdicts and counts always come from the signed claims.
   "2 cases, judged · 0 met · 2 not met"). A day in the period with no
   conversation reads "Not run": nothing was there to judge, no check was skipped
   (capsule-viewer#905 is to word it so). Every record in a day's list shows
-  00:00 UTC, because the calendar rows are dated by day
-  (evidencebook-skills#815). Further down, a second "Day by day" table still
-  shows a single row, "unknown"; capsule-viewer#828 dates it with the next
-  viewer release. The record count in the footnotes counts the bundle's
+  00:00 UTC: the calendar rows are dated by day, by design, and carry no clock
+  time (capsule-viewer#909 is to drop the time column and say so). Further
+  down, the airline pages still show a second "Day by day" table with a single
+  row, "unknown"; capsule-viewer#828 dates it with the next viewer release. The record count in the footnotes counts the bundle's
   records, so the week shows more (265) than the month (213)
   (capsule-viewer#906).
 - **Conversation text.** The airline month and week are sealed with
