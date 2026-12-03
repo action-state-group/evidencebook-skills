@@ -136,8 +136,9 @@ def card_input(*, sample_deals=(10, SAMPLE_KEY, HELD_BEFORE), **over):
                                      sample_deals=sample_deals)
 
 
-def test_on_a_card_from_the_seeds_held_from_time_on_the_samples_are_said_held_so_the_real_deals_are_counted():
-    got = card_input()
+@pytest.mark.parametrize("held_from", [HELD_BEFORE, AS_OF], ids=["an hour before the card", "the card's own minute"])
+def test_on_a_card_from_the_seeds_held_from_time_on_the_samples_are_said_held_so_the_real_deals_are_counted(held_from):
+    got = card_input(sample_deals=(10, SAMPLE_KEY, held_from))
     assert got["sample"] == 10 and got["sample_outcomes"] == {"held": 10, "did_not_hold": 0, "undecided": 0}
 
 
