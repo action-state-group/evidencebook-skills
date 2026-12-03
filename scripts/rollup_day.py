@@ -49,7 +49,9 @@ Result v0 per day, and a summary.json whose per-day headline is re-derived from
 each day document and the contract's informational clauses (scripts/result_v0.py:headline_from_result).
 """
 import argparse
+import datetime
 import json
+import os
 import pathlib
 import re
 import shlex
@@ -121,14 +123,29 @@ def count_excluded(capsule_bodies, contract, expected_pin, expected_pack):
 
 
 _DAY_PERIOD = re.compile(r"day:(\d{4}-\d{2}-\d{2})")
+REASON_RETIRED = "clause_not_in_current_pack"
 
 
-def skipped_reports(capsule_bodies, contract, expected_pin, expected_pack):
+def _rerun_day(period):
+    """The YYYY-MM-DD a `day:` period names, or None: not a string, not a day period, or not a
+    calendar date (run_daily.py refuses one)."""
+    m = _DAY_PERIOD.fullmatch(period) if isinstance(period, str) else None
+    if m is None:
+        return None
+    try:
+        return datetime.date.fromisoformat(m.group(1)).isoformat()
+    except ValueError:
+        return None
+
+
+def skipped_reports(capsule_bodies, contract, expected_pin, expected_pack, clause_ids=None):
     """The reports of this contract that scoping left out (count_excluded) and that nothing current
-    replaces: no in-scope report of the same case and clause. Each as {capsule_id, case_id,
-    clause_id, period, reason}, sorted. They are what a pack bump leaves behind (a report sealed
-    under the older pack's digest or judge pin), listed so none is dropped silently (#798)."""
-    current = {(b.get("case_id"), b.get("clause_id")) for _, b in capsule_bodies
+    replaces: no in-scope report of the same period, case and clause. Each as {capsule_id,
+    case_id, clause_id, period, reason}, sorted. They are what a pack bump leaves behind (a report
+    sealed under the older pack's digest or judge pin), listed so none is dropped silently (#798).
+    A report whose clause the current pack no longer has (`clause_ids`) is listed with reason
+    clause_not_in_current_pack: no rerun replaces it."""
+    current = {(b.get("period"), b.get("case_id"), b.get("clause_id")) for _, b in capsule_bodies
                if _in_scope(b, contract, expected_pin, expected_pack)}
     out = []
     for capsule_id, body in capsule_bodies:
@@ -136,32 +153,43 @@ def skipped_reports(capsule_bodies, contract, expected_pin, expected_pack):
             continue
         if _in_scope(body, contract, expected_pin, expected_pack):
             continue
-        if (body.get("case_id"), body.get("clause_id")) in current:
+        key = (body.get("period"), body.get("case_id"), body.get("clause_id"))
+        if key in current:
             continue
+        if clause_ids is not None and body.get("clause_id") not in clause_ids:
+            reason = REASON_RETIRED
+        else:
+            reason = "judge_pin_mismatch" if "judge_pin_digest" in body else "pack_source_mismatch"
         out.append({"capsule_id": capsule_id, "case_id": body.get("case_id"), "clause_id": body.get("clause_id"),
-                    "period": body.get("period"),
-                    "reason": "judge_pin_mismatch" if "judge_pin_digest" in body else "pack_source_mismatch"})
+                    "period": body.get("period"), "reason": reason})
     return sorted(out, key=lambda r: (str(r["period"]), str(r["case_id"]), str(r["clause_id"]), r["capsule_id"]))
 
 
-def rerun_commands(skipped, run_daily_args):
-    """[{period, command}] per day the skipped reports were sealed for: the scripts/run_daily.py
-    command (shell-quoted) that seals that day again under the current pack. `run_daily_args` is
-    the argument list every command shares (profile, spec, capsulectl, judge, out); each adds its
-    --date. A period that is not `day:YYYY-MM-DD` gets no command, saying so."""
+def rerun_commands(skipped, run_daily_args, env=None):
+    """[{period, command}] per day a skipped report that a rerun can replace was sealed for: the
+    scripts/run_daily.py command (shell-quoted) that seals that day again under the current pack.
+    `run_daily_args` is the argument list every command shares (profile, spec, capsulectl, judge,
+    out); each adds its --date. `env` (name -> value) is set in front of the command, so a judge
+    backend the rollup ran under (JEV_JUDGE_BACKEND, set by report.sh) is the rerun's too. A period
+    that is not a calendar `day:YYYY-MM-DD` gets no command, saying so; a report whose clause the
+    current pack no longer has needs none."""
     out, seen = [], set()
+    prefix = ["env", *(f"{k}={v}" for k, v in sorted((env or {}).items()))] if env else []
     for report in skipped:
-        period = report["period"]
-        if period in seen:
+        if report["reason"] == REASON_RETIRED:
             continue
-        seen.add(period)
-        m = _DAY_PERIOD.fullmatch(period) if isinstance(period, str) else None
-        if m is None:
-            out.append({"period": period, "command": None, "reason": "not a day:YYYY-MM-DD period"})
+        period = report["period"]
+        key = json.dumps(period, sort_keys=True)
+        if key in seen:
+            continue
+        seen.add(key)
+        day = _rerun_day(period)
+        if day is None:
+            out.append({"period": period, "command": None, "reason": "not a calendar day:YYYY-MM-DD period"})
             continue
         out.append({"period": period,
-                    "command": shlex.join(["python3", str(REPO_ROOT / "scripts" / "run_daily.py"),
-                                           *run_daily_args, "--date", m.group(1)])})
+                    "command": shlex.join([*prefix, "python3", str(REPO_ROOT / "scripts" / "run_daily.py"),
+                                           *run_daily_args, "--date", day])})
     return out
 
 
@@ -307,9 +335,13 @@ def report_determinations(capsule_bodies):
 
 def report_gate_records(capsule_bodies):
     """capsule_id -> the `gate` member a clause report sealed (scripts/run_daily.py build_report):
-    which of the declared-precondition gate's out_of_scope branches decided it (#798)."""
+    which of the declared-precondition gate's out_of_scope branches decided it (#798). Only a
+    report the gate itself decided counts: verdict out_of_scope, a recomputed determination whose
+    checker is recompute.applies_gate; any other `gate` member is ignored, never shown on a claim."""
     return {capsule_id: body["gate"] for capsule_id, body in capsule_bodies
-            if is_clause_report(body) and isinstance(body.get("gate"), dict)}
+            if is_clause_report(body) and isinstance(body.get("gate"), dict)
+            and body.get("verdict") == "out_of_scope" and body.get("epistemic_type") == "recomputed_determination"
+            and body.get("checker_ref") == "recompute.applies_gate"}
 
 
 def gate_extras(clause_verdicts, gate_records):
@@ -689,11 +721,12 @@ def main(argv):
     # Reports an older pack sealed that nothing current replaces, and the command to reseal their
     # days under this pack (packs/eu-ai-act-obligations/README.md). Placeholders stand for a judge
     # this rollup was not given; run_daily needs one even when every clause is recomputed.
-    skipped = skipped_reports(bodies, contract, expected_pin, expected_pack)
+    skipped = skipped_reports(bodies, contract, expected_pin, expected_pack, {c["id"] for c in spec["clauses"]})
     run_daily_args = ["--profile", args.profile, "--spec", str(args.spec.resolve()), "--capsulectl", args.capsulectl,
                       "--judge-cmd", args.judge_cmd or "<judge command>",
                       "--judge-model-id", judge_model_id or "<judge model id>",
-                      "--out", str((args.out / "rerun").resolve())]
+                      "--judge-timeout", str(args.judge_timeout), "--out", str((args.out / "rerun").resolve())]
+    rerun_env = {k: os.environ[k] for k in ("JEV_JUDGE_BACKEND",) if os.environ.get(k)}
     # The week's calibration records, for scripts/merge_results.py to cite in the window Result.
     (args.out / "calibration-records.json").write_text(json.dumps(calibration_claims.calibration_records(
         bodies, f"{CALIBRATION_URN}:{contract}:", expected_pin), indent=2))
@@ -705,7 +738,7 @@ def main(argv):
         "cases_conflicting": [{"case_id": c, "clauses": v} for c, v in sorted(conflicts.items())],
         "reports_excluded": count_excluded(bodies, contract, expected_pin, expected_pack),
         "reports_skipped": skipped,
-        "rerun": rerun_commands(skipped, run_daily_args),
+        "rerun": rerun_commands(skipped, run_daily_args, rerun_env),
         "day_results": day_entries,
         "judge_pin_digest": expected_pin,
     }

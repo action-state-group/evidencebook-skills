@@ -209,6 +209,11 @@ class OutOfScopeSide(unittest.TestCase):
                         exch = deals._attestation(record).get(deals.EXCHANGE)
                         self.assertEqual(obs["observed_by"] if obs else deals.EXCHANGE_ROLES[exch["role"]], node)
 
+    def test_a_pack_with_the_switch_off_is_refused_by_name(self):
+        off = dict(compiled(), switches={"out_of_scope_verdict": False})
+        with self.assertRaisesRegex(deals.DealsError, "out_of_scope_verdict true"):
+            deals.build_result(records(load("payer")), off, DATE, GENERATED_AT, None)
+
     def test_out_of_scope_claims_are_never_met_nor_in_the_resolved_count(self):
         doc, _ = run(load("provider"))
         buckets = doc["aggregate"]["buckets"]

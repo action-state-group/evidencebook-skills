@@ -170,7 +170,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from capsulectl_calls import (CapsuleDoesNotVerify, EvidenceUnavailable, UntrustedSigner,  # noqa: E402
                               list_capsules, payload, verify, verify_file)
 from evidence_contract import grants_out_of_scope  # noqa: E402
-from result_v0 import build_result_v0_for_day, report_title  # noqa: E402
+from result_v0 import build_result_v0_for_day, legacy_ungranted, report_title  # noqa: E402
 from rollup import RollupError  # noqa: E402
 
 OBSERVATION = "x-mesh-settlement-v1"
@@ -751,6 +751,12 @@ def build_result(records, compiled, date, generated_at, policy=None, unverified=
                              "evaluator does not answer")
     if {c["id"] for c in compiled["clauses"]} != set(FOLDS.values()):
         raise DealsError("the compiled pack's clauses are not this evaluator's three terms")
+    if not (compiled.get("switches") or {}).get("out_of_scope_verdict") and not legacy_ungranted(
+            compiled["contract_ref"]):
+        # Every deal answers the side the node was not on out_of_scope (judge_deal), which only a
+        # contract that grants it may say (#798): the switch is part of this evaluator's contract.
+        raise DealsError("this evaluator answers the other side of each deal out_of_scope: the pack needs "
+                         "switches.out_of_scope_verdict true")
     window = compiled["window"]
     policy = policy or window["period_policy"]
     start, to, periods = window_bounds(date, window["months"], policy)

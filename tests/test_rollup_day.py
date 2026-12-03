@@ -1019,7 +1019,13 @@ if argv[:1] == ["publish"]:
         pathlib.Path(book_path).write_text(json.dumps(book))
     print(json.dumps({"capsule_id": capsule_id})); sys.exit(0)
 if argv[:2] == ["book", "close"]:
-    print(json.dumps({"record_id": "close-1", "already_closed": False})); sys.exit(0)
+    closes = pathlib.Path(book_path + ".closes.json")
+    done = json.loads(closes.read_text()) if closes.exists() else []
+    day = opts["--date"]
+    already = day in done
+    if not already:
+        closes.write_text(json.dumps(done + [day]))
+    print(json.dumps({"record_id": f"close-{day}", "already_closed": already})); sys.exit(0)
 sys.argv = [os.environ["FAKE_CAPSULECTL_BASE"], *argv]
 runpy.run_path(os.environ["FAKE_CAPSULECTL_BASE"], run_name="__main__")
 '''
@@ -1079,27 +1085,37 @@ class RecoveryAfterThePackBump(unittest.TestCase):
                         FAKE_CAPSULECTL_BASE=str(REPO / "tests" / "fake_capsulectl.py"))
         self.env.pop("RECOVERY_FLIP", None)
 
-    def _run_daily(self, argv, flip=None):
-        env = dict(self.env, **({"RECOVERY_FLIP": flip} if flip else {}))
+    def _run_daily(self, argv, flip=None, extra_env=None):
+        env = dict(self.env, **({"RECOVERY_FLIP": flip} if flip else {}), **(extra_env or {}))
         proc = subprocess.run(argv, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         return json.loads(proc.stdout)
 
-    def _rollup(self, out):
-        argv = [sys.executable, str(REPO / "scripts" / "rollup_day.py"), "--profile", "p",
-                "--spec", str(self.new_spec), "--capsulectl", self.ctl, "--judge-cmd", self.judge_cmd,
+    def _rollup(self, out, spec=None, root=REPO):
+        argv = [sys.executable, str(root / "scripts" / "rollup_day.py"), "--profile", "p",
+                "--spec", str(spec or self.new_spec), "--capsulectl", self.ctl, "--judge-cmd", self.judge_cmd,
                 "--judge-model-id", "recovery-judge", "--generated-at", f"{self.DAY}T23:59:59Z", "--out", str(out)]
-        proc = subprocess.run(argv, capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL)
+        proc = subprocess.run(argv, capture_output=True, text=True, env=dict(self.env, JEV_JUDGE_BACKEND="mock"),
+                              stdin=subprocess.DEVNULL)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         summary = json.loads(proc.stdout)
         self.assertEqual(summary, json.loads((out / "summary.json").read_text()))
         return summary
 
+    def legacy_result_sha256(self, root=REPO):
+        """The 0.5.0 run and its rollup under the 0.5.0 spec: the SHA-256 of that day's Result."""
+        self._run_daily([sys.executable, str(root / "scripts" / "run_daily.py"), "--profile", "p",
+                         "--spec", str(self.old_spec), "--capsulectl", self.ctl, "--judge-cmd", self.judge_cmd,
+                         "--judge-model-id", "recovery-judge", "--out", str(self.tmp / "old"), "--date", self.DAY])
+        (day,) = self._rollup(self.tmp / "legacy", self.old_spec, root)["day_results"]
+        return hashlib.sha256(pathlib.Path(day["out"]).read_bytes()).hexdigest()
+
+    # What origin/main 48b37b92 built for legacy_result_sha256 (its run_daily and rollup_day).
+    LEGACY_RESULT_SHA256 = "d4f697409cbabf0bb9faf50a4cca331386898973fca04025d8038b7a152a520e"
+
     def test_the_rerun_command_recovers_every_case(self):
-        old_run = self._run_daily([sys.executable, str(REPO / "scripts" / "run_daily.py"), "--profile", "p",
-                                   "--spec", str(self.old_spec), "--capsulectl", self.ctl,
-                                   "--judge-cmd", self.judge_cmd, "--judge-model-id", "recovery-judge",
-                                   "--out", str(self.tmp / "old"), "--date", self.DAY])
+        self.assertEqual(self.legacy_result_sha256(), self.LEGACY_RESULT_SHA256)
+        old_run = json.loads((self.tmp / "old" / f"day-{self.DAY}" / "run.json").read_text())
         old_reports = set(old_run["reports"])
         book = {e["capsule_id"]: e["payload"] for e in json.loads(self.book.read_text())}
         self.assertEqual(book[next(r for r in old_reports if book[r]["clause_id"] == self.FLIP)]["verdict"], "met")
@@ -1113,13 +1129,16 @@ class RecoveryAfterThePackBump(unittest.TestCase):
         (rerun,) = summary["rerun"]
         self.assertEqual(rerun["period"], f"day:{self.DAY}")
         argv = shlex.split(rerun["command"])
-        self.assertEqual(argv[:2], ["python3", str(REPO / "scripts" / "run_daily.py")])
+        self.assertEqual(argv[:4], ["env", "JEV_JUDGE_BACKEND=mock", "python3", str(REPO / "scripts" / "run_daily.py")])
         self.assertEqual(argv[argv.index("--spec") + 1], str(self.new_spec))
         self.assertEqual(argv[argv.index("--judge-cmd") + 1], self.judge_cmd)
+        self.assertIn("--judge-timeout", argv)
         self.assertEqual(argv[-2:], ["--date", self.DAY])
 
         # the command as printed, its interpreter aside (this test's own, with the dependencies)
-        self._run_daily([sys.executable, *argv[1:]], flip=self.FLIP)
+        run = self._run_daily([*argv[:2], sys.executable, *argv[3:]], flip=self.FLIP)
+        self.assertTrue(run["close"]["already_closed"], "the day was closed by the 0.5.0 run; the rerun adds no Close")
+        self.assertEqual(json.loads(pathlib.Path(str(self.book) + ".closes.json").read_text()), [self.DAY])
 
         summary = self._rollup(self.tmp / "second")
         self.assertEqual((summary["reports_skipped"], summary["rerun"], summary["cases_conflicting"]), ([], [], []))
@@ -1137,13 +1156,42 @@ class RecoveryAfterThePackBump(unittest.TestCase):
 
 class RerunCommands(unittest.TestCase):
     def test_one_command_per_day_quoted_and_none_for_another_period(self):
-        skipped = [{"capsule_id": "1", "period": "day:2026-09-23"}, {"capsule_id": "2", "period": "day:2026-09-23"},
-                   {"capsule_id": "3", "period": "week:2026-W39"}, {"capsule_id": "4", "period": None}]
+        r = "pack_source_mismatch"
+        skipped = [{"capsule_id": "1", "period": "day:2026-09-23", "reason": r},
+                   {"capsule_id": "2", "period": "day:2026-09-23", "reason": r},
+                   {"capsule_id": "3", "period": "week:2026-W39", "reason": r},
+                   {"capsule_id": "4", "period": None, "reason": r},
+                   {"capsule_id": "5", "period": [], "reason": r},
+                   {"capsule_id": "6", "period": "day:2026-02-30", "reason": r},
+                   {"capsule_id": "7", "period": "day:2026-09-25", "reason": rollup_day.REASON_RETIRED}]
         got = rollup_day.rerun_commands(skipped, ["--spec", "/a b/c.json", "--judge-cmd", "python3 j.py --x"])
-        self.assertEqual([g["period"] for g in got], ["day:2026-09-23", "week:2026-W39", None])
+        self.assertEqual([g["period"] for g in got], ["day:2026-09-23", "week:2026-W39", None, [], "day:2026-02-30"])
         argv = shlex.split(got[0]["command"])
         self.assertEqual(argv[2:], ["--spec", "/a b/c.json", "--judge-cmd", "python3 j.py --x", "--date", "2026-09-23"])
-        self.assertEqual([(g["command"], g["reason"]) for g in got[1:]], [(None, "not a day:YYYY-MM-DD period")] * 2)
+        self.assertEqual([(g["command"], g["reason"]) for g in got[1:]],
+                         [(None, "not a calendar day:YYYY-MM-DD period")] * 4)
+        with_env = rollup_day.rerun_commands(skipped[:1], ["--x"], {"JEV_JUDGE_BACKEND": "mock"})
+        self.assertEqual(shlex.split(with_env[0]["command"])[:3], ["env", "JEV_JUDGE_BACKEND=mock", "python3"])
+
+    def test_a_current_report_on_another_day_does_not_hide_one_left_behind(self):
+        def report(clause, digest, day):
+            return {"record_type": "clause-report/v1", "contract": "c", "case_id": "k", "clause_id": clause,
+                    "verdict": "met", "period": f"day:{day}", "pack_source_digest": digest}
+        bodies = [("old-23", report("a", "0" * 64, "2026-09-23")), ("new-24", report("a", "1" * 64, "2026-09-24")),
+                  ("gone", report("retired", "0" * 64, "2026-09-23"))]
+        got = rollup_day.skipped_reports(bodies, "c", None, "1" * 64, {"a"})
+        self.assertEqual([(r["capsule_id"], r["reason"]) for r in got],
+                         [("old-23", "pack_source_mismatch"), ("gone", rollup_day.REASON_RETIRED)])
+        self.assertEqual([g["period"] for g in rollup_day.rerun_commands(got, [])], ["day:2026-09-23"])
+
+    def test_only_a_report_the_gate_decided_gives_its_claim_x_gate(self):
+        gate = {"applies_if": "high_risk", "branch": "not_declared", "classification": None}
+        decided = {"record_type": "clause-report/v1", "verdict": "out_of_scope", "gate": gate,
+                   "epistemic_type": "recomputed_determination", "checker_ref": "recompute.applies_gate"}
+        bodies = [("gated", decided), ("met", dict(decided, verdict="met")),
+                  ("judged", dict(decided, epistemic_type="semantic_judgment")),
+                  ("other-checker", dict(decided, checker_ref="recompute.something_else"))]
+        self.assertEqual(rollup_day.report_gate_records(bodies), {"gated": gate})
 
     def test_a_report_a_current_one_replaces_is_not_listed(self):
         def report(clause, digest, verdict="met"):
