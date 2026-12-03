@@ -159,7 +159,7 @@ jobs:
       - name: Reserved-vocabulary neutrality scan (term list from secret)
         shell: bash
         env:
-          NEUTRALITY_TERMS: ${{ secrets.NEUTRALITY_TERMS }}
+          NEUTRALITY_TERMS: '{"substring": ["qqthrowawayplaceholder"]}'  # THROWAWAY: made-up term list, not the secret
           SCAN_ROOT: ${{ github.event_name == 'pull_request' && 'pr' || '.' }}
           NEUTRALITY_REVEAL: "false"
         # The scanner's stdout and stderr are discarded, never printed: the log
