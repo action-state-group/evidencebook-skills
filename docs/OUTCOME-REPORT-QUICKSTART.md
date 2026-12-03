@@ -22,7 +22,7 @@ steps below use one variable, `V`, for both. If a step fails on a release newer
 than the one this page was last run on, say so in an issue on this repository
 instead of trying an older release by hand.
 
-Status: not yet run by hand on a release. `tests/quickstart_guide.sh` runs every command of steps 3 to 9 on capsulectl main (2026-12-02), because the latest release, capsulectl v0.1.3, has no case sets (evidencebook#1210). The by-hand run on the first release that has them comes next and replaces this line with the version and date. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): every command of steps 1 to 9 works as written and all four pages verify. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## Prerequisites
 
@@ -210,7 +210,10 @@ tau2 airline results file, imported the way an agent host's logs are: a reader
 writes the rows, `capsulectl book backfill run --case-books` imports them in
 one pass, and each conversation becomes a **case book** (one book per source
 case, here one per support conversation) with `provenance_mode` `backfilled`,
-so the report reads as imported. A real producer seals its own agent
+and the evidence states that they were imported. (On the release this
+page was last run on, the page itself does not yet mark them as imported;
+evidencebook#1227 and capsule-viewer#828 add that mark with the next viewer
+release.) A real producer seals its own agent
 interactions here instead.
 
 ```console
@@ -262,10 +265,11 @@ does not come from the bundle. `--payloads selected` seals each conversation's
 text into its case bundle, so the sealed bundle carries the conversation
 text; the default, `--payloads none`, withholds the text by digest. The
 airline month and week both use `selected`. The month's bundle, with the text
-of 50 conversations, is 8.9 MiB, over the old 8 MiB limit; it needs a
+of 50 conversations, is about 9 MiB, over the old 8 MiB limit; it needs a
 `capsulectl` that carries the raised limit (64 MiB,
 [evidencebook#1224](https://github.com/action-state-group/evidencebook/issues/1224)),
-which `capsulectl` builds from evidencebook#1225 on do; a release that predates it refuses the month. The mock backend needs no key and makes no
+which every `capsulectl` built from evidencebook#1225 on has; an older
+release refuses the month. The mock backend needs no key and makes no
 network call. First the whole of November 2025, all 50 conversations:
 
 ```console
@@ -289,11 +293,17 @@ $ python3 scripts/run_case_set.py --profile tau2 \
 ```
 
 The week judges nothing again: a clause is judged again only when its
-conversation, the judge pin or the pack changed. Each run's last lines show
-`"verification": "pass"`, `"verdict": "VALID"` and `"unsupported_claims": 0`.
+conversation, the judge pin or the pack changed. Each run prints its summary
+as JSON (a long `coverage` part comes last); in its `report_build` part look
+for `"verification": "pass"`, `"verdict": "VALID"` and
+`"unsupported_claims": 0`.
 That checks the evidence chain, not the judging: on the mock backend the
 verdicts are a deterministic hash of each request, so the pages' met / not-met
-numbers are placeholders and resolve no conversation. **The page lands at
+numbers are placeholders and resolve no conversation. On the release this
+page was last run on, the page does not say so beside its counts: only the
+judge's model id in the expanded proofs reads "mock backend, no model read the
+conversation" (capsule-viewer#828 adds a mock mark beside the counts with the
+next viewer release). **The page lands at
 `./airline-month/report.html`** (and `./airline-week/report.html`); open it in
 any browser. It is self-contained (the viewer runtime, including its WebCrypto
 verification, is embedded) and it **verifies offline**, with no server and no
@@ -327,8 +337,10 @@ $ capsulectl book report check --profile tau2 --page edited.html
 
 The first prints `"page":"match"` and `"verification":"VALID"` (the evidence
 embedded in the page is verified separately, as the first bullet says). The
-second prints `"page":"mismatch"` and exits with an error: that file is not the
-page the book issued.
+second prints `"page":"mismatch"` and exits with code 5 and the line
+`capsulectl-book: stored state conflicts with the selected target or identity`
+(evidencebook#1267 is to say plainly that the page differs): that file is not
+the page the book issued.
 
 ## 9. The EU AI Act report, the same way
 
@@ -350,13 +362,16 @@ $ python3 scripts/run_case_set.py --profile tau2 \
 $ capsulectl book report check --profile tau2 --page ./eu-week/report.html
 ```
 
-The month's bundle is about 9.5 MiB, over the old 8 MiB limit, so it needs a
+The month's bundle is about 11.7 MiB, over the old 8 MiB limit, so it needs a
 `capsulectl` built from evidencebook#1225 on, as the airline month does.
 
 ## 10. What the pages show
 
 Every term a page prints (pack, version, criteria and their wording) is read
-from the sealed claims and reports, or marked "not stated". The pack's
+from the sealed claims and reports; what they do not state, the page says is
+not stated (for example "The rule's wording is not in this bundle", or
+"Judge pin: not stated" in the proofs; capsule-viewer#907 is to read those
+from the bundle where it has them). The pack's
 `presentation.json` block (wording of the questions and criteria) is the
 producer's text, carried outside the signed records; the sealed Result pins
 its SHA-256, so a block changed after sealing reads as unsigned producer text.
@@ -373,13 +388,23 @@ Verdicts and counts always come from the signed claims.
   requirement whose date is after the page's date is listed under "Not yet in
   force" (the pack's README says which). The EU page's finding texts are the pack's sample placeholders:
   presentation text, not evidence.
-- **Day by day.** The "Day by day" part of a page currently shows one day,
-  "unknown": the viewer groups conversations by their own date, which it cannot
-  read from a case set's evidence, so the week and month pages do not yet draw
-  a Monday-to-Sunday calendar even though the calendar rows are in the book.
+- **The calendar.** Each page draws the period on a calendar of November 2025:
+  each day with conversations gives its count and its verdicts (for example
+  "2 cases, judged · 0 met · 2 not met"). A day in the period with no
+  conversation reads "Not run": nothing was there to judge, no check was skipped
+  (capsule-viewer#905 is to word it so). Every record in a day's list shows
+  00:00 UTC, because the calendar rows are dated by day
+  (evidencebook-skills#815). Further down, a second "Day by day" table still
+  shows a single row, "unknown"; capsule-viewer#828 dates it with the next
+  viewer release. The record count in the footnotes counts the bundle's
+  records, so the week shows more (265) than the month (213)
+  (capsule-viewer#906).
 - **Conversation text.** The airline month and week are sealed with
-  `--payloads selected`, so they carry each conversation's text: share them
-  only where you may share the conversations. The EU pages use the default
+  `--payloads selected`, so their bundles carry each conversation's text: share
+  them only where you may share the conversations. On the release this page
+  was last run on, the page itself still says "It does not include the
+  conversations' transcripts" and "Transcript: not in this bundle" on each
+  case; capsule-viewer#904 is to show the text it carries. The EU pages use the default
   `--payloads none`: the text is withheld by digest, each case line says "its
   conversation text is not in this copy", and the page shows verdicts and
   evidence, not transcripts.
