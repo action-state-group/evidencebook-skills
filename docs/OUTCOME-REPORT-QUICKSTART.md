@@ -398,7 +398,8 @@ Verdicts and counts always come from the signed claims.
   down, the airline pages still show a second "Day by day" table with a single
   row, "unknown"; capsule-viewer#828 dates it with the next viewer release. The record count in the footnotes counts the bundle's
   records, so the week shows more (265) than the month (213)
-  (capsule-viewer#906).
+  (capsule-viewer#906). The airline pack card says "Period unknown" although
+  the title names the period (capsule-viewer#916).
 - **Conversation text.** The airline month and week are sealed with
   `--payloads selected`, so their bundles carry each conversation's text: share
   them only where you may share the conversations. On the release this page
