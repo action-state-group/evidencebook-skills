@@ -1355,6 +1355,20 @@ def _later(stamp: str, checkpoint: str) -> bool:
         return False
 
 
+def _disputes_not_on_card(p: pt.Party, card: dict) -> bool:
+    """Whether this seller has kept more disputes than its card counts as received (#826): each dispute it kept has a
+    ``handled/<deal>.dispute`` mark (flow.SellerAgent._disputes, the record its "dispute received" line is dated by),
+    and a card cut before one was kept counts it nowhere. Counts, not times: the mark is written after the dispute is
+    kept, so a checkpoint between the two already counts it (Codex, plan review). A card that also counts sample
+    disputes can only hide a lag here, never claim one it does not have."""
+    handled = getattr(p, "dir", None)
+    if handled is None or not (handled / "handled").is_dir():
+        return False
+    kept = sum(1 for _ in (handled / "handled").glob("*.dispute"))
+    r = card.get("disputes", {}).get("received", {})
+    return kept > max(r.get("of", 0), sum(r.get("by_outcome", {}).values()))
+
+
 def _card_lags(card: dict, rulings: int) -> bool:
     """Whether the card still counts a dispute open that a ruling entered has decided: it shows an open dispute about
     the holder and fewer decided ones than the rulings entered (each ruling is one received dispute; one whose report
@@ -1415,6 +1429,8 @@ def ard_seller_activity() -> None:
     # the count names the sample deals itself, so an answer that repeats it says so too (#814)
     samples = _card_samples(sel.name, card, at)
     print(f"your History card{when}: {screens.card_line(card, own=True, samples=samples)}")
+    if _disputes_not_on_card(sel.party, card):
+        print("  " + screens.DISPUTE_NOT_ON_CARD)
     if at and any(_later(stamp, at) for stamp in shown):
         # a ruling entered after the card's checkpoint: the card cannot count it yet (#474); said here so the agent
         # never explains the difference with a cause no tool gave
@@ -1613,6 +1629,8 @@ def ard_show_card() -> None:
     samples = _card_samples(ROLE, card, as_of["anchor_time"]) if ROLE in SELLERS else None
     print("  " + screens.card_line(card, own=True, samples=samples))
     if ROLE in SELLERS:
+        if _disputes_not_on_card(p, card):
+            print("  " + screens.DISPUTE_NOT_ON_CARD)
         print("  " + screens.own_sample_note(ROLE, flow.deals_made(p), _real(), counted=samples is not None))
         return
     s = session()

@@ -152,6 +152,11 @@ def stop(name: str) -> str:
     return name if name.endswith(".") else name + "."
 
 
+#: Under a seller's own card line, when it has kept a dispute the card does not count yet (#826): the card's "0 open"
+#: is not the dispute it already holds, said by the tool so its owner never reads a disputed deal as undisputed.
+DISPUTE_NOT_ON_CARD = "You have received a dispute that this card does not count yet."
+
+
 def card_line(card: dict, own: bool = False, samples: tuple[int, dict | None] | None = None) -> str:
     """A card's counts in words: deals counted, how many did not hold, any still open, and the disputes others raised
     about the holder (decided against it, of those decided; open).
