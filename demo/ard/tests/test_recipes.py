@@ -196,7 +196,7 @@ def test_a_seller_writes_amounts_and_names_as_the_tools_do():
 def test_both_sellers_first_answers_are_asked_for_the_same_facts():
     # #827 (the PR 825 hand run, step 7): Kestrel's first answer gave its publish time and its card's as-of time,
     # Alder's neither. Both windows now open with one prompt, which asks the first reply for both times as the tools'
-    # lines give them, and for the line that says the card does not count a dispute yet (#826).
+    # lines give them, and every reply that gives the card with its as-of time for that time (#826).
     prompts = {role: _recipe(ow.link(role, "fake"))["prompt"] for role in ("alder", "kestrel")}
     assert prompts["alder"] == prompts["kestrel"] == ow.SELLER_PROMPT
     assert ow.SELLER_PROMPT.startswith("Call ard_seller_activity to show me what has happened, and my History card. ")
