@@ -281,14 +281,36 @@ class Weekly(unittest.TestCase):
         self.assertEqual((done["rated"], done["frame"]), (3, 4))
 
     def test_a_capsule_under_the_manifest_id_with_no_manifest_in_it_is_refused(self):
+        # Under the id with the pack's digest, or the one before #841 without it.
         self.daily("a", OCT)
+        clean = self.shelf()
+        for action_id in (f"urn:evidencebook-skills:sample-manifest:pack-a/v1:{WEEK}:{'a' * 64}",
+                          f"urn:evidencebook-skills:sample-manifest:pack-a/v1:{WEEK}"):
+            with self.subTest(action_id=action_id):
+                state = json.loads(json.dumps(clean))
+                state["profile_book"].append({"capsule_id": "7" * 64, "kind": "capsule", "committed_at": NOW,
+                                              "action_id": action_id})
+                self.state.write_text(json.dumps(state))
+                refused = self.weekly("a", code=2)
+                self.assertIn("is not its sample manifest", refused["evidence_unavailable"])
+                self.assertEqual(self.own("sample-manifest/v1"), [])
+
+    def test_a_selected_report_whose_case_moved_to_another_week_is_refused(self):
+        # A backfill gave a sampled case an earlier first source row: its report is no longer the week's.
+        self.daily("a", OCT)
+        paused = self.weekly("a")
+        keys = sorted(self.packets(paused))
+        case = self.reports()[self.report_of(paused, keys[0])]["case_id"]
         state = self.shelf()
-        state["profile_book"].append({"capsule_id": "7" * 64, "kind": "capsule", "committed_at": NOW,
-                                      "action_id": f"urn:evidencebook-skills:sample-manifest:pack-a/v1:{WEEK}:{'a' * 64}"})
+        book = next(b for b in state["books"].values()
+                    if any(r.get("body", {}).get("case_id") == case for r in b))
+        for r in book:
+            if r["kind"] == "import":
+                r["source_earliest"] = "2026-10-20T10:00:00Z"
         self.state.write_text(json.dumps(state))
-        refused = self.weekly("a", code=2)
-        self.assertIn("is not its sample manifest", refused["evidence_unavailable"])
-        self.assertEqual(self.own("sample-manifest/v1"), [])
+        refused = self.resume("a", [{"packet_id": k, "rating": "met"} for k in keys], code=2)
+        self.assertIn("no longer of", refused["evidence_unavailable"])
+        self.assertEqual(self.own("human-rating/v1"), [])
 
     def test_ratings_with_no_sealed_sample_are_refused(self):
         self.daily("a", OCT)
