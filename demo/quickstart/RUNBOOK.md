@@ -34,6 +34,9 @@ Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): ever
 f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && /bin/bash "$f"
 ```
 
+This runs a script from the `main` branch of this repository; read it first at
+[`setup.sh`](setup.sh) if you want to.
+
 On a machine that already has `~/outcome-report/evidencebook-skills`, this
 runs the same set-up:
 
@@ -56,7 +59,7 @@ environment, `.venv`, with the packages the scripts import (`pyyaml`,
 
 Type the two lines step 1 printed, in this terminal and in every new one you
 use for the steps below (a script cannot change the folder or `PATH` of the
-terminal that ran it). The second line puts `capsulectl` on your `PATH`, behind
+terminal that ran it). The second line puts `capsulectl` on your `PATH`, after
 the checkout's own Python:
 
 ```

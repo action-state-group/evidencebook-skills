@@ -74,7 +74,7 @@ checkout_step() {
   if [[ $want =~ ^[0-9a-f]{40}$ ]]; then
     git -C "$SKILLS" cat-file -e "$want^{commit}" 2>/dev/null || git -C "$SKILLS" fetch -q origin "$want" 2>/dev/null \
       || stop "could not get commit $want from $REPO_URL: it has no such commit, or the network is down."
-    [ "$(git -C "$SKILLS" cat-file -t "$want")" = commit ] || stop "QUICKSTART_REF=$want is not a commit (a tag's id is not taken)."
+    [ "$(git -C "$SKILLS" cat-file -t "$want")" = commit ] || stop "QUICKSTART_REF=$want is not a commit. Give a full commit id or a branch name (tags are not accepted)."
     target=$want
   else
     git check-ref-format --branch "$want" >/dev/null 2>&1 && [ "${want#-}" = "$want" ] \
