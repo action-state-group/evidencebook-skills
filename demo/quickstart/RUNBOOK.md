@@ -28,7 +28,7 @@ and it takes the current `main` of this repository. If a step fails on a
 release newer than the one this page was last run on, say so in an issue on
 this repository instead of trying an older release by hand.
 
-Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 works as written and all four pages verify. Step 6's `book window init --period none` came after that run (#842) and has not been run by hand on a release yet. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 works as written and all four pages verify. Step 6's `book window init --period none` (#842) was run by hand on v0.1.4 the same day, with steps 1 to 3 and 6 to 9 on a fresh setup: it prints the lines shown. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Set up, once
 
@@ -185,16 +185,20 @@ $ capsulectl store init --profile tau2
 
 `book window init --period none` gives the profile's own store one book for
 its whole history, with no window, and the choice is fixed for the store.
-Run it before `store init`, which then creates the store's files, on a store
-directory `store init` has not set up before (on one it has, `window init`
-refuses: the profile already has a book store). Without it, `store init` splits
-the store by calendar month, and the weekly blind check
+Run it before `store init`, which then creates the store's files. Without it,
+`store init` splits the store by calendar month, and the weekly blind check
 (`skills/weekly-blind-expert`), which seals its records and closes each week in
 this store, refuses a store split by window (on month windows a week across two
-months could never close). The conversations
-in the next step do not go to the profile's own store: each goes to a case book
-of its own on the profile's **case shelf** (`book/cases.db` under the store),
-an ordinary shelf that is not windowed.
+months could never close). The conversations in the next step do not go to the
+profile's own store: each goes to a case book of its own on the profile's
+**case shelf** (`book/cases.db` under the store), an ordinary shelf that is not
+windowed.
+
+`book window init` runs once per store: run again, or on a store `store init`
+has already set up, it refuses (`this profile already has a book store`), while
+`store init` runs again without harm. To start the store over, remove `./store`
+and run the last two commands again (`profile create` refuses a name it
+already has).
 
 This guide does not run the weekly blind check. When you run it on this
 profile, run it once per pack, each with its own `--out`: steps 8 and 9 judge two
