@@ -205,6 +205,6 @@ def test_both_sellers_first_answers_are_asked_for_the_same_facts():
     # Codex (plan review): a later card answer (Run 8) keeps the as-of time and the not-counted-yet line, before any count
     # and only where a tool's line gives that time (a page tool gives none: Codex, PR round 1)
     assert ("When a tool's line gives my History card with the time it is as of, your reply says that time, and when a "
-            "tool's line says the card does not count a dispute or ruling yet, it says that before any count; a count that "
+            "tool's line says the card does not count a ruling yet, it says that before any count; a count that "
             "does not fit in your two sentences stays in the tool's lines.") in ow.SELLER_PROMPT
     assert ow.PARTIES["alder"]["prompt"] is ow.PARTIES["kestrel"]["prompt"]
