@@ -132,6 +132,13 @@ PYEOF
     >"$work/$name.dom" 2>"$work/chrome-$name.log" || true
   [[ -s "$work/$name.dom" ]] || fail "$name: Chrome wrote no DOM for the page"
   page_text "$work/$name.dom" >"$work/$name.txt"
+  read -r nb nc < <(carried "./$name/work/bundle.json" "$payloads") || fail "$name: the bundle's case bundles"
+  [[ "$nb" -eq "$count" ]] || fail "$name: the bundle holds $nb case bundles, not $count"
+  if [[ "$payloads" == none ]]; then
+    [[ "$nc" -eq 0 ]] || fail "$name: $nc case bundles carry the conversation text, sealed with --payloads none"
+  else
+    [[ "$nc" -eq "$count" ]] || fail "$name: the conversation text is in $nc of $count case bundles"
+  fi
   c=$({ grep -o "its conversation text is not in this copy" "$work/$name.txt" || true; } | wc -l | tr -d ' ')
   if [[ "$payloads" == none ]]; then
     [[ "$c" -eq "$count" ]] || fail "$name: the page lists $c withheld case lines, not $count"
@@ -140,6 +147,32 @@ PYEOF
     n=$({ grep -o "case urn:tau2:airline:[^ ]*: [0-9]* records" "$work/$name.txt" || true; } | wc -l | tr -d ' ')
     [[ "$n" -eq "$count" ]] || fail "$name: the page lists $n case lines, not $count"
   fi
+}
+
+# carried BUNDLE PAYLOADS: "<case bundles> <cases whose own first customer message is in the bundle's payload for it>";
+# fails if any case bundle was sealed with other payloads than PAYLOADS
+carried() {
+  python3 - "$1" "$RESULTS" "$2" <<'PYEOF'
+import base64, json, re, sys
+bundle, results, want = sys.argv[1], sys.argv[2], sys.argv[3]
+b = json.load(open(bundle))
+payloads = b.get("extensions", {}).get("evidencebook/payloads", {})
+sims = {(str(s["task_id"]), int(s.get("trial", 0))): s for s in json.load(open(results))["simulations"]}
+cases = [v["agent_input"]["statement"] for v in b["disclosures"].values()
+         if isinstance(v, dict) and v.get("agent_input", {}).get("record_type") == "case_bundle"]
+carried = 0
+for st in cases:
+    if st.get("payloads") != want:
+        sys.exit(f"{st['case']}: sealed with payloads {st.get('payloads')}, not {want}")
+    body = payloads.get(st["bundle_digest"])
+    pad = "=" * (-len(body or "") % 4)
+    text = (base64.urlsafe_b64decode(body + pad) if "-" in body or "_" in body else base64.b64decode(body + pad)).decode("utf-8", "replace") if body else ""
+    task, trial = re.fullmatch(r"urn:tau2:airline:task-(\d+):trial-(\d+)", st["case"]).groups()
+    first = next(m["content"] for m in sims[(task, int(trial))]["messages"] if m["role"] == "user" and m.get("content"))[:40]
+    if first in text or json.dumps(first)[1:-1] in text:
+        carried += 1
+print(len(cases), carried)
+PYEOF
 }
 
 # page_text DOMFILE: the page's visible text
