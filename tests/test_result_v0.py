@@ -822,12 +822,21 @@ class MergeAppliesFrom(_Contracts):
 
     def test_an_invented_date_on_an_undated_requirement_of_a_published_contract_is_refused(self):
         other = "policy_compliance.within_fare_rules"
-        doc = self.day("2027-12-01T00:00:00Z", ref=self.contract({DATED: EFFECTIVE}))
+        ref = self.contract({DATED: EFFECTIVE})
+        doc = self.day("2027-12-01T00:00:00Z", ref=ref)
         for c in doc["claims"]:
             if c["requirement_ref"] == other:
                 c["applies_from"] = "2027-12-02"
         with self.assertRaisesRegex(RollupError, f"{other}.*do not carry the date the published contract"):
             merge_result_v0_documents([doc], "t", "2027-12-01T00:00:00Z")
+        # A malformed ref, or an unpublished version of a dated contract, is refused before the
+        # fallback below applies.
+        id_ = ref.partition("@")[0]
+        for bad in (f"{id_}@1@2", f"{id_}@2"):
+            for c in doc["claims"]:
+                c["contract_ref"] = bad
+            with self.assertRaisesRegex(RollupError, "not published|<id>@<version>", msg=bad):
+                merge_result_v0_documents([doc], "t", "2027-12-01T00:00:00Z")
         # A contract that is not published here has no dates to hold the claims to: they only agree.
         for c in doc["claims"]:
             c["contract_ref"] = "not-published@1"

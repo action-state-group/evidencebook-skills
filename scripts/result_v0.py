@@ -712,9 +712,11 @@ def merge_result_v0_documents(docs, title, generated_at):
     # Where the contract is published here, every claim carries exactly the date it gives the
     # requirement, or none where it gives none: a Result built before its claims copied the date
     # would count a requirement not yet in force as in force, and an invented date the reverse.
-    published = {ref: contract_dates(ref) for ref in contract_refs if is_published(ref)}
+    # contract_dates refuses a malformed ref, and any unpublished version of a dated contract, for
+    # every ref before the fallback for an unpublished one applies.
+    published = {ref: contract_dates(ref) for ref in contract_refs}
     stale = sorted(req for (ref, req), seen in dates.items()
-                   if ref in published and seen != {published[ref].get(req)})
+                   if is_published(ref) and seen != {published[ref].get(req)})
     if stale:
         raise RollupError(f"claims of requirement(s) {stale!r} do not carry the date the published contract gives "
                           "them (applies_from): rebuild the older document(s) from their reports")
