@@ -279,10 +279,34 @@ def build_spec_document(spec, args, final, records, conversations):
         raise EvidenceUnavailable(str(e)) from e
     if args.date not in docs:
         raise EvidenceUnavailable(f"report spec {spec['id']}: no claim reads these cases")
-    document = docs[args.date]
+    document = cite_examined_conversations(spec, docs[args.date], rows)
+    uncited = set(records) - {e.get("digest") for c in document["claims"] for e in c.get("evidence") or []}
+    if uncited:
+        raise EvidenceUnavailable(f"report spec {spec['id']}: no claim cites {len(uncited)} of the selection's "
+                                  "conversations, and a Result over a case set must cite every case")
     group = next(g for g in groups if g["day"] == args.date)
     document["view"]["title"] = args.title or report_spec.render_title(spec, args.period_label, group["metrics"])
     return cite_conversation_bundles(document, records, final["set"]), group
+
+
+def cite_examined_conversations(spec, document, rows):
+    """A forall claim over a case set cites every conversation of its source, the ones its `where` set
+    aside included: each was examined to decide the claim did not apply to it (report_spec's own
+    out_of_scope rule cites what was examined the same way). Over one book report_spec cites only the rows
+    the claim checked; a case set's Result must cite every case (evidencebook report/caseset.go), and a
+    conversation a `where` set aside on every claim would otherwise be cited by none."""
+    doc = copy.deepcopy(document)
+    by_id = {c["id"]: c for c in spec["claims"]}
+    for claim in doc["claims"]:
+        source = by_id.get(claim.get("requirement_ref"), {})
+        if source.get("kind") != "forall":
+            continue
+        cited = [e.get("digest") for e in claim.get("evidence") or []]
+        extra = sorted(report_spec._cited(rows.get(source["source"], [])) - set(cited))
+        claim["evidence"] = (claim.get("evidence") or []) + [_digest_ref(d) for d in extra]
+        if isinstance(claim.get("presentation"), dict):
+            claim["presentation"]["evidence"] = copy.deepcopy(claim["evidence"])
+    return doc
 
 
 def cite_conversation_bundles(document, records, set_id):

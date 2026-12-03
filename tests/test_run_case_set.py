@@ -632,6 +632,48 @@ class NoJudgeSpec(unittest.TestCase):
         self.assertIn("only group_by: day", log["evidence_unavailable"])
         self.assertEqual(self.load()["seal_args"], [], "refused before anything is sealed")
 
+    def test_a_conversation_every_where_sets_aside_is_still_cited(self):
+        # agent-activity-starter's three claims each set aside a conversation that made no tool call; the
+        # third conversation here made none, and a case-set Result must still cite it
+        self.spec = ROOT / "scripts" / "specs" / "agent-activity-starter.yaml"
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 0, log)
+        st = self.load()
+        doc = st["results"][0]
+        bundles = set(st["bundles"])
+        for claim in doc["claims"]:
+            cited = {e["digest"] for e in claim["evidence"]}
+            self.assertEqual(len(cited & bundles), 3, f"{claim['id']} cites every conversation it examined")
+            self.assertEqual(claim["presentation"]["evidence"], claim["evidence"])
+
+    def test_a_case_no_claim_cites_is_refused_before_the_result(self):
+        spec = self.dir / "filtered.yaml"
+        spec.write_text("""spec_version: report-spec/v1
+id: filtered-only
+version: 1
+title: "filtered"
+group_by: day
+sources:
+  - name: tasks
+    kind: case
+metrics:
+  - name: busy
+    source: tasks
+    op: count
+    where: "tool_call_count > 0"
+claims:
+  - id: some_busy
+    kind: threshold
+    metric: busy
+    op: ">="
+    value: 1
+""")
+        self.spec = spec
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 2, log)
+        self.assertIn("must cite every case", log["evidence_unavailable"])
+        self.assertEqual(self.load()["results"], [], "no Result is built")
+
     def test_cite_conversation_bundles_refuses_a_record_outside_the_set(self):
         doc = {"claims": [{"id": "x", "evidence": [{"digest_alg": "SHA-256", "digest": "c" * 64}]}],
                "coverage_report": {}}

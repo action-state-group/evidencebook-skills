@@ -219,9 +219,9 @@ Shipped: `capsulectl book result build`, `report build --seal`, `report check` o
 evidencebook main (not yet in a capsulectl-book release); `evidencebook/report` v0.2.0
 with `View.Wording` and `View.ContractReport`; the judged packs above with their judges;
 the Mesh inference-deals pack (`scripts/evaluators/inference_deals.py`, no judge, run end
-to end by `tests/fresh_env_deals.sh`); `scripts/report.sh --seal`, `scripts/packs.py` and
-`scripts/narration_check.py`, run end to end by `tests/fresh_env_report.sh` (its sealed
-page through `scripts/run_case_set.py --seal` over case books).
+to end by `tests/fresh_env_deals.sh`, which also runs `scripts/report.sh --seal`);
+`scripts/run_case_set.py --seal` over case books, `scripts/packs.py` and
+`scripts/narration_check.py`, run end to end by `tests/fresh_env_report.sh`.
 Not yet: a Muse personal-deals pack; the standard History card
 derivation; the ad-hoc report path. The skill states each gap to the person instead of
 working around it.
