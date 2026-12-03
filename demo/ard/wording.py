@@ -31,11 +31,11 @@ DEAL_STILL_OPEN = "still open to dispute"
 DISPUTE_DAYS = 7
 
 
-#: Where a card's count leaves out the operator's sample deals (#814, #816): said after the real deals' count, in the
-#: received card page's words ("Plus {n} sample deals, listed below and not counted", less "listed below", which a chat
-#: line has no list for), with who made them, so a reply that repeats the count says that too.
+#: Where a card's count leaves out the operator's sample deals (#814, #816): inside the real deals' count sentence, in
+#: the received card page's words ("Plus {n} sample deals, listed below and not counted", less "listed below", which a
+#: chat line has no list for), with who made them, so a reply that repeats the count sentence says both.
 def sample_deals_not_counted(n: int) -> str:
-    return f"Plus {n} sample deal{'' if n == 1 else 's'} the operator made before this run, not counted above."
+    return f"(plus {n} sample deal{'' if n == 1 else 's'} the operator made before this run, not counted)"
 
 
 #: A card whose outcome counts mix sample and real deals in a way nobody can split (pages.real_counts gives None): the

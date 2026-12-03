@@ -76,7 +76,7 @@ def test_the_page_says_the_samples_held_exactly_when_the_rule_splits_the_card(he
 def test_the_reported_eleven_deal_card_counts_its_one_real_deal_and_the_samples_apart():
     real = pages.real_counts(card(), AS_OF, 10, T)
     assert screens.card_line(card(), samples=(10, real)) == (
-        "1 deal, 1 didn't go as agreed. Plus 10 sample deals the operator made before this run, not counted above. "
+        "1 deal, 1 didn't go as agreed (plus 10 sample deals the operator made before this run, not counted). "
         "Disputes others raised about it: 1 decided against it, of 1 decided; 0 open.")
 
 
@@ -91,14 +91,14 @@ def test_an_older_card_with_a_sample_count_and_no_outcome_counts_says_no_count()
 def test_a_card_of_samples_only_says_no_deals_yet_and_the_samples():
     c = card(of=10, held=10, dnh=0, against=0)
     assert screens.card_line(c, samples=(10, pages.real_counts(c, AS_OF, 10, T))) == (
-        "No deals yet, and no disputes. Plus 10 sample deals the operator made before this run, not counted above.")
+        "No deals yet (plus 10 sample deals the operator made before this run, not counted), and no disputes.")
 
 
 def test_a_deal_waiting_for_a_time_stamp_is_still_said_beside_the_samples():
     c = card(of=10, held=10, dnh=0, against=0, waiting=1)
     assert screens.card_line(c, samples=(10, pages.real_counts(c, AS_OF, 10, T))) == (
-        "No deals counted yet: 1 deal waiting for a time-stamp, and no disputes. "
-        "Plus 10 sample deals the operator made before this run, not counted above.")
+        "No deals counted yet: 1 deal waiting for a time-stamp (plus 10 sample deals the operator made before this run, "
+        "not counted), and no disputes.")
     assert screens.card_line(c, samples=(10, None)) == (
         "Outcome counts not shown: this history includes 10 sample deals the operator made before this run. "
         "1 more deal not counted yet: waiting for a time-stamp. Disputes others raised about it: 0 decided against it, "
@@ -108,7 +108,7 @@ def test_a_deal_waiting_for_a_time_stamp_is_still_said_beside_the_samples():
 def test_a_sellers_own_count_names_its_samples_and_who_made_them():
     c = card(of=16, held=16, dnh=0, against=0)
     assert screens.card_line(c, own=True, samples=(15, pages.real_counts(c, AS_OF, 15, T))) == (
-        "1 deal · you fell short on none. Plus 15 sample deals the operator made before this run, not counted above. "
+        "1 deal · you fell short on none (plus 15 sample deals the operator made before this run, not counted). "
         "Disputes others raised about you: 0 decided against you, of 0 decided; 0 open.")
 
 
@@ -119,7 +119,7 @@ def test_without_a_sample_count_the_line_is_todays(samples):
 
 
 def test_the_words_are_wordings():
-    assert wording.sample_deals_not_counted(1) == "Plus 1 sample deal the operator made before this run, not counted above."
+    assert wording.sample_deals_not_counted(1) == "(plus 1 sample deal the operator made before this run, not counted)"
     assert wording.outcomes_not_shown(1).endswith("includes 1 sample deal the operator made before this run")
 
 
@@ -160,8 +160,8 @@ def _history(monkeypatch, tmp_path, entry, marker=str(T - 3600)):
 
 def test_marys_chat_counts_a_seeded_sellers_card_as_her_page_does(monkeypatch, tmp_path):
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"})
-    assert ("History card: 1 deal, 1 didn't go as agreed. Plus 10 sample deals the operator made before this run, "
-            "not counted above.") in out, out
+    assert ("History card: 1 deal, 1 didn't go as agreed (plus 10 sample deals the operator made before this run, "
+            "not counted).") in out, out
     assert "11 deals" not in out
 
 
@@ -172,7 +172,7 @@ def test_marys_chat_says_no_count_for_a_card_older_than_the_seeds_held_from_time
 
 def test_a_hosted_sellers_card_keeps_todays_count(monkeypatch, tmp_path):
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print", "hosted": True})
-    assert "History card: 11 deals, 1 didn't go as agreed." in out and "Plus 10 sample deals" not in out
+    assert "History card: 11 deals, 1 didn't go as agreed." in out and "plus 10 sample deals" not in out
 
 
 # -- a seller's own card (#814) ---------------------------------------------------------------------------
@@ -190,7 +190,25 @@ def test_a_sellers_own_card_line_names_its_sample_deals(monkeypatch, tmp_path):
     monkeypatch.setattr(flow, "deals_made", lambda party: 0)
     out = ds.ard_show_card()
     assert out.splitlines()[1].strip() == (
-        "No deals yet, and no disputes. Plus 15 sample deals the operator made before this run, not counted above."), out
+        "No deals yet (plus 15 sample deals the operator made before this run, not counted), and no disputes."), out
+
+
+def test_a_sellers_activity_card_line_names_its_sample_deals(monkeypatch, tmp_path):
+    """The activity tool's own card line (the first answer's), not only ard_show_card's."""
+    import dnsaid
+    from test_seller_voice import _Agent
+    monkeypatch.setenv("ARD_HOME", str(tmp_path))
+    monkeypatch.setenv(dnsaid.ENV_SELLERS, "local")
+    (tmp_path / HELD_FROM).write_text(str(T - 3600))
+    agent = _Agent(tmp_path)
+    (tmp_path / "kestrel").mkdir()
+    monkeypatch.setattr(ds, "ROLE", "kestrel")
+    monkeypatch.setattr(ds, "seller", lambda: agent)
+    monkeypatch.setattr(flow, "read_card", lambda b: (card(of=10, held=10, dnh=0, against=0), {"anchor_time": AS_OF}, None))
+    out = ds.ard_seller_activity()
+    line = next(x for x in out.splitlines() if x.startswith("your History card"))
+    assert line.endswith(": No deals yet (plus 10 sample deals the operator made before this run, not counted), and no "
+                         "disputes."), line
 
 
 # -- #818: opening a card as a page ------------------------------------------------------------------------
@@ -203,6 +221,17 @@ def test_opening_a_sellers_card_as_a_page_names_the_history_step_and_no_assessme
     monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(evidence={}, deals=[]))
     out = ds.ard_open_card_page("kestrel")
     assert out.startswith("REFUSED") and "call ard_show_history first" in out and "ard_assess" not in out
+
+
+def test_a_card_that_was_fetched_and_refused_is_not_sent_back_to_the_fetch(monkeypatch):
+    """Codex round 1: a seller with no card, or one that did not verify, leaves ev.read None; another fetch changes
+    nothing, so the refusal names no next tool."""
+    ev = types.SimpleNamespace(read=None)
+    monkeypatch.setattr(ds, "ROLE", "maya")
+    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(evidence={"kestrel": ev}, deals=[]))
+    out = ds.ard_open_card_page("kestrel")
+    assert out.startswith("REFUSED") and "could not be fetched and checked" in out and "ard_show_history" not in out
+    assert "once more" in ds.ard_open_card_page.__doc__ and "with no further call" in ds.ard_open_card_page.__doc__
 
 
 def test_a_fetched_card_opens_with_the_page_line_alone(monkeypatch, tmp_path):

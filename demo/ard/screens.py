@@ -167,7 +167,7 @@ def card_line(card: dict, own: bool = False, samples: tuple[int, dict | None] | 
         if real is None:  # the page's "Outcome counts not shown": no count of the card's deals can be said
             unsplit = n
         else:
-            o, plus = real, " " + wording.sample_deals_not_counted(n)
+            o, plus = real, " " + wording.sample_deals_not_counted(n)  # inside the count's own sentence (#814)
     r = card.get("disputes", {}).get("received", {})
     b = r.get("by_outcome", {})
     decided = sum(b.get(k, 0) for k in ("for", "against", "split", "no_finding"))
@@ -190,12 +190,12 @@ def card_line(card: dict, own: bool = False, samples: tuple[int, dict | None] | 
         ds = card.get("disputes", {})
         if not any(ds.get(k, {}).get("of", 0) or any(ds.get(k, {}).get("by_outcome", {}).values())
                    for k in ("received", "raised")):
-            return f"{counted}, and no disputes.{plus}"
+            return f"{counted}{plus}, and no disputes."
         left = ""
     else:
         counted = f"{plural(o['of'], 'deal')}{' · ' if own else ', '}{went}"
         left = f" {plural(waiting, 'more deal')} not counted yet: waiting for a time-stamp." if waiting else ""
-    return (f"{counted}.{left}{plus} Disputes others raised about {who}: "
+    return (f"{counted}{plus}.{left} Disputes others raised about {who}: "
             f"{b.get('against', 0)} decided against {who}, of {decided} decided; {b.get('open', 0)} open.")
 
 
