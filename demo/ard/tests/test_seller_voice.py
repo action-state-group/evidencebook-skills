@@ -402,7 +402,10 @@ def test_both_seller_card_tools_give_the_cards_as_of_time_and_the_activity_the_p
     monkeypatch.setattr(flow.ard, "commitment_octets", lambda doc: b"{}")
     agent.advertise()
     agent.party = real
-    agent.say(flow.dispute_line("deal-fedcba9876543210"))  # kept after the card's checkpoint: the card says 0 open
+    agent.party.dir = tmp_path / role
+    agent.party.dir.mkdir()
+    agent._mark("deal-fedcba9876543210", "dispute")  # kept after the card's checkpoint: the card says 0 open
+    agent.say(flow.dispute_line("deal-fedcba9876543210"))
     monkeypatch.setattr(ds, "ROLE", role)
     monkeypatch.setattr(ds, "seller", lambda: agent)
     monkeypatch.setattr(ds, "_own", lambda: (agent.party, agent.label))
@@ -428,3 +431,22 @@ def test_a_sellers_card_with_no_dispute_shows_no_dispute_line(tmp_path, monkeypa
                                                       {"anchor_time": CHECKPOINT}, None))
     out = ds.ard_show_card()
     assert "REFUSED" not in out and "dispute received" not in out, out
+
+
+def test_a_sellers_card_shows_only_its_latest_dispute_it_took(tmp_path, monkeypatch):  # Codex, PR round 4
+    import os
+    agent = _Agent(tmp_path)
+    (tmp_path / "kestrel").mkdir()
+    agent.say("deal agreed: 1,000 msat for 200 badges, dispute received: as the buyer wrote it")  # not a dispute
+    for deal_id, at, value in (("deal-aaaaaaaa00000000", 1_795_000_000, ""), ("deal-bbbbbbbb00000000", 1_795_000_100, ""),
+                               ("deal-cccccccc00000000", 1_795_000_200, "rejected")):
+        agent._mark(deal_id, "dispute", value)
+        os.utime(tmp_path / "kestrel" / "handled" / f"{deal_id}.dispute", (at, at))
+    monkeypatch.setattr(ds, "ROLE", "kestrel")
+    monkeypatch.setattr(ds, "_own", lambda: (agent.party, agent.label))
+    monkeypatch.setattr(flow, "read_card", lambda b: ({"outcomes": {"of": 10, "held": 10, "did_not_hold": 0, "undecided": 0}},
+                                                      {"anchor_time": CHECKPOINT}, None))
+    out = ds.ard_show_card()
+    lines = [line for line in out.splitlines() if "dispute received" in line]
+    assert lines == [f"  {flow._clock(1_795_000_100)}  {flow.dispute_line('deal-bbbbbbbb00000000')}"], out
+    assert "REFUSED" not in out, out
