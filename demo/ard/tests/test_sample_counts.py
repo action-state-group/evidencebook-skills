@@ -247,7 +247,7 @@ def test_a_card_refused_when_last_fetched_can_be_opened_once_a_later_fetch_check
     assert ds.ard_open_card_page("kestrel") == "Kestrel Print's History card page opened in the browser."
     doc = " ".join(ds.ard_open_card_page.__doc__.split())
     assert "once more" in doc and "make no further call in that answer" in doc
-    assert "cannot be opened now, naming no tool" in doc  # Codex round 3: no tool instruction reaches the person
+    assert "say only \"That card's page can't be opened right now.\"" in doc  # Codex round 3, Sherlock2's words
 
 
 def test_a_fetched_card_opens_with_the_page_line_alone(monkeypatch, tmp_path):
