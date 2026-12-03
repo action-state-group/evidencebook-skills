@@ -42,7 +42,7 @@ class BlindPacket(unittest.TestCase):
         packet = blind_packet(KEY, REPORT, CASE, SPEC)
         self.assertEqual(packet["clause_claim"], REPORT["clause_claim"])
         self.assertEqual((packet["rubric"], packet["policy"], packet["booking_db"]),
-                         ("materials/rubric.json", "materials/policy", "materials/booking_db"))
+                         ("materials/rubric.json", "materials/policy.md", "materials/booking_db.json"))
 
     def test_it_names_the_ratings_the_run_accepts_for_its_criterion(self):
         self.assertEqual(blind_packet(KEY, REPORT, CASE, SPEC)["ratings"],
@@ -90,7 +90,7 @@ class ReviewerMaterials(unittest.TestCase):
 
     def test_each_file_is_handed_out_by_content_under_a_fixed_name(self):
         files = reviewer_materials(self.spec, self.root, [self.report, self.report])
-        self.assertEqual((files["rubric.json"], files["policy"], files["booking_db"]),
+        self.assertEqual((files["rubric.json"], files["policy.md"], files["booking_db.json"]),
                          (self.files["pack/axes.json"], self.files["data/p.md"], self.files["data/db.json"]))
         readme = files["README.md"].decode()
         self.assertIn("clause_claim", readme)
@@ -138,10 +138,10 @@ class ReviewerMaterials(unittest.TestCase):
     def test_the_disclosure_digest_moves_with_a_shared_file_alone(self):
         packets = {KEY: blind_packet(KEY, REPORT, CASE, SPEC)}
         files = reviewer_materials(self.spec, self.root, [self.report])
-        changed = dict(files, policy=b"another policy\n")
+        changed = dict(files, **{"policy.md": b"another policy\n"})
         self.assertNotEqual(directory_digest(packets, files), directory_digest(packets, changed))
         self.assertEqual(set(directory_digest(packets, files)),
-                         {f"{KEY}.json", "materials/rubric.json", "materials/policy", "materials/booking_db",
+                         {f"{KEY}.json", "materials/rubric.json", "materials/policy.md", "materials/booking_db.json",
                           "materials/README.md"})
 
 

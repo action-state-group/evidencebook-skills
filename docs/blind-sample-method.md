@@ -137,7 +137,8 @@ Never a score, a rate presented as accuracy, or a rating of the agent.
   and not the role or qualification.
 - A pack whose `disclosure.suppress` names anything (it withholds `agent_input` or
   `agent_output` from disclosures) has no blind packets: `run_weekly.py` refuses it before the
-  sample is sealed, since a blind check needs the whole case and the rule.
-- The packets directory copies the pack's reference files by default. Every pack's are the public
-  tau2 `airline-data/` today; whether a pack whose reference file holds customer or personal data
-  may hand it to an outside reviewer is Steven's rule to make, and no pack needs it yet.
+  sample is sealed, since a blind check needs the whole case and the rule. Such a pack's weeks
+  have no blind check until its `disclosure.suppress` is empty.
+- The run copies every reference file the pack names into the packets directory. Every pack's
+  are the public tau2 `airline-data/` today. Do not run the weekly skill on a pack whose reference
+  file is not public (customer or personal data) until the maintainers set a rule for that case.

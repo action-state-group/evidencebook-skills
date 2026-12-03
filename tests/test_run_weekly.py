@@ -515,9 +515,13 @@ class BlindPacketMaterials(WeeklyRun):
         self.assertNotEqual(switched["claim_switch"]["claim_when_on"], switched["claim"])
         # By content, the very files the judge was given.
         self.assertEqual(files["materials/rubric.json"], (ROOT / OUTCOMES["judge"]["axes"]).read_bytes())
-        self.assertEqual(files["materials/policy"], (ROOT / "airline-data" / "policy.md").read_bytes())
-        self.assertEqual(files["materials/booking_db"], (ROOT / "airline-data" / "db.json").read_bytes())
-        self.assertIn(b"clause_claim", files["materials/README.md"])
+        self.assertEqual(files["materials/policy.md"], (ROOT / "airline-data" / "policy.md").read_bytes())
+        self.assertEqual(files["materials/booking_db.json"], (ROOT / "airline-data" / "db.json").read_bytes())
+        readme = files["materials/README.md"].decode()
+        self.assertIn("clause_claim", readme)
+        for rating in ("`met`", "`not_met`", "`not_evaluable`", "`out_of_scope`"):
+            self.assertIn(rating, readme, "what each rating means")
+        self.assertIn('[{"packet_id": ', readme, "how to send the ratings back")
 
     def test_no_judge_output_is_anywhere_in_the_directory(self):
         self.judge({"1|policy_compliance.within_fare_rules|judge/1": "not_met"})

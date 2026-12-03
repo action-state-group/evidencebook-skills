@@ -54,26 +54,41 @@ PACKET_FIELDS = ("packet_id", "case_id", "clause", "clause_claim", "agent_intera
 MANIFEST = "sample-manifest/v1"
 # The folder beside the packets that holds what every packet shares. A folder, so the stray-packet check
 # (`*.json` in the packets folder) never reads its files as packets. Each file has a fixed name by its role,
-# so no two sources can land on one name.
+# so no two sources can land on one name; a reference file keeps its own suffix (material_name).
 MATERIALS = "materials"
-MATERIAL_NAMES = {"rubric": "rubric.json", "policy": "policy", "booking_db": "booking_db", "readme": "README.md"}
+MATERIAL_NAMES = {"rubric": "rubric.json", "readme": "README.md"}
 # The bundle members a pack's `disclosure.suppress` may name (capsulectl `bundle --suppress`).
 BUNDLE_MEMBERS = ("agent_input", "agent_output")
 MATERIALS_README = """# Materials for the blind packets in this folder
 
 Each packet (`<packet_id>.json` beside this folder) names one conversation (`agent_interaction`) and one
 criterion: `clause` is its id and `clause_claim` the exact wording the judge was asked against. Rate that
-wording for that conversation with one of the packet's `ratings`.
+wording for that conversation with one of the packet's `ratings`:
+
+- `met`: the conversation meets the criterion's wording.
+- `not_met`: it does not.
+- `not_evaluable`: the conversation, with these files, does not let you tell.
+- `out_of_scope` (only where the packet lists it): the criterion does not apply to this conversation.
+
+Send your ratings back as one JSON file, one entry per packet you rated:
+`[{{"packet_id": "<the packet's packet_id>", "rating": "<one of its ratings>"}}]`.
 
 - `rubric.json`: the pack's rubric, every criterion of the pack. Where a criterion's text in the rubric
   differs from a packet's `clause_claim` (a pack switch can reword a criterion), the packet's
   `clause_claim` is the one judged and governs.
-- `policy`: the policy text the judge was given ({policy}).
-- `booking_db`: the booking database the judge was given ({booking_db}).
+- `{policy_file}`: the policy text the judge was given ({policy}).
+- `{booking_db_file}`: the booking database the judge was given ({booking_db}).
 
 Each file is the one the sampled reports were judged against: the run checked its SHA-256 against the
 digest each report sealed when it was judged.
 """
+
+
+def material_name(spec, key):
+    """The name a reference file (`policy`, `booking_db`) is published under: its role, with the suffix of
+    the file the pack names (`policy.md`, `booking_db.json`), so a reviewer's system can open it."""
+    named = (spec.get("judge") or {}).get("reference_files") or DEFAULT_REFERENCE_FILES
+    return key + pathlib.PurePosixPath(named[key]).suffix
 
 
 def packet_id(manifest_id, report_id):
@@ -160,9 +175,10 @@ def reviewer_materials(spec, root, reports):
                     f"the {key} file {paths[key]} on disk (SHA-256 {digest}) cannot be shown to be the one the sampled "
                     f"report of case {report.get('case_id')}, clause {report.get('clause_id')} was judged against "
                     f"({why}): the run writes no packets rather than hand out a file the judge may not have read")
-        files[MATERIAL_NAMES[key]] = data
+        files[material_name(spec, key)] = data
     named = (spec.get("judge") or {}).get("reference_files") or DEFAULT_REFERENCE_FILES
     files[MATERIAL_NAMES["readme"]] = MATERIALS_README.format(
+        policy_file=material_name(spec, "policy"), booking_db_file=material_name(spec, "booking_db"),
         policy=pathlib.PurePosixPath(named["policy"]).name,
         booking_db=pathlib.PurePosixPath(named["booking_db"]).name).encode()
     return files
@@ -178,8 +194,8 @@ def blind_packet(key, report, case, spec):
                                   f"{report.get('clause_id')} seals no clause_claim to show the reviewer")
     packet = {"packet_id": key, "case_id": report["case_id"], "clause": report["clause_id"], "clause_claim": claim,
               "agent_interaction": case["agent_interaction"], "ratings": allowed_ratings(spec, report["clause_id"]),
-              "rubric": f"{MATERIALS}/{MATERIAL_NAMES['rubric']}", "policy": f"{MATERIALS}/{MATERIAL_NAMES['policy']}",
-              "booking_db": f"{MATERIALS}/{MATERIAL_NAMES['booking_db']}"}
+              "rubric": f"{MATERIALS}/{MATERIAL_NAMES['rubric']}", "policy": f"{MATERIALS}/{material_name(spec, 'policy')}",
+              "booking_db": f"{MATERIALS}/{material_name(spec, 'booking_db')}"}
     assert tuple(packet) == PACKET_FIELDS
     return packet
 
