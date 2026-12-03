@@ -120,29 +120,46 @@ def appends_adjudications(capsulectl):
     """Whether this capsulectl has `book record append adjudication` (evidencebook#1283). One without it
     prints the parent's help for `adjudication --help` and exits 0 (capsulectl-book 36ce461), so the
     probe looks for the kind's own flag in the help's flag list: a parent's help that lists the kind
-    names the flag only inside the kind's one-line description."""
+    names the flag only inside the kind's one-line description. A probe that fails (a plugin that does
+    not load, say) stops the run (EvidenceUnavailable): it is never read as an older capsulectl."""
     probe = subprocess.run([capsulectl, "book", "record", "append", "adjudication", "--help"],
                            capture_output=True, text=True)
-    return probe.returncode == 0 and re.search(r"^\s+--rating-capsule-id\s", probe.stdout, re.M) is not None
+    if probe.returncode != 0:
+        raise capsulectl_calls.EvidenceUnavailable(
+            f"capsulectl book record append adjudication --help exited {probe.returncode}: {probe.stderr.strip()}")
+    return re.search(r"^\s+--rating-capsule-id\s", probe.stdout, re.M) is not None
 
 
-def plan_book(run, capsulectl, profile, appended):
-    """(book_id, through_seq, held elsewhere) for the dataset plan: the book `book result build` runs over,
-    which is the profile's current window (`book window list`, oldest first: the last) or, for a store not
-    split by window, the one book its appends name; through_seq is the highest seq of the rows `appended`
-    (each append's printed result) in that book. A repeated row is returned where it was first sealed,
-    which can be an earlier window (evidencebook capsulectl/internal/book/record.go heldRow): such rows are
-    counted, never mixed into through_seq, since a plan reads one book (resultplan.go). book_id is None
-    when no row is in that book. `book window list` exits non-zero on a store not split by window."""
-    listed = run(capsulectl, "book", "window", "list", "--profile", profile, check=False) or {}
-    windows = listed.get("windows") if isinstance(listed, dict) else None
-    if windows:
-        book = windows[-1]["log_id"]
-    else:
+def current_book(capsulectl, profile):
+    """The book `book result build` writes into and a dataset plan must read (evidencebook
+    capsulectl/internal/book/resultplan.go): the profile's newest window (`book window list` lists
+    them oldest first), or None for a store not split by window, which has one book. Any other
+    failure stops the run (EvidenceUnavailable), as scripts/run_weekly.py `windowed` does."""
+    proc = subprocess.run([capsulectl, "book", "window", "list", "--profile", profile], capture_output=True, text=True)
+    if proc.returncode != 0:
+        if "not split by window" in proc.stderr + proc.stdout:
+            return None
+        raise capsulectl_calls.EvidenceUnavailable(
+            f"capsulectl book window list exited {proc.returncode}: {proc.stderr.strip()}")
+    try:
+        return json.loads(proc.stdout)["windows"][-1]["log_id"]
+    except (ValueError, KeyError, IndexError, TypeError) as e:
+        raise capsulectl_calls.EvidenceUnavailable(f"capsulectl book window list printed no newest window: {e}") from e
+
+
+def plan_book(current, appended):
+    """(book_id, through_seq, held elsewhere) for the dataset plan, given `current` (current_book) and the
+    rows `appended` (each append's printed result): through_seq is the highest seq of the rows in that book,
+    or in the one book a store not split by window has. A repeated row is returned where it was first
+    sealed, which can be an earlier window (evidencebook capsulectl/internal/book/record.go heldRow): such
+    rows are counted, never mixed into through_seq, since a plan reads one book. book_id is None when no row
+    is in that book."""
+    book = current
+    if book is None:
         books = {a["book_id"] for a in appended}
         if len(books) > 1:
             raise capsulectl_calls.EvidenceUnavailable(
-                f"the calendar rows were appended to {len(books)} books and this store lists no window to choose one by")
+                f"the calendar rows were appended to {len(books)} books of a store with no window")
         book = next(iter(books), None)
     here = [a["seq"] for a in appended if a["book_id"] == book]
     return (book if here else None), (max(here) if here else None), len(appended) - len(here)

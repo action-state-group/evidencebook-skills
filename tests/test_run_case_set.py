@@ -965,6 +965,10 @@ class RegradeRows(ShelfFixture):
         self.assertEqual([r[2]["rating_capsule_id"] for r in rows], ["g1", "g4", "g5"],
                          "a rated_at is placed on its UTC day: 00:30+01:00 is the 1st")
         self.assertEqual(counts, {"left_out": 2, "outside_window": 0})
+        for bad in (None, "yesterday", "2026-12-01T09:30:00"):
+            with self.assertRaises(EvidenceUnavailable, msg=bad):
+                run_case_set.adjudication_rows([("judged", "g", {"label": "met", "rated_at": bad})],
+                                               {"judged": "met"}, "2026-11-30", "2026-12-01")
 
     def test_a_capsulectl_without_the_kind_builds_the_case_calendar_and_says_why(self):
         code, log = self.run_case_set("first")

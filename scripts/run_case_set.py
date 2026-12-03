@@ -77,7 +77,7 @@ import calibration_claims  # noqa: E402
 import human_rating  # noqa: E402
 import report_spec  # noqa: E402
 from calibration_summary import URN as CALIBRATION_URN  # noqa: E402
-from capsulectl_calls import (EvidenceUnavailable, case_id_of, list_capsules, payload,  # noqa: E402
+from capsulectl_calls import (EvidenceUnavailable, case_id_of, list_capsules, parse_rfc3339, payload,  # noqa: E402
                               provenance_mode_of, run, seal_request)
 from judge_pin import DEFAULT_JUDGE_TIMEOUT, describe_judge, pin_input as build_pin_input  # noqa: E402
 from result_v0 import CASE_SEPARATOR, _digest_ref, report_title, resolve_contract_ref  # noqa: E402
@@ -614,8 +614,15 @@ def adjudication_rows(pairs, verdict_of, first_day, last_day):
         if body.get("label") not in human_rating.COUNTED or verdict_of.get(report) not in human_rating.COUNTED:
             counts["left_out"] += 1
             continue
-        at = body["rated_at"]
-        day = datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(datetime.timezone.utc).date()
+        at = body.get("rated_at")
+        try:
+            when = parse_rfc3339(at)
+            if when.tzinfo is None:  # RFC 3339 always states an offset; a bare time would be read as local
+                raise ValueError("no UTC offset")
+            day = when.astimezone(datetime.timezone.utc).date()
+        except (AttributeError, ValueError) as e:
+            raise EvidenceUnavailable(f"the rating {rating} states no RFC 3339 rated_at ({at!r}), so its re-grade "
+                                      "cannot be put on the calendar") from e
         if not first_day <= day.isoformat() <= last_day:
             counts["outside_window"] += 1
             continue
@@ -668,11 +675,12 @@ def calendar(ctl, args, spec, claims, days, work, set_id, regrades, verdict_of):
     # The plan reads one book, the profile's current one. A repeated row comes back from the book it was first
     # sealed in, an earlier window after a roll; a plan over the current book cannot read it, and a calendar
     # without it would show its day wrongly, so no calendar is drawn then.
-    book_id, through_seq, elsewhere = calendar_rows.plan_book(run, ctl, args.profile, appended)
+    book_id, through_seq, elsewhere = calendar_rows.plan_book(calendar_rows.current_book(ctl, args.profile),
+                                                              appended)
     if elsewhere:
         return None, (f"none drawn: {elsewhere} of this run's {len(appended)} calendar row(s) are held in an earlier "
-                      "window's book, which a plan over the current book cannot read; the page is built without "
-                      "the calendar"), counts
+                      "window's book, which a plan over the current book cannot read, so the Result is built "
+                      "without the calendar"), counts
     plan = calendar_rows.dataset_plan(book_id, through_seq, first_day, last_day, contract_ref, pack)
     path = work / "calendar-plan.json"
     path.write_text(json.dumps(plan, indent=2))
