@@ -65,9 +65,13 @@ def _env(**values: str | None):
                 os.environ[k] = v
 
 
-def _run_main(root: Path, reveal: str | None) -> tuple[int, str, str]:
+def _run_main(root: Path, reveal: str | None,
+              github_actions: str | None = None) -> tuple[int, str, str]:
+    """Run the scanner in process. ``GITHUB_ACTIONS`` is cleared unless given,
+    and restored after, so a run under CI tests the same opt-in as a local one."""
     out, err = io.StringIO(), io.StringIO()
-    with _env(NEUTRALITY_TERMS=TERMS_JSON, NEUTRALITY_REVEAL=reveal):
+    with _env(NEUTRALITY_TERMS=TERMS_JSON, NEUTRALITY_REVEAL=reveal,
+              GITHUB_ACTIONS=github_actions):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = ns.main([str(root)])
     return rc, out.getvalue(), err.getvalue()
@@ -103,6 +107,33 @@ class ScannerOutput(unittest.TestCase):
             rc, out, _ = _run_main(Path(td), reveal="1")
         self.assertEqual(rc, 1)
         self.assertIn(f"a.md:2: '{TERM}'", out)
+
+    def test_actions_refuses_the_reveal_opt_in(self):
+        for reveal in ("1", "true", "yes", "on"):
+            for actions in ("true", "TRUE"):
+                with tempfile.TemporaryDirectory() as td:
+                    (Path(td) / "a.md").write_text(f"clean\n{TERM} here\n", encoding="utf-8")
+                    rc, out, err = _run_main(Path(td), reveal=reveal, github_actions=actions)
+                self.assertEqual((rc, out, err), (1, ns.WITHHELD_VERDICT + "\n", ""),
+                                 (reveal, actions))
+
+    def test_self_test_restores_the_callers_environment(self):
+        # Both variables set beforehand, then both absent: the self-test sets
+        # and clears them itself and must leave each as it found it.
+        for before in ({"NEUTRALITY_REVEAL": "on", "GITHUB_ACTIONS": "true"},
+                       {"NEUTRALITY_REVEAL": None, "GITHUB_ACTIONS": None}):
+            with _env(**before):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    ns._run_self_tests()
+                after = {k: os.environ.get(k) for k in before}
+            self.assertEqual(after, before)
+
+    def test_actions_false_keeps_the_local_opt_in(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "a.md").write_text(f"{TERM}\n", encoding="utf-8")
+            rc, out, _ = _run_main(Path(td), reveal="1", github_actions="false")
+        self.assertEqual(rc, 1)
+        self.assertIn(f"a.md:1: '{TERM}'", out)
 
     def test_clean_tree_passes(self):
         with tempfile.TemporaryDirectory() as td:
@@ -177,7 +208,7 @@ class ScannerReading(unittest.TestCase):
 
     def test_a_linked_root_is_refused(self):
         os.symlink(self.root.parent / "outside", self.root.parent / "linked-root")
-        with _env(NEUTRALITY_TERMS=TERMS_JSON, NEUTRALITY_REVEAL="1"):
+        with _env(NEUTRALITY_TERMS=TERMS_JSON, NEUTRALITY_REVEAL="1", GITHUB_ACTIONS=None):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 rc = ns.main([str(self.root.parent / "linked-root")])

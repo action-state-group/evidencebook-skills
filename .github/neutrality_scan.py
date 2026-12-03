@@ -30,15 +30,22 @@ the root, is skipped and never opened. Tracked names are listed with
 newline, a quote) is still scanned.
 
 Output redaction: matched terms are NOT printed unless ``NEUTRALITY_REVEAL`` is
-set to a truthy value (1, true, yes, on). Without it, a failing run prints one
-constant verdict: no term, path, line or count. GitHub masks only the whole
-secret value in a log, never a term parsed out of it, so CI never sets it; a
-maintainer sets it locally, with the term list, to see where a hit is.
+set to a truthy value (1, true, yes, on) on a run outside GitHub Actions.
+Without it, a failing run prints one constant verdict: no term, path, line or
+count. GitHub masks only the whole secret value in a log, never a term parsed
+out of it, so CI never sets it, and under GitHub Actions (``GITHUB_ACTIONS`` is
+``true``) the opt-in is refused whatever it says: a pull request runs its own
+copy of the workflow but the base commit's scanner, so a pull request that
+changed the workflow's ``"false"`` pin, and its step that discards this
+scanner's output, would otherwise print terms in its own public log. A
+maintainer sets it locally, with the term list, running the
+trusted scanner (main's, or a pull request's base commit's, never an untrusted
+pull request's own copy) to see where a hit is.
 
 Usage: python .github/neutrality_scan.py [ROOT=.]
        python .github/neutrality_scan.py --self-test
 Exit 0 = clean; 1 = reserved vocabulary found (file:line and term only with
-NEUTRALITY_REVEAL); 2 = misconfig.
+NEUTRALITY_REVEAL, outside GitHub Actions); 2 = misconfig.
 """
 from __future__ import annotations
 
@@ -196,7 +203,20 @@ def _reveal_matches() -> bool:
     script parses out of it. Even ``path:line`` describes text the submitter
     wrote, so one candidate per line would turn the log into an oracle: the
     redacted verdict carries nothing that varies with the input.
+
+    Under GitHub Actions (``GITHUB_ACTIONS`` is ``true``) the opt-in is refused
+    whatever ``NEUTRALITY_REVEAL`` says. A pull request runs its own copy of
+    .github/workflows/neutrality.yml but the base commit's scanner, so a pull
+    request that changed the workflow's ``"false"`` pin would otherwise make
+    this scanner print terms. Today the workflow's scan step also discards
+    this scanner's stdout and stderr, so a changed pin alone reaches no log;
+    this guard keeps the scanner itself safe for any run with
+    ``GITHUB_ACTIONS=true`` (which GitHub sets on every Actions run) whose
+    output is kept, such as a changed capture or another workflow or step.
+    The opt-in is meant for a local run only.
     """
+    if os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true":
+        return False
     return os.environ.get("NEUTRALITY_REVEAL", "").strip().lower() in (
         "1", "true", "yes", "on",
     )
@@ -240,8 +260,11 @@ def scan(
 
 #: The one line a non-revealing failing run prints. It must not vary with the input.
 WITHHELD_VERDICT = (
-    "NEUTRALITY VIOLATION: reserved vocabulary present. Details are withheld; run "
-    "the scanner locally with the term list and NEUTRALITY_REVEAL=1 to see where."
+    "NEUTRALITY VIOLATION: reserved vocabulary present. Details are withheld; to "
+    "see where, run the trusted scanner locally (this repository's main, or a "
+    "pull request's base commit; never an untrusted pull request's own copy) "
+    "with the term list and NEUTRALITY_REVEAL=1, which is refused when "
+    "GITHUB_ACTIONS=true."
 )
 
 
@@ -282,7 +305,8 @@ def _run_self_tests() -> None:
     # Redaction is the default: with NEUTRALITY_REVEAL unset, a hit yields the
     # one constant verdict and never the term. The stand-in term is made up.
     term = "zzplaceholderterm"
-    saved = {k: os.environ.pop(k, None) for k in ("NEUTRALITY_REVEAL", "NEUTRALITY_TERMS")}
+    saved = {k: os.environ.pop(k, None)
+             for k in ("NEUTRALITY_REVEAL", "NEUTRALITY_TERMS", "GITHUB_ACTIONS")}
     try:
         os.environ["NEUTRALITY_TERMS"] = json.dumps({"substring": [term]})
         with tempfile.TemporaryDirectory() as td:
@@ -292,6 +316,24 @@ def _run_self_tests() -> None:
                 rc = main([td])
         if rc != 1 or buf.getvalue() != WITHHELD_VERDICT + "\n":
             errors.append(f"redaction-default test failed: rc={rc}, output={buf.getvalue()!r}")
+
+        # Under GitHub Actions no value opts in; outside it the truthy values do.
+        for reveal_value, actions, expected in (
+            ("", "", False), ("0", "", False), ("false", "", False),
+            ("1", "", True), ("true", "", True), ("YES", "", True), ("1", "false", True),
+            ("1", "true", False), ("on", "TRUE", False), ("1", " true ", False),
+            ("", "true", False),
+        ):
+            for k, v in (("NEUTRALITY_REVEAL", reveal_value), ("GITHUB_ACTIONS", actions)):
+                if v:
+                    os.environ[k] = v
+                else:
+                    os.environ.pop(k, None)
+            if _reveal_matches() is not expected:
+                errors.append(
+                    f"reveal-env test failed: NEUTRALITY_REVEAL={reveal_value!r} "
+                    f"GITHUB_ACTIONS={actions!r} should be {expected}"
+                )
     finally:
         for k, v in saved.items():
             if v is None:
@@ -299,13 +341,45 @@ def _run_self_tests() -> None:
             else:
                 os.environ[k] = v
 
+    # The whole output of a real run, as a child process like CI's: under
+    # GitHub Actions the opt-in is refused, so a hit prints only the constant
+    # verdict on stdout and nothing on stderr; outside it, the local opt-in
+    # still shows path:line and the term. The child gets the stand-in term
+    # list, never one inherited from the caller's environment.
+    child_env = {k: v for k, v in os.environ.items()
+                 if k not in ("NEUTRALITY_REVEAL", "NEUTRALITY_TERMS", "GITHUB_ACTIONS")}
+    child_env["NEUTRALITY_TERMS"] = json.dumps({"substring": [term]})
+    child_env["NEUTRALITY_REVEAL"] = "1"
+    with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "doc.md").write_text(f"clean\n{term} here\n", encoding="utf-8")
+        for actions in ("true", None):
+            env = dict(child_env)
+            if actions is not None:
+                env["GITHUB_ACTIONS"] = actions
+            r = subprocess.run(
+                [sys.executable, "-I", str(Path(__file__).resolve()), td],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            if actions is not None:
+                if (r.returncode, r.stdout, r.stderr) != (1, WITHHELD_VERDICT + "\n", ""):
+                    errors.append(
+                        f"Actions-refusal test failed: expected exit 1, the verdict and "
+                        f"empty stderr, got {r.returncode} {r.stdout!r} {r.stderr!r}"
+                    )
+            elif r.returncode != 1 or f"doc.md:2: '{term}'" not in r.stdout:
+                errors.append(
+                    f"local opt-in test failed: expected exit 1 and doc.md:2 with the "
+                    f"term, got {r.returncode} {r.stdout!r} {r.stderr!r}"
+                )
+
     if errors:
         print("NEUTRALITY SELF-TEST FAILURES:")
         for e in errors:
             print(f"  {e}")
         raise SystemExit(1)
 
-    print("neutrality self-test: OK (span-based allow-phrase exemption; redacted by default)")
+    print("neutrality self-test: OK (span-based allow-phrase exemption; redacted by "
+          "default; reveal refused under GitHub Actions)")
 
 
 def main(argv: list[str] | None = None) -> int:
