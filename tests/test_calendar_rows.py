@@ -42,11 +42,11 @@ class DayRows(unittest.TestCase):
 
 
 class DatasetPlan(unittest.TestCase):
-    def test_the_window_is_exactly_the_reports_days_over_the_two_record_types(self):
+    def test_the_window_is_exactly_the_reports_days_over_the_three_record_types(self):
         plan = calendar_rows.dataset_plan("book-1", 7, "2026-10-05", "2026-10-07", "pack@1", "pack-a")
         population, window, pack = plan["nodes"]
         self.assertEqual(population["params"], {"book_id": "book-1", "through_seq": 7,
-                                                "record_types": ["case", "daily_run"]})
+                                                "record_types": ["case", "daily_run", "adjudication"]})
         self.assertEqual(window["params"], {"field": "event_time_claim", "from": "2026-10-05", "to": "2026-10-07"})
         self.assertEqual(window["inputs"], [{"by": "node", "node_id": "population"}])
         self.assertEqual(pack["params"], {"where": [{"field": "statement.pack", "equal": "pack-a"}]})
@@ -85,6 +85,56 @@ class AppendRows(unittest.TestCase):
         self.assertEqual(calls[1][:4], ("book", "record", "append", "case"))
         self.assertIn("--case-id", calls[1])
         self.assertEqual(calls[0][calls[0].index("--pack") + 1], "pack-a")
+
+
+
+class PlanBook(unittest.TestCase):
+    """The book the dataset plan reads (#862): the current window, through the highest seq of the rows in it."""
+
+    def run_with(self, listed):
+        def run(capsulectl, *args, check=True):
+            self.assertEqual(args[:3], ("book", "window", "list"))
+            self.assertFalse(check, "a store not split by window exits non-zero, which is not an error here")
+            return listed
+        return run
+
+    def test_a_windowed_store_reads_its_newest_window(self):
+        listed = {"windows": [{"log_id": "b/2026-11", "closed": True}, {"log_id": "b/2026-12", "closed": False}]}
+        appended = [{"book_id": "b/2026-12", "seq": 4}, {"book_id": "b/2026-12", "seq": 9}]
+        self.assertEqual(calendar_rows.plan_book(self.run_with(listed), "ctl", "p", appended), ("b/2026-12", 9, 0))
+
+    def test_a_row_held_in_an_earlier_window_is_counted_never_mixed_into_through_seq(self):
+        listed = {"windows": [{"log_id": "b/2026-11"}, {"log_id": "b/2026-12"}]}
+        appended = [{"book_id": "b/2026-11", "seq": 50}, {"book_id": "b/2026-12", "seq": 3}]
+        self.assertEqual(calendar_rows.plan_book(self.run_with(listed), "ctl", "p", appended), ("b/2026-12", 3, 1))
+
+    def test_no_row_in_the_current_window_gives_no_book(self):
+        listed = {"windows": [{"log_id": "b/2026-12"}]}
+        self.assertEqual(calendar_rows.plan_book(self.run_with(listed), "ctl", "p", [{"book_id": "b/2026-11", "seq": 5}]),
+                         (None, None, 1))
+
+    def test_a_store_without_windows_reads_its_one_book(self):
+        self.assertEqual(calendar_rows.plan_book(self.run_with({"error": "not split by window"}), "ctl", "p",
+                                                 [{"book_id": "b", "seq": 2}, {"book_id": "b", "seq": 7}]), ("b", 7, 0))
+        self.assertEqual(calendar_rows.plan_book(self.run_with(None), "ctl", "p", [{"book_id": "b", "seq": 2}]),
+                         ("b", 2, 0))
+
+    def test_a_store_without_windows_whose_rows_name_two_books_stops(self):
+        with self.assertRaises(calendar_rows.capsulectl_calls.EvidenceUnavailable):
+            calendar_rows.plan_book(self.run_with(None), "ctl", "p", [{"book_id": "a", "seq": 1}, {"book_id": "b", "seq": 2}])
+
+
+class AdjudicationAppend(unittest.TestCase):
+    def test_the_row_names_the_report_and_rating_and_passes_no_agreement(self):
+        calls = []
+        def run(capsulectl, *args):
+            calls.append(args)
+            return {"book_id": "b", "seq": 1}
+        calendar_rows.append_rows(run, "ctl", "p", [(calendar_rows.ADJUDICATION, "2026-12-01T09:30:00Z",
+                                                     {"report_digest": "r" * 64, "rating_capsule_id": "g" * 64})], "pk")
+        self.assertEqual(calls, [("book", "record", "append", "adjudication", "--at", "2026-12-01T09:30:00Z",
+                                  "--report-digest", "r" * 64, "--rating-capsule-id", "g" * 64, "--pack", "pk",
+                                  "--profile", "p")])
 
 
 if __name__ == "__main__":
