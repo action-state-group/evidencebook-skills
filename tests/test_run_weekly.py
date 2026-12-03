@@ -387,12 +387,12 @@ class Weekly(WeeklyRun):
                 self.state.write_text(json.dumps(state))
         self.assertEqual(self.weekly("a")["sample_manifest"], paused["sample_manifest"])
 
-    def seal_rating(self, rid, label, capsule_id, week=WEEK, record_id=None):
+    def seal_rating(self, rid, label, capsule_id, week=WEEK, record_id=None, rated_at="2026-11-01T23:59:59Z"):
         """A human-rating/v1 in the profile's own book, as an earlier run (or one before #841) sealed it."""
         state = self.shelf()
         body = {"record_version": "human-rating/v1",
                 "record_id": record_id or f"urn:evidencebook-skills:human-rating:x:{week}:{rid}",
-                "epistemic_type": "human_report", "rated_at": "2026-11-01T23:59:59Z", "blind": True,
+                "epistemic_type": "human_report", "rated_at": rated_at, "blind": True,
                 "rater_ref": "rater:1", "label": label,
                 "case": {"type": "clause-report/v1", "digest_alg": "SHA-256", "digest": rid, "citation_purpose": "rated_case"}}
         state["profile_book"].append({"capsule_id": capsule_id, "action_id": body["record_id"], "kind": "capsule",
@@ -551,6 +551,26 @@ class Weekly(WeeklyRun):
                       refused["evidence_unavailable"])
         self.assertIn("a sealed rating is not replaced", refused["evidence_unavailable"])
         self.assertEqual(len(self.shelf()["profile_book"]), sealed)
+
+    def test_sealed_ratings_that_differ_only_in_time_or_below_a_microsecond_are_refused(self):
+        self.daily("a", OCT)
+        paused = self.weekly("a")
+        (key, *_) = sorted(self.packets(paused))
+        rid = self.report_of(paused, key)
+        for times, said in ((("2026-11-03T09:00:00Z", "2026-11-03T10:00:00Z"), "two different sealed ratings"),
+                            (("2026-11-03T09:00:00.1234569Z",), "is finer than a microsecond")):
+            with self.subTest(times=times):
+                state = self.shelf()
+                state["profile_book"] = [r for r in state["profile_book"]
+                                         if r.get("body", {}).get("record_version") != "human-rating/v1"]
+                self.state.write_text(json.dumps(state))
+                self.seal_rating(rid, "met", "8" * 64, rated_at=times[0])
+                if len(times) > 1:
+                    self.seal_rating(rid, "met", "9" * 64, record_id=f"urn:evidencebook-skills:human-rating:x:{WEEK}",
+                                     rated_at=times[1])
+                refused = self.resume("a", [{"packet_id": key, "rating": "met", "rated_at": "2026-11-03T09:00:00.123456Z"}],
+                                      code=2)
+                self.assertIn(said, refused["evidence_unavailable"])
 
     def test_a_repeat_writes_a_missing_close_bundle(self):
         self.daily("a", OCT)

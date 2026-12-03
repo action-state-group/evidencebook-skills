@@ -316,6 +316,17 @@ def week_frame(entries, load, check, week_days, pack=None):
     return reports, unjudged
 
 
+def rated_instant(value, what):
+    """The instant of a rating's `rated_at`: an RFC 3339 timestamp with a UTC offset (day_record.rfc3339), to
+    the microsecond at most. A sealed capsule keeps its time to the microsecond, and so does the datetime a
+    re-run compares, so a finer value could differ from the sealed one and still compare equal: refused
+    (ValueError)."""
+    at = rfc3339(value, what)
+    if len(value[19:].split("Z")[0].split("+")[0].split("-")[0]) > 7:  # the "." and up to six digits
+        raise ValueError(f"{what} is finer than a microsecond: {value!r}")
+    return at
+
+
 def checked_ratings(ratings, sampled_packets, allow_out_of_scope=False, never_out_of_scope_packets=frozenset(), rater_ref=None):
     """The human's ratings, refused unless each names a packet of this sample
     (its `packet_id`) exactly once: a rating outside the sample (another pack's
@@ -352,12 +363,7 @@ def checked_ratings(ratings, sampled_packets, allow_out_of_scope=False, never_ou
             raise ValueError(f"rating for {key!r} has no usable rater_ref (a non-empty opaque string, no surrounding "
                              f"spaces): give each rating one, or pass --rater-ref")
         if "rated_at" in r:
-            rfc3339(r["rated_at"], f"rated_at of the rating for packet {key!r}")
-            # A sealed capsule keeps its time to the microsecond, and so does the instant a re-run compares.
-            fraction = r["rated_at"][19:].split("Z")[0].split("+")[0].split("-")[0]
-            if len(fraction) > 7:
-                raise ValueError(f"rated_at of the rating for packet {key!r} is finer than a microsecond: "
-                                 f"{r['rated_at']!r}")
+            rated_instant(r["rated_at"], f"rated_at of the rating for packet {key!r}")
         seen.add(key)
     return [{**r, "rater_ref": r.get("rater_ref", rater_ref)} for r in ratings]
 
@@ -493,7 +499,7 @@ def sealed_ratings(records, report_ids, week_key):
         if rid not in report_ids or not (record_id.endswith(f":{week_key}") or record_id.endswith(f":{week_key}:{rid}")):
             continue
         try:
-            at = rfc3339(body.get("rated_at"), f"the rated_at of sealed rating {capsule_id}")
+            at = rated_instant(body.get("rated_at"), f"the rated_at of sealed rating {capsule_id}")
         except ValueError as e:
             raise EvidenceUnavailable(str(e)) from e
         rating = (capsule_id, body.get("label"), body.get("rater_ref"), at)
@@ -555,8 +561,9 @@ def main(argv):
     ap.add_argument("--date", required=True, help="any day in the week, YYYY-MM-DD (UTC; weeks start Monday)")
     ap.add_argument("--out", required=True, type=pathlib.Path)
     ap.add_argument("--ratings", type=pathlib.Path, help="the human's blind ratings: [{packet_id, rating, rated_at, "
-                    "rater_ref?}], one per blind packet; rated_at is when the packet was rated, RFC 3339 with a UTC "
-                    "offset, not before the packets were written nor in the future")
+                    "rater_ref?}], one per blind packet. A new rating's rated_at is when the packet was rated, RFC "
+                    "3339 with a UTC offset to the microsecond at most, not before the packets were first written "
+                    "nor in the future; a rating sealed in an earlier run may leave it out or give its sealed time")
     ap.add_argument("--rater-ref", help="an opaque principal reference for the rater (never a name), for each rating "
                     "that carries no rater_ref of its own; the run refuses a rating with neither")
     ap.add_argument("--controller-bindings", type=pathlib.Path, help="JSON {rater_ref: Controller Binding record file}: "
@@ -747,7 +754,7 @@ def main(argv):
             new = []
             for r in ratings:
                 rid = by_packet[r["packet_id"]][0]
-                at = rfc3339(r["rated_at"], "rated_at") if "rated_at" in r else None
+                at = rated_instant(r["rated_at"], "rated_at") if "rated_at" in r else None
                 if rid in earlier:
                     capsule_id, label, ref, sealed_at = earlier[rid]
                     if (label, ref) != (r["rating"], r["rater_ref"]) or at not in (None, sealed_at):
