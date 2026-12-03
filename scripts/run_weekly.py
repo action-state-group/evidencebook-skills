@@ -226,18 +226,22 @@ def own_records(ctl, profile):
             continue
         record = run(ctl, "get", "--profile", profile, "--capsule-id", entry["capsule_id"]) or {}
         body = next((a.get("content") for a in record.get("artifacts") or [] if a.get("name") == "payload"), None)
-        if isinstance(body, dict):
-            records.append((entry["capsule_id"], (record.get("capsule") or {}).get("action_id"), body))
+        # A capsule with no readable payload is kept (as {}): one under a manifest's id must be refused,
+        # never read as absent.
+        records.append((entry["capsule_id"], (record.get("capsule") or {}).get("action_id"),
+                        body if isinstance(body, dict) else {}))
     return records
 
 
-def sealed_manifest(records, spec, week_key, week_reports, pack):
+def sealed_manifest(records, spec, week_key, load, pack):
     """The week's sealed sample-manifest/v1 of this pack, from `own_records`: (capsule id, body), or
     None when none is sealed. Refused (EvidenceUnavailable), never guessed or redrawn: two of them, a
     manifest of this contract and week that cannot be told to be this pack's (sealed before #841
-    under the id without the pack digest), or one whose selection is not a list of distinct reports
-    of this week and pack (`week_reports`: every clause report of the week, before the frame's
-    de-duplication, so a later equal report does not hide the one the reviewer saw)."""
+    under the id without the pack digest), a capsule under this week's manifest id that is not its
+    manifest, or one whose selection is not a list of distinct clause reports of this pack. Each
+    selected report is read by its id (`load`: report id -> body), not from today's frame, so a later
+    equal report does not hide the one the reviewer saw, and no other report of the week is read.
+    Returns (capsule id, body, {report id: report body})."""
     ours, legacy = manifest_action_id(spec, week_key), manifest_action_id({"contract": spec["contract"]}, week_key)
     found, unknown = {}, []
     for capsule_id, action_id, body in records:
@@ -264,11 +268,12 @@ def sealed_manifest(records, spec, week_key, week_reports, pack):
     selected = body.get("selected")
     if not isinstance(selected, list) or not all(isinstance(r, str) for r in selected) or len(set(selected)) != len(selected):
         raise EvidenceUnavailable(f"the sealed sample manifest {capsule_id} has no list of distinct report ids")
-    stray = [r for r in selected if r not in week_reports or not pack(week_reports[r])]
+    reports = {r: load(r) for r in selected}
+    stray = [r for r, b in reports.items() if not is_clause_report(b) or not pack(b)]
     if stray:
         raise EvidenceUnavailable(f"the sealed sample manifest {capsule_id} for {week_key} selected report(s) that are "
-                                  f"not this pack's reports of the week: {', '.join(stray)}")
-    return capsule_id, body
+                                  f"not this pack's clause reports: {', '.join(stray)}")
+    return capsule_id, body, reports
 
 
 def sealed_ratings(records, report_ids, week_key):
@@ -291,12 +296,14 @@ def sealed_ratings(records, report_ids, week_key):
     return sealed
 
 
-def sealed_summaries(records, contract, week_key):
-    """The capsule ids of the calibration summaries already sealed for this contract and week: once the
-    week is summarized, a rating added later would make a second, different summary under the same id."""
-    prefix = f"{CALIBRATION_URN}:{contract}:{week_key}:"
+def sealed_summaries(records, contract, week_key, pins):
+    """The capsule ids of the calibration summaries already sealed for this contract, week and one of the
+    sample's judge `pins` (each summary's record id names its pin; a pack's revision has pins of its
+    own): once the sample is summarized, a rating added later would make a second, different summary
+    under the same id."""
+    ids = {f"{CALIBRATION_URN}:{contract}:{week_key}:{pin[:16]}" for pin in pins}
     return sorted(c for c, _, b in records if b.get("record_version") == "calibration-summary/v1"
-                  and str(b.get("record_id", "")).startswith(prefix))
+                  and b.get("record_id") in ids)
 
 
 def windowed(ctl, profile):
@@ -402,25 +409,24 @@ def main(argv):
         #    week (a repeat, or the one given the ratings) reads that sealed manifest back, verifies it and
         #    the reports it selected, and reads no frame: reports added to the week since are not drawn, so
         #    the ratings bind to the reports the reviewer saw.
-        _, shelf = read_shelf(ctl, profile, "all", "none", None, strict=False)
-        bodies = {cid: body for case in shelf if case.source_day in week_days for cid, body in case.bodies}
         pack = of_pack(spec)
         check = lambda cid: verify(ctl, profile, cid, work)  # noqa: E731
-        week_reports = {cid: body for cid, body in bodies.items() if is_clause_report(body)}
         records = own_records(ctl, profile)
-        found = sealed_manifest(records, spec, week_key, week_reports, pack)
+        found = sealed_manifest(records, spec, week_key, lambda rid: payload(ctl, profile, rid), pack)
         if found is not None:
-            manifest_id, manifest = found
+            manifest_id, manifest, chosen = found
             check(manifest_id)
             for rid in manifest["selected"]:
                 check(rid)
-            selected = [(rid, week_reports[rid]) for rid in manifest["selected"]]
+            selected = [(rid, chosen[rid]) for rid in manifest["selected"]]
             log["frame"] = manifest.get("frame_size")
             log["sample_manifest_reused"] = True
         elif args.ratings is not None:
             raise EvidenceUnavailable(f"no sample manifest of {spec['contract']} is sealed for {week_key}: run the week "
                                       f"without --ratings first, so the sample is drawn and its blind packets written")
         else:
+            _, shelf = read_shelf(ctl, profile, "all", "none", None, strict=False)
+            bodies = {cid: body for case in shelf if case.source_day in week_days for cid, body in case.bodies}
             reports, unjudged = week_frame(
                 [{"capsule_id": cid} for cid in sorted(bodies)], bodies.get, check, None, pack)
             log["frame"] = len(reports)
@@ -493,7 +499,8 @@ def main(argv):
                     capsule_id, label, ref = earlier[rid]
                     raise ValueError(f"packet {r['packet_id']!r} was rated {label!r} by {ref!r} in an earlier run "
                                      f"(capsule {capsule_id}); a sealed rating is not replaced")
-            summarized = sealed_summaries(records, spec["contract"], week_key)
+            summarized = sealed_summaries(records, spec["contract"], week_key,
+                                          {b["judge_pin_digest"] for _, b in by_packet.values()})
             if new and summarized:
                 raise ValueError(f"{week_key} is already summarized ({', '.join(summarized)}): packet(s) "
                                  f"{', '.join(new)} rated after that are not added")

@@ -112,6 +112,8 @@ def main(argv):
                 if r["capsule_id"] == cid and "body" in r:
                     return out({"artifacts": [{"name": "payload", "content": r["body"]}],
                                 "capsule": {"action_id": r["action_id"], "provenance_mode": {"mode": "backfilled"}}})
+                if r["capsule_id"] == cid and r["kind"] == "capsule":  # a Capsule that carries no payload
+                    return out({"artifacts": [], "capsule": {"action_id": r["action_id"]}})
         return refuse(f"no capsule {cid}")
     if argv[:1] == ["verify"]:
         return out({"verdict": "VALID"})

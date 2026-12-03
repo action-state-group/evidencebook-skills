@@ -263,6 +263,32 @@ class Weekly(unittest.TestCase):
         self.assertNotEqual(a["sample_manifest"], a2["sample_manifest"])
         digests = {self.reports()[self.report_of(a2, k)]["pack_source_digest"] for k in self.packets(a2)}
         self.assertEqual(digests, {"c" * 64})
+        # Each revision's sample is rated and summarized on its own: A's summary does not close A2's.
+        self.resume("a", [{"packet_id": k, "rating": "met"} for k in self.packets(a)], out="weekly-a")
+        done = self.resume("a2", [{"packet_id": k, "rating": "met"} for k in self.packets(a2)], out="weekly-a2")
+        self.assertEqual(done["rated"], len(self.packets(a2)))
+        self.assertEqual(len(self.own("calibration-summary/v1")), 2)
+
+    def test_a_report_not_drawn_that_cannot_be_read_does_not_stop_the_resume(self):
+        self.daily("a", OCT)
+        self.daily("a", NOV)
+        paused = self.weekly("a")
+        self.assertEqual((paused["frame"], paused["drawn"]), (4, 3))
+        selected = set(next(r["body"]["selected"] for r in self.own("sample-manifest/v1")))
+        (left_out,) = set(self.reports()) - selected
+        done = self.resume("a", [{"packet_id": k, "rating": "met"} for k in self.packets(paused)],
+                           FAKE_FAIL=f"get:{left_out}")
+        self.assertEqual((done["rated"], done["frame"]), (3, 4))
+
+    def test_a_capsule_under_the_manifest_id_with_no_manifest_in_it_is_refused(self):
+        self.daily("a", OCT)
+        state = self.shelf()
+        state["profile_book"].append({"capsule_id": "7" * 64, "kind": "capsule", "committed_at": NOW,
+                                      "action_id": f"urn:evidencebook-skills:sample-manifest:pack-a/v1:{WEEK}:{'a' * 64}"})
+        self.state.write_text(json.dumps(state))
+        refused = self.weekly("a", code=2)
+        self.assertIn("is not its sample manifest", refused["evidence_unavailable"])
+        self.assertEqual(self.own("sample-manifest/v1"), [])
 
     def test_ratings_with_no_sealed_sample_are_refused(self):
         self.daily("a", OCT)
