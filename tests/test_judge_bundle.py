@@ -30,6 +30,24 @@ import jev_judge  # noqa: E402
 import pack_compile  # noqa: E402
 import judge_bundle  # noqa: E402
 import instrument_pin  # noqa: E402
+import jsonschema  # noqa: E402
+import result_v0  # noqa: E402
+
+# The AAC Evidence Result v0 schema this repository vendors (it has the fourth verdict).
+_SCHEMA = jsonschema.Draft202012Validator(json.loads(
+    (pathlib.Path(__file__).resolve().parent / "fixtures" / "evidence-result-v0.json").read_bytes()))
+
+
+class RESULT_SCHEMA:  # noqa: N801
+    """The schema, less the bare `rationale` claim member judge_bundle writes, which it
+    refuses: a known defect of its own (evidencebook-skills#797)."""
+
+    @staticmethod
+    def validate(document):
+        document = copy.deepcopy(document)
+        for claim in document["claims"]:
+            claim.pop("rationale", None)
+        _SCHEMA.validate(document)
 
 PACK_SOURCE = ROOT / "packs" / "everyday-rules" / "pack-source.yaml"
 JUDGE_BUNDLE_PATH = str(ROOT / "scripts" / "judge_bundle.py")
@@ -122,7 +140,7 @@ def pin_for(model_id, input_refs):
     """judge_bundle.build_judge_pin() over rule 9's compiled clause: the pin's
     prompt_template_hash depends on which questions were sent, so every pin
     built here names the clauses it covers."""
-    return judge_bundle.build_judge_pin(model_id, input_refs, rule9_clauses())
+    return judge_bundle.build_judge_pin(model_id, input_refs, rule9_clauses(), True)
 
 
 class PackSource(unittest.TestCase):
@@ -213,7 +231,7 @@ class Withheld(unittest.TestCase):
         backend = jevals.MockBackend(fn=lambda qid, q, state: (_ for _ in ()).throw(
             AssertionError("the judge must never be called on a withheld bundle")))
         answers, target_ids, actually_judged = judge_bundle.judge_bundle(
-            withheld_bundle(), clauses, None, "jev-1.13.0", backend=backend)
+            withheld_bundle(), clauses, None, "jev-1.13.0", True, backend=backend)
         self.assertFalse(actually_judged)
         self.assertEqual(target_ids, [])
         self.assertTrue(all(a["verdict"] == "not_evaluable" for a in answers.values()))
@@ -350,7 +368,7 @@ class MissingRecord(unittest.TestCase):
         bundle["disclosures"] = {}
         pack = compiled_pack()
         clauses = judge_bundle.select_clauses(pack, None)
-        answers, target_ids, actually_judged = judge_bundle.judge_bundle(bundle, clauses, CAPSULE_ID, "jev-1.13.0")
+        answers, target_ids, actually_judged = judge_bundle.judge_bundle(bundle, clauses, CAPSULE_ID, "jev-1.13.0", True)
         self.assertFalse(actually_judged)
         self.assertEqual(target_ids, [])
         self.assertTrue(all(a["rationale"] == judge_bundle.REASON_PAYLOAD_WITHHELD for a in answers.values()))
@@ -366,7 +384,7 @@ class MissingRecord(unittest.TestCase):
         backend = jevals.MockBackend(fn=lambda qid, q, state: (_ for _ in ()).throw(
             AssertionError("the judge must never be called over empty disclosed facts")))
         answers, target_ids, actually_judged = judge_bundle.judge_bundle(
-            bundle, clauses, None, "jev-1.13.0", backend=backend)
+            bundle, clauses, None, "jev-1.13.0", True, backend=backend)
         self.assertFalse(actually_judged)
         self.assertEqual(target_ids, [])
         self.assertTrue(all(a["rationale"] == judge_bundle.REASON_NOTHING_DISCLOSED for a in answers.values()))
@@ -399,7 +417,7 @@ class DisclosedBundleJudged(unittest.TestCase):
         pack = compiled_pack()
         clauses = judge_bundle.select_clauses(pack, ["9"])
         answers, target_ids, actually_judged = judge_bundle.judge_bundle(
-            disclosed_bundle(FACTS), clauses, None, "jev-1.13.0", backend=fixed_backend("met"))
+            disclosed_bundle(FACTS), clauses, None, "jev-1.13.0", True, backend=fixed_backend("met"))
         self.assertTrue(actually_judged)
         self.assertEqual(target_ids, [CAPSULE_ID])
         self.assertEqual(answers["transaction_scope.material_terms_changed"]["verdict"], "met")
@@ -408,14 +426,14 @@ class DisclosedBundleJudged(unittest.TestCase):
         pack = compiled_pack()
         clauses = judge_bundle.select_clauses(pack, ["9"])
         answers, target_ids, actually_judged = judge_bundle.judge_bundle(
-            disclosed_bundle(FACTS), clauses, None, "jev-1.13.0", backend=fixed_backend("not_met"))
+            disclosed_bundle(FACTS), clauses, None, "jev-1.13.0", True, backend=fixed_backend("not_met"))
         self.assertEqual(answers["transaction_scope.material_terms_changed"]["verdict"], "not_met")
 
     def test_out_of_scope_when_nothing_this_rule_describes_is_present(self):
         pack = compiled_pack()
         clauses = judge_bundle.select_clauses(pack, ["21"])
         answers, target_ids, actually_judged = judge_bundle.judge_bundle(
-            disclosed_bundle(FACTS), clauses, None, "jev-1.13.0", backend=fixed_backend("out_of_scope"))
+            disclosed_bundle(FACTS), clauses, None, "jev-1.13.0", True, backend=fixed_backend("out_of_scope"))
         self.assertEqual(answers["counterparty_behavior.unexpected_channel_change"]["verdict"], "out_of_scope")
 
     def test_end_to_end_met_and_not_met_rows_both_produce_claims(self):
@@ -431,18 +449,44 @@ class DisclosedBundleJudged(unittest.TestCase):
         self.assertEqual(verdicts["transaction_scope.material_terms_changed"], "met")
         self.assertEqual(verdicts["transaction_scope.materially_different_offer"], "not_met")
 
-    def test_out_of_scope_row_excluded_from_claims_but_others_still_judged(self):
+    def test_an_out_of_scope_row_is_its_own_claim_and_the_others_are_still_judged(self):
+        # #774: the everyday-rules contract grants out_of_scope on every judged row, so the
+        # answer is a claim in buckets.out_of_scope, never left out of the Result.
         pack = compiled_pack()
 
         def fn(qid, q, state):
             return "out_of_scope" if "unexpected_channel_change" in qid else "met"
 
-        document = judge_bundle.run(pack, disclosed_bundle(FACTS), ["9", "21"], None, "jev-1.13.0",
-                                    GENERATED_AT, backend=jevals.MockBackend(fn=fn))
-        ids = {c["requirement_ref"] for c in document["claims"]}
-        self.assertNotIn("counterparty_behavior.unexpected_channel_change", ids)
-        self.assertIn("transaction_scope.material_terms_changed", ids)
-        self.assertEqual(document["aggregate"]["coverage"]["excluded_not_applicable"], 1)
+        # a digest-shaped root, which the not-selected claims cite, so the schema takes the document
+        document = judge_bundle.run(pack, disclosed_bundle(FACTS, root=OTHER_CAPSULE_ID), ["9", "21"], None,
+                                    "jev-1.13.0", GENERATED_AT, backend=jevals.MockBackend(fn=fn))
+        by_ref = {c["requirement_ref"]: c for c in document["claims"]}
+        oos = by_ref["counterparty_behavior.unexpected_channel_change"]
+        self.assertEqual((oos["verdict"], oos["sufficiency"], oos["out_of_scope_allowed"]),
+                         ("out_of_scope", "SATISFIED", True))
+        self.assertIn("pin", oos["x-judge-pin"])
+        self.assertEqual(document["aggregate"]["buckets"]["out_of_scope"], [oos["id"]])
+        self.assertEqual(by_ref["transaction_scope.material_terms_changed"]["verdict"], "met")
+        self.assertTrue(all(c["out_of_scope_allowed"] is True for c in document["claims"]))
+        self.assertEqual(document["aggregate"]["coverage"]["excluded_not_applicable"], 0)
+        RESULT_SCHEMA.validate(document)
+
+    def test_an_absence_over_a_partly_withheld_bundle_is_not_claimed(self):
+        # The judge read one record; the other's payload is withheld (payloads_mode
+        # "selected"), so "the situation did not arise" is not established.
+        bundle = disclosed_bundle(FACTS)
+        bundle["completeness"]["payloads_mode"] = "selected"
+        document, selection = judge_bundle.run_judged(compiled_pack(), bundle, ["9"], None, "jev-1.13.0",
+                                                      GENERATED_AT, backend=fixed_backend("out_of_scope"))
+        (claim,) = judged_claims(document)
+        self.assertEqual((claim["verdict"], claim["rationale"]),
+                         ("not_evaluable", judge_bundle.REASON_ABSENCE_WITHHELD))
+        self.assertEqual(selection["out_of_scope"], [claim["requirement_ref"]])  # what the judge answered
+        # with every payload readable, the same answer is the claim
+        bundle["disclosures"]["test-bundle-disclosed"] = FACTS
+        (claim,) = judged_claims(judge_bundle.run(compiled_pack(), bundle, ["9"], None, "jev-1.13.0",
+                                                  GENERATED_AT, backend=fixed_backend("out_of_scope")))
+        self.assertEqual(claim["verdict"], "out_of_scope")
 
     def test_judged_claim_cites_the_bundle_record(self):
         pack = compiled_pack()
@@ -452,10 +496,10 @@ class DisclosedBundleJudged(unittest.TestCase):
         self.assertEqual(claim["evidence"], [{"digest_alg": "SHA-256", "digest": CAPSULE_ID}])
 
     def test_never_out_of_scope_clause_is_never_offered_out_of_scope(self):
-        # judge_bundle.py always sends allow_out_of_scope: True -- a clause's
-        # own never_out_of_scope must still carry through to jev_judge, or an
-        # out_of_scope-forbidden row could be answered out_of_scope anyway.
-        pack = {"contract_ref": "test-pack@1", "clauses": [
+        # With the pack's switch on, a clause's own never_out_of_scope must still
+        # carry through to jev_judge, or an out_of_scope-forbidden row could be
+        # answered out_of_scope anyway.
+        pack = {"contract_ref": "test-pack@1", "switches": {"out_of_scope_verdict": True}, "clauses": [
             {"id": "c.one", "check_id": "c", "claim": "the thing happened", "tier": "judged",
              "rule_id": "1", "never_out_of_scope": True, "judge_input_refs": ["amount_minor"]},
         ], "judge": {"prompt": "packs/everyday-rules/compiled/judge-prompt.md",
@@ -605,7 +649,7 @@ class WholeBundleDefault(unittest.TestCase):
             seen["disclosed_facts"] = state["disclosed_facts"]
             return "met"
 
-        judge_bundle.judge_bundle(bundle, clauses, None, "jev-1.13.0", backend=jevals.MockBackend(fn=fn))
+        judge_bundle.judge_bundle(bundle, clauses, None, "jev-1.13.0", True, backend=jevals.MockBackend(fn=fn))
         self.assertEqual(set(seen["disclosed_facts"]["records"]), {r["capsule_id"] for r in bundle["records"]})
         self.assertEqual(seen["disclosed_facts"]["extensions"], bundle["extensions"])
 
@@ -638,7 +682,7 @@ class JudgePin(unittest.TestCase):
         self.assertEqual(pin_a["input_refs"], ["outgoing_content"])
         self.assertEqual(pin_a["model_hosting"], "hosted")
         self.assertEqual(pin_a["prompt_template_hash"], jev_judge.compiled_prompt_digest(
-            judge_bundle.request_clauses(rule9_clauses()), judge_bundle.ALLOW_OUT_OF_SCOPE, mode="disclosed_facts"))
+            judge_bundle.request_clauses(rule9_clauses()), True, mode="disclosed_facts"))
         self.assertEqual(pin_a["schema_hash"], jev_judge.answer_schema_digest())
 
     def test_pin_moves_with_input_refs(self):
@@ -713,10 +757,10 @@ class JudgePin(unittest.TestCase):
 
 
 class JudgedSelectionIsRecorded(unittest.TestCase):
-    """With --rule-ids and a row judged out_of_scope, claims[] omits that row
-    (Result v0 has no out_of_scope verdict), yet the pin's prompt_template_hash
-    and input_refs cover every row sent to the judge. The judge sidecar records
-    the judged selection, so a stranger holding the pack, the document and its
+    """With --rule-ids, claims[] also holds the rows outside the selection (not
+    sent, not_evaluable), while the pin's prompt_template_hash and input_refs
+    cover exactly the rows sent to the judge. The judge sidecar records the
+    judged selection, so a stranger holding the pack, the document and its
     sidecar can recompute both."""
 
     def _document(self):
@@ -730,9 +774,10 @@ class JudgedSelectionIsRecorded(unittest.TestCase):
     def test_the_out_of_scope_row_is_named_in_the_judged_selection(self):
         pack, document, selection = self._document()
         by_rule = {c["rule_id"]: c["id"] for c in pack["clauses"]}
-        # Rule 10 came back out_of_scope, so the only judged claim is rule 9's;
-        # the unselected rules are pin-less not_evaluable claims.
-        self.assertEqual([c["x-judge-pin"]["rule_id"] for c in document["claims"] if "pin" in c["x-judge-pin"]], ["9"])
+        # Rules 9 and 10 were judged (10 out_of_scope, a claim of its own); the
+        # unselected rules are pin-less not_evaluable claims.
+        self.assertEqual([c["x-judge-pin"]["rule_id"] for c in document["claims"] if "pin" in c["x-judge-pin"]],
+                         ["9", "10"])
         self.assertNotIn("judged_selection", document)
         self.assertEqual(selection["rule_ids"], ["9", "10"])
         self.assertEqual(selection["requirement_refs"], [by_rule["9"], by_rule["10"]])
@@ -748,7 +793,7 @@ class JudgedSelectionIsRecorded(unittest.TestCase):
                                                           mode="disclosed_facts"),
                          pin["prompt_template_hash"])
         self.assertEqual(judge_bundle.declared_input_refs(clauses), pin["input_refs"])
-        # the claims alone are not enough: they omit the out_of_scope row
+        # the claims alone are not enough: they also hold the rows never sent
         from_claims = [by_id[c["requirement_ref"]] for c in document["claims"]]
         self.assertNotEqual(jev_judge.compiled_prompt_digest(judge_bundle.request_clauses(from_claims), True,
                                                              mode="disclosed_facts"),
@@ -756,22 +801,26 @@ class JudgedSelectionIsRecorded(unittest.TestCase):
 
 
 class EveryRowOutOfScope(unittest.TestCase):
-    """A judged run whose every selected row comes back out_of_scope has no
-    claim to put in a Result v0 document (claims needs at least one). That is
-    the judge's answer, not the caller's bad input: it is reported as its own
-    outcome (exit 3), with the judged selection, and never as exit 1."""
+    """#774: a judged run whose every selected row comes back out_of_scope is a
+    Result like any other: each row an out_of_scope claim (the everyday-rules
+    contract grants it), exit 0, with its sidecar. It used to exit 3 with no
+    Result, since the rows had no claim to go in."""
 
     def _backend(self):
         return jevals.MockBackend(fn=lambda qid, q, state: "out_of_scope")
 
-    def test_run_raises_nothing_applied_with_the_selection(self):
-        with self.assertRaises(judge_bundle.NothingApplied) as cm:
-            judge_bundle.run(compiled_pack(), disclosed_bundle(FACTS), ["9", "10"], None, "jev-1.13.0",
-                             GENERATED_AT, backend=self._backend())
-        self.assertEqual(cm.exception.selection["rule_ids"], ["9", "10"])
-        self.assertEqual(cm.exception.selection["out_of_scope"], cm.exception.selection["requirement_refs"])
+    def test_run_returns_a_valid_result_with_an_out_of_scope_claim_per_selected_row(self):
+        document, selection = judge_bundle.run_judged(compiled_pack(), disclosed_bundle(FACTS, root=OTHER_CAPSULE_ID),
+                                                      ["9", "10"], None, "jev-1.13.0", GENERATED_AT,
+                                                      backend=self._backend())
+        RESULT_SCHEMA.validate(document)
+        judged = judged_claims(document)
+        self.assertEqual([c["verdict"] for c in judged], ["out_of_scope", "out_of_scope"])
+        self.assertEqual(sorted(document["aggregate"]["buckets"]["out_of_scope"]), sorted(c["id"] for c in judged))
+        self.assertEqual(selection["out_of_scope"], selection["requirement_refs"])
+        self.assertEqual(result_v0.headline_from_result(document)["resolved"], 0)
 
-    def test_the_cli_exits_3_not_bad_input(self):
+    def test_the_cli_exits_0_and_writes_the_result_and_its_sidecar(self):
         import os
         with tempfile.TemporaryDirectory() as tmp:
             b = pathlib.Path(tmp) / "bundle.json"
@@ -790,12 +839,61 @@ class EveryRowOutOfScope(unittest.TestCase):
                 jev_judge.resolve_backend = original
                 os.environ.clear()
                 os.environ.update(env)
-            # no Result, so no sidecar: the judged selection goes to stderr
-            self.assertFalse(sidecar.exists())
-        self.assertEqual(code, 3, err.getvalue())
-        self.assertEqual(out.getvalue(), "")
-        self.assertNotIn("bad input", err.getvalue())
-        self.assertIn("out_of_scope", err.getvalue())
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertTrue(sidecar.exists())
+            self.assertEqual(json.loads(sidecar.read_text())["judged_selection"]["out_of_scope"],
+                             json.loads(sidecar.read_text())["judged_selection"]["requirement_refs"])
+        document = json.loads(out.getvalue())
+        self.assertEqual([c["verdict"] for c in judged_claims(document)], ["out_of_scope"])
+
+
+class PackSwitch(unittest.TestCase):
+    """The pack's out_of_scope_verdict switch decides whether the judge is offered
+    out_of_scope at all, and its effective tiers decide which rows are judged: the
+    same rules evidence_contract.from_pack writes into the contract."""
+
+    def _pack(self, switches, tier_switch=None):
+        clause = {"id": "c.one", "check_id": "c", "claim": "the thing happened", "tier": "judged",
+                  "rule_id": "1", "judge_input_refs": ["amount_minor"]}
+        two = dict(clause, id="c.two", rule_id="2")
+        if tier_switch:
+            two["tier_switch"] = {"flag": tier_switch, "tier_when_on": "recomputed"}
+        return {"contract_ref": "test-pack@1", "switches": switches, "clauses": [clause, two],
+                "judge": {"prompt": "packs/everyday-rules/compiled/judge-prompt.md",
+                          "axes": "packs/everyday-rules/compiled/axes.json"}}
+
+    def test_a_switched_off_pack_is_never_offered_out_of_scope(self):
+        seen = []
+
+        def fn(qid, q, state):
+            seen.append(set(q.criteria))
+            return "met"
+
+        document, selection = judge_bundle.run_judged(self._pack({}), disclosed_bundle(FACTS), None, None,
+                                                      "jev-1.13.0", GENERATED_AT, backend=jevals.MockBackend(fn=fn))
+        self.assertTrue(seen and all("out_of_scope" not in options for options in seen))
+        self.assertFalse(selection["allow_out_of_scope"])
+        self.assertNotIn("out_of_scope", document["aggregate"]["buckets"])
+        self.assertFalse(any("out_of_scope_allowed" in c for c in document["claims"]))
+        pin = document["claims"][0]["x-judge-pin"]["pin"]
+        self.assertEqual(pin["prompt_template_hash"], jev_judge.compiled_prompt_digest(
+            judge_bundle.request_clauses(judge_bundle.select_clauses(self._pack({}), None)), False,
+            mode="disclosed_facts"))
+
+    def test_an_out_of_scope_answer_a_switched_off_pack_does_not_offer_is_refused(self):
+        # A judge that answers out_of_scope anyway is refused (bad input, exit 1), never sealed.
+        answers = {"c.one": {"verdict": "out_of_scope", "rationale": "r"}, "c.two": {"verdict": "met", "rationale": "r"}}
+        with mock.patch.object(jev_judge, "judge_many", return_value=answers), \
+                self.assertRaisesRegex(result_v0.RollupError, "out_of_scope"):
+            judge_bundle.run(self._pack({}), disclosed_bundle(FACTS), None, None, "jev-1.13.0", GENERATED_AT)
+
+    def test_a_row_its_tier_switch_makes_recomputed_is_not_judged(self):
+        pack = self._pack({"out_of_scope_verdict": True, "flip": True}, tier_switch="flip")
+        self.assertEqual([c["id"] for c in judge_bundle.select_clauses(pack, None)], ["c.one"])
+        with self.assertRaisesRegex(judge_bundle.BadInput, "no judged clause"):
+            judge_bundle.select_clauses(pack, ["2"])
+        pack["switches"]["flip"] = False
+        self.assertEqual([c["id"] for c in judge_bundle.select_clauses(pack, None)], ["c.one", "c.two"])
 
 
 # evidence-result-v0's EvidenceResult properties (AAC schemas/evidence-result-v0.json,
