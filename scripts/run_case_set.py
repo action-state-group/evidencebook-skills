@@ -72,7 +72,7 @@ import calibration_claims  # noqa: E402
 import report_spec  # noqa: E402
 from calibration_summary import URN as CALIBRATION_URN  # noqa: E402
 from capsulectl_calls import (EvidenceUnavailable, case_id_of, list_capsules, payload,  # noqa: E402
-                              provenance_mode_of, run, seal_request, sha256_file)
+                              provenance_mode_of, run, seal_request)
 from judge_pin import DEFAULT_JUDGE_TIMEOUT, describe_judge, pin_input as build_pin_input  # noqa: E402
 from result_v0 import CASE_SEPARATOR, _digest_ref, report_title, resolve_contract_ref  # noqa: E402
 from rollup import (RollupError, all_criteria_from_clauses, informational_from_clauses,  # noqa: E402
@@ -109,6 +109,31 @@ def current_reports(bodies, contract, pin, pack_digest, report_case_id, conv_id)
     return {cid: (v, cap) for cid, (v, cap, src) in (grouped.get(report_case_id) or {}).items() if src == conv_id}
 
 
+_SNAPSHOTS = {}
+
+
+def reference_snapshot(files, work):
+    """({key: snapshot path}, {key: SHA-256}) for the checked reference files `files` ({"policy",
+    "booking_db"} -> path): each read once per run into `work`, so every judge and checker call of the run
+    reads the very bytes whose digest its reports seal (#850), even if the file in the checkout changes
+    mid-run. A file that cannot be read stops the run (EvidenceUnavailable)."""
+    memo = (str(pathlib.Path(work).resolve()), tuple(sorted(files.items())))
+    if memo not in _SNAPSHOTS:
+        folder = pathlib.Path(work) / "reference-files"
+        folder.mkdir(parents=True, exist_ok=True)
+        paths, digests = {}, {}
+        for key, path in sorted(files.items()):
+            try:
+                data = pathlib.Path(path).read_bytes()
+            except OSError as e:
+                raise EvidenceUnavailable(f"cannot read the {key} reference file {path}: {e}") from e
+            copy = folder / f"{key}{pathlib.PurePosixPath(path).suffix}"
+            copy.write_bytes(data)
+            paths[key], digests[key] = str(copy), hashlib.sha256(data).hexdigest()
+        _SNAPSHOTS[memo] = (paths, digests)
+    return _SNAPSHOTS[memo]
+
+
 def judge_case(ctl, profile, book_case, conv_id, conv, bodies, spec, switches, pin, pin_input, judge_cmd,
                judge_model_id, day, operator, work, root, timeout, developer=DEVELOPER):
     """Judge the clauses of one case no current report covers and publish each into its case book.
@@ -121,9 +146,7 @@ def judge_case(ctl, profile, book_case, conv_id, conv, bodies, spec, switches, p
         return []
     allow_oos = bool(switches.get("out_of_scope_verdict"))
     min_confidence = (spec.get("judge") or {}).get("min_confidence")
-    files = judge_reference_files(spec, root)
-    # The digest of each reference file as the judge is about to read it, sealed on the report (#850).
-    digests = {key: sha256_file(pathlib.Path(path)) for key, path in files.items()}
+    files, digests = reference_snapshot(judge_reference_files(spec, root), work)
     answers, prechecked = case_answers(conv, dict(spec, clauses=todo), switches, root, judge_cmd, judge_model_id,
                                        allow_oos, bool(spec.get("judge_batch")), min_confidence, timeout, files)
     stamp = f"{day}T23:59:59Z"

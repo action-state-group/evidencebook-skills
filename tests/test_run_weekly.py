@@ -573,6 +573,63 @@ class BlindPacketMaterials(WeeklyRun):
         self.assertEqual(self.own("sample-manifest/v1"), [])
         self.assertEqual(self.directory(), {})
 
+    def test_each_packet_names_the_ratings_its_criterion_takes(self):
+        self.daily("outcomes", OCT)
+        packets = self.packets(self.weekly("outcomes"))
+        ratings = {p["clause"]: p["ratings"] for p in packets.values()}
+        self.assertNotIn("out_of_scope", ratings["task_resolution.done_in_full"], "never_out_of_scope")
+        self.assertIn("out_of_scope", ratings["policy_compliance.confirmed_before_acting"])
+
+    def test_a_folder_holding_anything_else_is_refused_before_the_sample_is_sealed(self):
+        self.daily("outcomes", OCT)
+        for name, make in (("notes.txt", lambda f: f.write_text("verdict: not_met")),
+                           ("materials", lambda f: f.write_text("not a folder"))):
+            with self.subTest(name):
+                self.folder().mkdir(parents=True, exist_ok=True)
+                make(self.folder() / name)
+                refused = self.weekly("outcomes", code=2)
+                self.assertIn(name, refused["evidence_unavailable"])
+                self.assertEqual(self.own("sample-manifest/v1"), [])
+                (self.folder() / name).unlink()
+        # Once sealed, a file left beside the packets stops a repeat before it writes anything.
+        paused = self.weekly("outcomes")
+        before = self.directory()
+        (self.folder() / "notes.txt").write_text("verdict: not_met")
+        refused = self.weekly("outcomes", code=2)
+        self.assertEqual(refused["sample_manifest"], paused["sample_manifest"])
+        self.assertIn("notes.txt", refused["evidence_unavailable"])
+        (self.folder() / "notes.txt").unlink()
+        self.assertEqual(self.directory(), before)
+
+    def test_ratings_need_the_packets_written_but_not_the_folder(self):
+        self.daily("outcomes", OCT)
+        paused = self.weekly("outcomes")
+        keys = list(self.packets(paused))
+        state = self.shelf()
+        exported = [r for r in state["profile_book"] if r.get("body", {}).get("action") == "blind-packets"]
+        self.assertEqual(len(exported), 1)
+        # A run stopped after the seal, before its packets: no blind-packets record, so no rating seals.
+        state["profile_book"] = [r for r in state["profile_book"] if r not in exported]
+        self.state.write_text(json.dumps(state))
+        refused = self.resume("outcomes", [{"packet_id": k, "rating": "met"} for k in keys], code=2)
+        self.assertIn("no blind packets were recorded", refused["evidence_unavailable"])
+        self.assertEqual(self.own("human-rating/v1"), [])
+        # With the record, ratings seal although the folder is gone: the reviewer holds the packets.
+        state["profile_book"] += exported
+        self.state.write_text(json.dumps(state))
+        shutil.rmtree(self.folder())
+        done = self.resume("outcomes", [{"packet_id": k, "rating": "met"} for k in keys])
+        self.assertEqual(done["rated"], len(keys))
+        self.assertFalse(self.folder().exists(), "the run given the ratings makes no folder")
+
+    def test_an_empty_week_of_a_suppressing_pack_is_refused_too(self):
+        state = self.shelf()
+        state["books"] = {}
+        self.state.write_text(json.dumps(state))
+        refused = self.weekly("suppressing", code=2)
+        self.assertIn("withholds agent_output", refused["evidence_unavailable"])
+        self.assertEqual(self.own("sample-manifest/v1"), [])
+
     def test_the_disclosure_record_commits_to_every_published_file(self):
         self.daily("outcomes", OCT)
         self.weekly("outcomes")

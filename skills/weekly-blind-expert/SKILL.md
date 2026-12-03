@@ -71,9 +71,10 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   judge itself required. Blindness depends on the reviewer receiving the packets
   directory and nothing else: the run writes it beside, never inside, its working
   directory, which holds the report capsules with their verdicts, and a reviewer can rate from it
-  alone. Each packet carries the case (`agent_interaction`), the criterion's id (`clause`) and its
+  alone. Each packet carries the case (`agent_interaction`), the criterion's id (`clause`), its
   wording as the sampled report sealed it (`clause_claim`, the exact text the judge was asked
-  against, never re-derived from the pack), and names three files in the directory's `materials/`
+  against, never re-derived from the pack) and the ratings the run accepts for it (`ratings`), and
+  names three files in the directory's `materials/`
   folder, shared by every packet: `rubric.json` (the pack's `judge.axes`), `policy` and `booking_db`
   (the pack's `judge.reference_files`), each copied by content, beside a `README.md` telling the
   reviewer what to rate (where the rubric's text for a criterion differs from a packet's
@@ -81,7 +82,8 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   verdict, rationale, axis judgments, stratum label, report id and judge pin, and the judge prompt
   is never copied (it restates every criterion). Each file handed out is the one judged: the rubric
   must have the SHA-256 each sampled report's `judge_pin.axes_digest` names, and each reference file
-  the SHA-256 its `reference_digests` names (sealed on every judged report since #850). A report
+  the SHA-256 its `reference_digests` names (sealed on every judged report since #850, from a copy
+  of each file read once per run, the copy every judge call of that run reads). A report
   judged before that carries no `reference_digests`, so its week's packets cannot be written: the run
   says so and writes nothing. A pack whose `disclosure.suppress` names anything (it withholds part of
   a case from disclosures, capsulectl `bundle --suppress`) has no blind packets: a blind check needs
@@ -93,10 +95,14 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   on Steven's rule for that case. Each packet carries a
   `packet_id`, opaque to the reviewer, that the run maps back to the sampled report; the packet file
   is named by it, so two reports of one case are two packets. The run refuses a packets directory
-  that holds a packet of another sample (another pack's or week's run with the same `--out`). Only
+  that holds anything but this sample's packets and its `materials/` folder (a packet of another
+  sample, from another pack's or week's run with the same `--out`, or any other file), so the
+  directory holds exactly what the `blind-packets` record commits to. Only
   the run without `--ratings` writes the directory; the run given the ratings leaves the packets the
-  reviewer holds as they are, so a week whose packets are out seals its ratings even when its
-  packets could not be written again.
+  reviewer holds as they are (it needs no folder), so a week whose packets are out seals its ratings
+  even when its packets could not be written again. It does need the `blind-packets` record of the
+  sealed sample: a run stopped after the seal and before its packets has none, and its ratings are
+  refused until a run without `--ratings` writes them.
 - Present the packet to a human expert; record their rating (`met`, `not_met`,
   `not_evaluable`, or `out_of_scope` when the contract allows it) as `human-rating/v1`
   (epistemic type `human_report`, `blind: true`), whose `case` cites the

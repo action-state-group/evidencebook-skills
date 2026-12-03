@@ -50,8 +50,8 @@ any of them yet (see [Not yet run](#not-yet-run)).
 The grader receives the packets directory and nothing else. A packet carries the case and
 the evidence the judge had (the rule text, the disclosed facts, the criteria), never the
 verdict, rationale, axis judgments, stratum or report id. In `scripts/run_weekly.py` that is the
-conversation, the criterion's id and its wording as the judged report sealed it (`clause_claim`),
-and, in the directory's `materials/` folder shared by every packet, the pack's rubric, its policy
+conversation, the criterion's id, its wording as the judged report sealed it (`clause_claim`) and
+the ratings the grader may give it (`ratings`), and, in the directory's `materials/` folder shared by every packet, the pack's rubric, its policy
 text and its booking database, copied by content, each checked against the digest the judged
 reports sealed (the rubric's `judge_pin.axes_digest`, the reference files' `reference_digests`)
 before the sample is sealed. A file that cannot be shown to be the one judged, including any
