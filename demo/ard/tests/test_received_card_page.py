@@ -156,3 +156,16 @@ def test_a_bundle_signed_by_more_than_one_key_gets_no_sample_count(tmp_path):
     got = pages.received_card_input(f, verified(two), seller="kestrel", deals=[], built_at="2026-12-03T02:00:00Z",
                                     sample_deals=(10, SAMPLE_KEY))
     assert "sample" not in got
+
+
+@pytest.mark.parametrize("signer, sent", [(SAMPLE_KEY, 10), ("cd" * 32, None)],
+                         ids=["the file is signed by the key the demo read", "the file the demo read was signed by another key"])
+def test_the_card_page_passes_the_count_with_the_signer_maya_read(monkeypatch, signer, sent):
+    """received_card_page itself carries the count and ``read.signer`` into the model, not only received_card_input."""
+    doc = json.loads(CARD.read_text())
+    maya = types.SimpleNamespace(name="maya", verify=lambda f, report_on_fail: verified(doc))
+    seen = {}
+    monkeypatch.setattr(pages, "history_page", lambda view, title: seen.setdefault("view", view) and "")
+    monkeypatch.setattr(pages, "write", lambda *a: pathlib.Path("unused"))
+    pages.received_card_page(maya, types.SimpleNamespace(file=CARD, signer=signer), "kestrel", [], 10)
+    assert seen["view"].get("sample") == sent

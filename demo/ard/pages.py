@@ -23,7 +23,7 @@ capsule-viewer lane on #681: both a release and a main set-up send the base row 
 
 A deal's ``second_signature`` is capsulectl's own countersign stamp for it (the one the receipt says; #641), and a page
 made for capsule-viewer main (``setup.sh --main``) also carries the owner page's extra raw members (#627, capsule-viewer
-#692): the seller's site, the dispute counts, each row's value band and counterparty, the other side's statement, and a
+#692): the seller's site, the dispute counts, each row's own price and counterparty, the other side's statement, and a
 named, timed check. The demo sends them only for a main viewer, so a release set-up keeps drawing as before."""
 from __future__ import annotations
 
