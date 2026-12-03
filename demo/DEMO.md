@@ -352,7 +352,7 @@ Capsules. The witness *receipt* was already cryptographically verified against t
 authority key during `publish`/`status` (C3). Here you fetch the witness's public
 record of the checkpoint and independently re-verify the **local** checkpoint
 statement offline (this step checks the local checkpoint's signature/trust/
-consistency, not the fetched receipt):
+consistency; the public read carries no receipt):
 
 ```sh
 LOG=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['log_id'])")
@@ -367,16 +367,16 @@ BOOK=$(capsulectl plugin ls | jq -r '.plugins[] | select(.name == "book") | .pat
 `LOG` is the log C3's checkpoint names, the profile's month window (C1), which is the log id the witness
 records it under. The verify runs in the book plugin, as in C1 (capsule-cli#709).
 
-The `curl` prints the witness's countersigned checkpoint(s) for this log (it only prints them), populated once
-C3's publish has run. The shape, from the retail run:
+The `curl` is the witness's public read of this log, once C3's publish has run (before, it answers 404,
+"never been witnessed"). An unsigned read like this one shows only whether the witness saw two different
+roots at one size:
 
 ```text
-{"log_id":"<LOG>","mmr_size":98,"prev_size":97,
- "root":"<hex>", "prev_root":"<hex>",
- "key_id":"<this log's checkpoint signing key, distinct from the authority key>",
- "receipt_b64":"0oRH…",   (the COSE receipt)
- "leaf_index":<witness tree pos>,"tree_size":<witness tree size>,"equivocations":[]}
+{"log_id":"<LOG>","equivocations":[]}
 ```
+
+The size, root and receipt are not public: they come back only to a read signed with the log's own key. The
+verified receipt is what C3's `capsulectl cll checkpoint status` printed.
 
 The second half verifies the checkpoint offline against the trusted checkpoint key (no network), reusing `$STMT`
 captured from the single C3 `create` (do not create again at this size). It answers:
@@ -388,8 +388,8 @@ audit-path emitter, so a single Capsule's inclusion against the checkpointed
 root is not proven here; the checkpoint (hence the whole MMR) is.
 ```
 
-The witness `root` is the bagged MMR root; the local checkpoint `statement` carries
-the raw peaks and the 97→98 consistency proof (which `embedded_consistency` checks).
+The root a signed read returns is the bagged MMR root; the local checkpoint `statement` carries
+the raw peaks and the consistency proof from the previous size (which `embedded_consistency` checks).
 The `GET /v1/inclusion/{capsule_id}` route is for statements registered directly to
 the transparency log, not for CLL-checkpoint capsules, so it returns `not found` for
 an `airlinedemo` Capsule id.

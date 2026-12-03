@@ -356,13 +356,11 @@ authority key. Here: fetch the witness's public record, and independently re-ver
 the **local** checkpoint offline.
 
 ```sh
-# 1. fetch the witness's countersigned checkpoint for this log (prints only).
-#    Populated after publish; shape (from the retail run) is:
+# 1. the witness's public read of this log (after publish; 404 before):
 LOG=$(echo "$CP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["log_id"])')   # the month window
 curl -s "https://witness.agentactioncapsule.org/checkpoints/$LOG"
-#   -> {"mmr_size":98,"prev_size":97,"tree_size":<n>,"equivocations":[],
-#       "root":"<hex>", "receipt_b64":"0oRH…",   # COSE receipt
-#       "key_id":"<this log's checkpoint key, != the authority key 39bb654c…>"}
+#   -> {"log_id":"<LOG>","equivocations":[]}   # unsigned: forks only; size, root and receipt need a
+#      read signed with the log's key. The verified receipt is what `checkpoint status` printed.
 
 # 2. re-verify the LOCAL checkpoint offline (reuse $STMT from the single create — no re-create)
 mkdir -p "$DEMO/run"
