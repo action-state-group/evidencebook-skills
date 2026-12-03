@@ -1614,6 +1614,11 @@ def ard_show_card() -> None:
     print("  " + screens.card_line(card, own=True, samples=samples))
     if ROLE in SELLERS:
         print("  " + screens.own_sample_note(ROLE, flow.deals_made(p), _real(), counted=samples is not None))
+        # the latest dispute the shop received, as its own activity dated it, beside the card's as-of time: a fact to
+        # compare, never a claim about whether the card counts it (#826, Sherlock2 on PR 831)
+        received = [line for line in list(seller().log) if "  dispute received: " in line]
+        if received:
+            print("  " + received[-1])
         return
     s = session()
     s.pack = s.pack or packs.starting()

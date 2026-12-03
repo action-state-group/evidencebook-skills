@@ -412,7 +412,19 @@ def test_both_seller_card_tools_give_the_cards_as_of_time_and_the_activity_the_p
     out = ds.ard_seller_activity() if tool == "activity" else ds.ard_show_card()
     assert "REFUSED" not in out, out
     assert f"as of your checkpoint at {screens.local_time(CHECKPOINT, date=True)}" in out, out
+    # both tools show the dispute's own time beside the card's, to compare (Sherlock2 on PR 831: Run 8 asks for the card)
+    assert re.search(r"^  \d\d:\d\d:\d\d \S+  dispute received: ", out, re.M), out
     if tool == "activity":
         assert re.search(r"^  \d\d:\d\d:\d\d \S+  your shop published its offer at ", out, re.M), out
-        assert re.search(r"^  \d\d:\d\d:\d\d \S+  dispute received: ", out, re.M), out
     assert not clean(out), clean(out)
+
+
+def test_a_sellers_card_with_no_dispute_shows_no_dispute_line(tmp_path, monkeypatch):
+    agent = _Agent(tmp_path)
+    monkeypatch.setattr(ds, "ROLE", "kestrel")
+    monkeypatch.setattr(ds, "seller", lambda: agent)
+    monkeypatch.setattr(ds, "_own", lambda: (agent.party, agent.label))
+    monkeypatch.setattr(flow, "read_card", lambda b: ({"outcomes": {"of": 10, "held": 10, "did_not_hold": 0, "undecided": 0}},
+                                                      {"anchor_time": CHECKPOINT}, None))
+    out = ds.ard_show_card()
+    assert "REFUSED" not in out and "dispute received" not in out, out
