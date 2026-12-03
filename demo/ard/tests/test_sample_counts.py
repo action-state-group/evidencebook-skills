@@ -274,3 +274,40 @@ def test_a_card_fetched_before_any_deal_keeps_the_history_card_heading(monkeypat
     monkeypatch.setattr(pages, "write", lambda *a: pathlib.Path("unused"))
     pages.received_card_page(maya, types.SimpleNamespace(file=CARD, signer=SAMPLE_KEY), "kestrel", [], None)
     assert seen["view"]["holder"] == {} and seen["title"] == "History card"
+
+
+# -- PR 825's hand run, P3 2: the sample deals are said once ---------------------------------------------
+
+def test_marys_card_says_its_sample_deals_once(monkeypatch, tmp_path):
+    out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"})
+    assert "(plus the operator's 10 sample deals, not counted)" in out and "Its first 10 deals" not in out, out
+    assert "These are the seller's own counts." in out
+
+
+def test_a_hosted_sellers_card_keeps_its_sample_note(monkeypatch, tmp_path):
+    out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print", "hosted": True})
+    assert "Its first 10 deals are sample history the operator made before this run." in out
+
+
+@pytest.mark.parametrize("made, want", [
+    (0, "No deal has been made in this run yet."),
+    (1, "After the sample deals came the only deal made in this run (simulated payment, no money moved)."),
+    (2, "After the sample deals came 2 deals made in this run (simulated payment, no money moved).")])
+def test_a_sellers_note_under_a_count_that_names_the_samples_says_only_this_runs_deals(made, want):
+    assert screens.own_sample_note("kestrel", made, False, counted=True) == want
+    assert screens.own_sample_note("kestrel", made, False).startswith("Your first 10 deals are sample history")  # as before
+
+
+def test_a_sellers_card_says_its_sample_deals_once(monkeypatch, tmp_path):
+    import dnsaid
+    monkeypatch.setenv("ARD_HOME", str(tmp_path))
+    monkeypatch.setenv(dnsaid.ENV_SELLERS, "local")
+    (tmp_path / HELD_FROM).write_text(str(T - 3600))
+    p = types.SimpleNamespace(wait_checkpoint=lambda seconds=0, say=None: {}, card_bundle=lambda shared: "card.json",
+                              log=lambda line: None, dir=tmp_path, notes=lambda kind="": [])
+    monkeypatch.setattr(ds, "ROLE", "alder")
+    monkeypatch.setattr(ds, "_own", lambda: (p, "Alder Print Co."))
+    monkeypatch.setattr(flow, "read_card", lambda b: (card(of=15, held=15, dnh=0, against=0), {"anchor_time": AS_OF}, None))
+    monkeypatch.setattr(flow, "deals_made", lambda party: 0)
+    out = ds.ard_show_card()
+    assert out.splitlines()[2].strip() == "No deal has been made in this run yet." and "Your first 15" not in out, out

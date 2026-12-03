@@ -58,15 +58,25 @@ ADJUDICATOR_INDEPENDENCE = ("This adjudicator is run by the operator, who also r
                             "parties, so its rulings show what the records say, not that anyone independent agreed.")
 
 
-def own_sample_note(seller: str, made: int, real: bool) -> str:
+def own_sample_note(seller: str, made: int, real: bool, counted: bool = False) -> str:
     """:func:`sample_note` as the seller's owner reads it in their own window (Sherlock2 on evidencebook-skills#456):
     "your" first deals, then the deals made in this run, counted from the seller's own records (``made``:
     :func:`flow.deals_made`, never the card, whose counts can lag a stamp), on this run's rail: "the only deal made in
     this run (simulated payment, no money moved)", never "real". On a real rail it names the rail only, not a payment,
-    which the deal's own lines report."""
+    which the deal's own lines report.
+
+    ``counted``: the card's count line above already names the sample deals (screens.card_line's ``samples``), so this
+    line says only the deals made in this run; "Your first 15 deals are sample history" after "No deals yet (plus the
+    operator's 15 sample deals, not counted)" said them twice, in two framings (PR 825's hand run, P3 2)."""
     n = SAMPLE_DEALS[seller]
-    line = f"Your first {n} deals are sample history the operator made before this run"
     rail = "on the real Lightning rail" if real else "simulated payment, no money moved"
+    if counted:
+        if made <= 0:
+            return "No deal has been made in this run yet."
+        if made == 1:
+            return f"After the sample deals came the only deal made in this run ({rail})."
+        return f"After the sample deals came {made} deals made in this run ({rail})."
+    line = f"Your first {n} deals are sample history the operator made before this run"
     if made <= 0:
         return line + "; no deal has been made in this run yet."
     if made == 1:
@@ -438,14 +448,18 @@ HOSTED_CARD_NOTE = wording.HOSTED_CARD_NOTE
 HOSTED_CARD_NOTE_OWN = wording.HOSTED_CARD_NOTE_OWN
 
 
-def signed_line(name: str, seller: str, witness_checked: bool = False, hosted: bool = False, own_deal: bool = False) -> str:
+def signed_line(name: str, seller: str, witness_checked: bool = False, hosted: bool = False, own_deal: bool = False,
+                counted: bool = False) -> str:
     """Who signed the card, and its time-stamp when its receipt verified (``witness_checked``); a hosted seller's line also says
     whose the other counted deals are (``hosted``), Maya's included once she has a deal with this seller (``own_deal``,
-    :func:`buyer.has_deal_with`)."""
+    :func:`buyer.has_deal_with`). ``counted``: the card line above already names the sample deals (card_line's ``samples``),
+    so the sample note is not said again (PR 825's hand run, P3 2)."""
     note = f"{sample_note(seller)} {HOSTED_CARD_NOTE_OWN if own_deal else HOSTED_CARD_NOTE}" if hosted else sample_note(seller)
+    if counted and not hosted:
+        note = ""
     if witness_checked:
-        return f"Signed by {name} and {WITNESS_LINE} These are the seller's own counts. {note}"
-    return f"Signed by {stop(name)} These are the seller's own counts. {note}"
+        return f"Signed by {name} and {WITNESS_LINE} These are the seller's own counts.{' ' + note if note else ''}"
+    return f"Signed by {stop(name)} These are the seller's own counts.{' ' + note if note else ''}"
 
 
 def own_ruling(a: Assessment) -> dict | None:

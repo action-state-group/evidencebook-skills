@@ -892,7 +892,7 @@ def ard_show_history() -> None:
             samples = None if e.get("hosted") or ev.read is None else _card_samples(e["id"], ev.card, ev.read.anchor_time)
             print(f"  History card: {screens.card_line(ev.card, samples=samples)}")
             own = bool(e.get("hosted")) and "commitment" in e and buyer.has_deal_with(s.home, s.maya, e["id"], e["commitment"]["key_id"])
-            print(f"  {screens.signed_line(e['name'], e['id'], ev.read is not None and ev.read.witness_status == 'pass', bool(e.get('hosted')), own)}")
+            print(f"  {screens.signed_line(e['name'], e['id'], ev.read is not None and ev.read.witness_status == 'pass', bool(e.get('hosted')), own, counted=samples is not None)}")
     if limits.sealed(s.maya):  # her agent said both prices fit her limit at this step (#457 F13)
         print(f"\n{CARDS_NO_LIMIT}")
 
@@ -1413,7 +1413,8 @@ def ard_seller_activity() -> None:
     at = (as_of or {}).get("anchor_time")
     when = f", as of your checkpoint at {screens.local_time(at, date=True)}" if at else ""
     # the count names the sample deals itself, so an answer that repeats it says so too (#814)
-    print(f"your History card{when}: {screens.card_line(card, own=True, samples=_card_samples(sel.name, card, at))}")
+    samples = _card_samples(sel.name, card, at)
+    print(f"your History card{when}: {screens.card_line(card, own=True, samples=samples)}")
     if at and any(_later(stamp, at) for stamp in shown):
         # a ruling entered after the card's checkpoint: the card cannot count it yet (#474); said here so the agent
         # never explains the difference with a cause no tool gave
@@ -1423,7 +1424,7 @@ def ard_seller_activity() -> None:
         # the checkpoint is later than the ruling's entry and the card still holds the dispute open (#727): only what
         # the card's own counts show is said, never why
         print("  A ruling shown above is not on this card yet, so the card still counts that dispute as open.")
-    print("  " + screens.own_sample_note(sel.name, flow.deals_made(sel.party), _real()))
+    print("  " + screens.own_sample_note(sel.name, flow.deals_made(sel.party), _real(), counted=samples is not None))
 
 
 # -- the adjudicator ----------------------------------------------------------------------------------
@@ -1612,7 +1613,7 @@ def ard_show_card() -> None:
     samples = _card_samples(ROLE, card, as_of["anchor_time"]) if ROLE in SELLERS else None
     print("  " + screens.card_line(card, own=True, samples=samples))
     if ROLE in SELLERS:
-        print("  " + screens.own_sample_note(ROLE, flow.deals_made(p), _real()))
+        print("  " + screens.own_sample_note(ROLE, flow.deals_made(p), _real(), counted=samples is not None))
         return
     s = session()
     s.pack = s.pack or packs.starting()
