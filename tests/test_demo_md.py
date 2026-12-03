@@ -12,7 +12,8 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.S | re.M)  # each fenced block whole, so an output block never shifts the pairs
+# each fenced block whole, with its indent (a block inside a list) and its full info string, so no other block shifts the pairs
+FENCE = re.compile(r"^([ \t]*)```([^\n`]*)\n(.*?)^\1```", re.S | re.M)
 SHELL = {"", "sh", "bash", "console"}
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
 
@@ -39,8 +40,8 @@ def comment_start(line):
 def comments(markdown):
     """Every line of a shell block (outside heredoc bodies) that is a comment or carries one."""
     found = []
-    for lang, block in FENCE.findall(markdown):
-        if lang not in SHELL:
+    for _, info, block in FENCE.findall(markdown):
+        if (info.split() or [""])[0] not in SHELL:
             continue
         heredoc = None
         for line in block.split("\n"):
@@ -68,6 +69,8 @@ class DemoBlocks(unittest.TestCase):
         self.assertEqual(comments(block("python3 - <<'PY'\nx = 1  # python, not shell\nPY")), [])
         # an output block before a command block does not hide the command block's comment
         self.assertEqual(comments("```text\n# output\n```\n\n" + block("ls   # list")), ["ls   # list"])
+        self.assertEqual(comments("```shell-session\n$ x\n```\n\n" + block("ls   # list")), ["ls   # list"])
+        self.assertEqual(comments("- a step:\n\n  ```sh\n  ls   # list\n  ```\n"), ["ls   # list"])
 
 
 if __name__ == "__main__":
