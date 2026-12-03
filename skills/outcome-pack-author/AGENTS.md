@@ -89,7 +89,8 @@ only as the field shape. Never put a profile name, date range or secret in the s
 ### Write it, show it, check it
 
 Write the file where the person says, by default `packs/<pack_id>/pack-source.yaml` (compiled
-files then sit beside it in `compiled/`). Tell the person about any placeholder you copied (`counterparty` is a marked placeholder, not a party). Show the criteria in plain words (each check's question and
+files then sit beside it in `compiled/`), and tell the person its `pack_id` in those words: the next steps
+take it. Tell the person about any placeholder you copied (`counterparty` is a marked placeholder, not a party). Show the criteria in plain words (each check's question and
 each criterion's label and text, its tier, and which conversation facts or reference file it rests on) and say it is theirs to
 edit. Wait for their read-through; do not compile on silence.
 

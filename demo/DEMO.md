@@ -15,7 +15,7 @@ The shell blocks in this file carry no `#` comment, so pasting one into a stock 
 
 ```sh
 EC=~/GitHub/evidencebook-skills
-bash "$EC/demo/quickstart/install_capsulectl.sh" && export PATH=~/.local/bin:$PATH
+bash "$EC/demo/quickstart/install_capsulectl.sh" </dev/null && export PATH=~/.local/bin:$PATH
 capsulectl --version
 ```
 
@@ -72,9 +72,9 @@ set -euo pipefail
 umask 077
 capsulectl plugin ls | jq -e '.plugins[] | select(.name == "book")' >/dev/null \
   || { echo "Stop: the capsulectl-book plugin is not installed (Prerequisites)"; exit 1; }
-[ ! -e "$DEMO" ] || { echo "Stop: $DEMO exists; set DEMO to a new folder, or delete it yourself to start over"; exit 1; }
-[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml" ] \
-  || { echo "Stop: a profile named airlinedemo exists; delete its file yourself to start over"; exit 1; }
+PROFILE="${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
+[ ! -e "$DEMO" ] || { echo "Stop: $DEMO exists. To start over, delete it and $PROFILE yourself"; exit 1; }
+[ ! -e "$PROFILE" ] || { echo "Stop: the profile airlinedemo exists. To start over, delete $PROFILE yourself"; exit 1; }
 mkdir -p "$DEMO/keys"
 capsulectl key generate --output "$DEMO/keys/airline.ed25519" > "$DEMO/keys/airline.json"
 CKEY="$DEMO/keys/airline-checkpoint.ed25519"
@@ -86,7 +86,7 @@ capsulectl profile create --name airlinedemo --type jsonl --jsonl-path "$DEMO/st
   --checkpoint-signing-key-file "$CKEY" --checkpoint-trusted-key "$(jq -r .public_key "$DEMO/keys/airline-checkpoint.json")"
 capsulectl store init --profile airlinedemo
 
-cat "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
+cat "$PROFILE"
 )
 ```
 
@@ -95,8 +95,7 @@ What the block does:
 - It runs in a subshell that stops at the first failure, so a missing plugin or a failed step is not passed
   over, and `umask 077` makes the new key and config files owner-only.
 - It deletes nothing: `store init` and `profile create` are not idempotent, so it stops when `$DEMO` or the
-  `airlinedemo` profile already exists, and says which. To start over, delete them yourself, or set `DEMO` to
-  a new folder (the profile name is then still taken, so delete its file too).
+  `airlinedemo` profile already exists, and names the path to delete to start over.
 - It generates the producer signing key (the CLI writes the seed file 0600 and its public key to
   `$DEMO/keys/airline.json`) and a second key, distinct from the producer key, that the book signs its
   checkpoints with (public key in `$DEMO/keys/airline-checkpoint.json`; B3 reads it).
@@ -105,7 +104,8 @@ What the block does:
 - The last line prints what the profile stored, which is safe to print: name, type, `log_id`, `namespace`,
   `connection.database` (the store folder), `signing.file` (the path to the 0600 seed, not the secret),
   `trusted_keys` (the producer public key) and `checkpoint.*` (the checkpoint key; the witness endpoint is
-  added in C2).
+  added in C2). The file also carries connection fields a JSONL store does not use (a port, `tls`,
+  credentials); they are the profile format's defaults and stay unused.
 
 The JSONL store keeps the artifacts, the profile's own log and every case book (where the
 import records go) in one folder. The profile holds
@@ -181,7 +181,7 @@ skill (agent host + model access), in a **fresh** context. You lead with the val
 proposition; the skill derives what it can, asks one focused question at a time for what it
 cannot infer (where the runs are recorded: the case books of the profile `airlinedemo`), writes
 `packs/<pack_id>/pack-source.yaml`, naming the pack from the value proposition (it prints the
-name), and shows its criteria in plain words for you to read and edit. Start Claude Code in
+`pack_id`, which is also the folder name under `packs/`), and shows its criteria in plain words for you to read and edit. Start Claude Code in
 `$EC`, in a fresh context, and type: *Use the outcome-pack-author skill. Value proposition: ...
 The runs are already in case books on the profile `airlinedemo`.* The draft carries
 `counterparty: SAMPLE-PLACEHOLDER-no-counterparty`: the pack has no counterparty and `capsulectl close`
@@ -204,7 +204,7 @@ set -euo pipefail
 [ ! -e "$DEMO/run" ] || { echo "Stop: $DEMO/run exists; delete it yourself to judge again"; exit 1; }
 python3 "$EC/scripts/pack_compile.py" validate "packs/$PACK/pack-source.yaml"
 python3 "$EC/scripts/pack_compile.py" compile "packs/$PACK/pack-source.yaml" --out "packs/$PACK/compiled"
-python3 "$EC/scripts/evidence_contract.py" compile "packs/$PACK/pack-source.yaml"
+python3 "$EC/scripts/evidence_contract.py" compile "packs/$PACK/pack-source.yaml" > "$DEMO/evidence-contract.json"
 python3 "$EC/scripts/run_case_set.py" --profile airlinedemo --spec "packs/$PACK/compiled/compiled.json" \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
     --holder-checkpoint-key "$(jq -r .public_key "$DEMO/keys/airline-checkpoint.json")" \
@@ -223,7 +223,8 @@ over `$DEMO/run/report.html` only once `capsulectl book report check` says it is
 The last line prints `{"cases":50,"judge_backend":"mock","report_build":{"verdict":"VALID","verification":"pass","page":"written"}}`.
 
 `validate` prints `{"valid": true, "issues": []}` or every issue; a failing source stops
-here. `run_case_set.py` runs the mock judge unless `--judge-backend live` is passed, which spends
+here. `evidence_contract.py compile` writes the pack's evidence contract, which conversation facts each
+criterion reads, to `$DEMO/evidence-contract.json` instead of the screen. `run_case_set.py` runs the mock judge unless `--judge-backend live` is passed, which spends
 money on the pinned judge; a mock verdict is a hash, not a judgment. To change a
 criterion, edit `pack-source.yaml`, delete `$DEMO/run` and run the block again: the judge pin covers the
 source's digest, so the new rubric's judgments are told apart from the old ones, and a case is judged
@@ -255,9 +256,10 @@ generate it and add it with `capsulectl profile update --profile NAME
 CP=$(capsulectl cll checkpoint create --profile airlinedemo); echo "$CP"
 ```
 
-After B3 it prints `{"checkpoint":534,"indexed_sequence":269,"statement":"<base64 COSE>", ...}` (the sizes
-depend on what B3 sealed). The checkpoint is the MMR size (2*n - popcount(n)) over the log's leaves, not the
-entry count. B3 already cut a checkpoint at this size, so this `create` returns it again.
+After B3 it prints `{"checkpoint":216,"indexed_sequence":111,"log_id":"tau2-airline-20260910/2026-12","statement":"<base64 COSE>", ...}`
+(the sizes depend on what B3 sealed). The checkpoint is the MMR size (2*n - popcount(n)) over the log's leaves,
+not the entry count. `log_id` names the month window: `store init` split the profile's log by month. B3
+already cut a checkpoint at this size, so this `create` returns it again.
 
 With no endpoint configured, `create` is fully local: it builds and COSE-signs the
 checkpoint over the current MMR and stores it; no network, no witness. Verify it
@@ -267,14 +269,20 @@ offline (optionally with a Capsule inclusion proof):
 STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")
 mkdir -p "$DEMO/run"
 python3 -c "import json,sys;open(sys.argv[1],'w').write(json.dumps({'checkpoint':sys.argv[2]}))" "$DEMO/run/proof.json" "$STMT"
-capsulectl cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
+BOOK=$(capsulectl plugin ls | jq -r '.plugins[] | select(.name == "book") | .path')
+"$BOOK" cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
 ```
 
 `$STMT` reuses the `create` above, and `$DEMO/run` is owner-only (umask 077), which avoids a shared `/tmp`
-symlink target. The check answers:
+symlink target. The verify runs in the book plugin itself, which `capsulectl plugin ls` locates. `capsulectl cll verify`
+refuses this checkpoint today: it exits 5 with "stored state conflicts with the selected target or identity",
+because the checkpoint names the profile's month window (`tau2-airline-20260910/2026-12`) and the core
+command does not ask the book plugin about its window logs (capsule-cli#709). The plugin's own verb runs the
+same checks. The check answers:
 
 ```text
-checkpoint_signature_and_trust=passed, log_id=passed, embedded_consistency=passed
+checkpoint_signature_and_trust=passed, embedded_consistency=passed
+log_id=passed (declared by the backend), checkpoint_log_id=tau2-airline-20260910/2026-12
 inclusion=not_performed (exit 3, partial) unless the proof includes capsule_id + path
 ```
 
@@ -347,13 +355,17 @@ statement offline (this step checks the local checkpoint's signature/trust/
 consistency, not the fetched receipt):
 
 ```sh
-LOG=tau2-airline-20260910
+LOG=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['log_id'])")
 curl -s "https://witness.agentactioncapsule.org/checkpoints/$LOG"
 
 mkdir -p "$DEMO/run"
 python3 -c "import json,sys;open(sys.argv[1],'w').write(json.dumps({'checkpoint':sys.argv[2]}))" "$DEMO/run/proof.json" "$STMT"
-capsulectl cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
+BOOK=$(capsulectl plugin ls | jq -r '.plugins[] | select(.name == "book") | .path')
+"$BOOK" cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
 ```
+
+`LOG` is the log C3's checkpoint names, the profile's month window (C1), which is the log id the witness
+records it under. The verify runs in the book plugin, as in C1 (capsule-cli#709).
 
 The `curl` prints the witness's countersigned checkpoint(s) for this log (it only prints them), populated once
 C3's publish has run. The shape, from the retail run:
@@ -370,7 +382,7 @@ The second half verifies the checkpoint offline against the trusted checkpoint k
 captured from the single C3 `create` (do not create again at this size). It answers:
 
 ```text
-checkpoint_signature_and_trust=passed, embedded_consistency=passed, log_id=passed
+checkpoint_signature_and_trust=passed, embedded_consistency=passed, log_id=passed (declared by the backend)
 inclusion=not_performed (exit 3, partial): this CLI build has no per-Capsule
 audit-path emitter, so a single Capsule's inclusion against the checkpointed
 root is not proven here; the checkpoint (hence the whole MMR) is.

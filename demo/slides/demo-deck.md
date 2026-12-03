@@ -310,7 +310,8 @@ python3 "$EC/scripts/run_case_set.py" --profile airlinedemo --spec "packs/$PACK/
 # NO-WITNESS path: create is LOCAL only (no endpoint configured). B3 already cut one at this size,
 # so this create returns B3's checkpoint again.
 capsulectl cll checkpoint create --profile airlinedemo
-# after B3, e.g.: {"checkpoint":534,"indexed_sequence":269,"statement":"<COSE>"}
+# after B3, e.g.: {"checkpoint":216,"indexed_sequence":111,"log_id":"tau2-airline-20260910/2026-12","statement":"<COSE>"}
+# log_id is the month window: store init split the profile's log by month
 # `checkpoint` is the MMR size (2*n - popcount(n)) over the log's leaves, not the entry count.
 ```
 
@@ -357,7 +358,8 @@ the **local** checkpoint offline.
 ```sh
 # 1. fetch the witness's countersigned checkpoint for this log (prints only).
 #    Populated after publish; shape (from the retail run) is:
-curl -s https://witness.agentactioncapsule.org/checkpoints/tau2-airline-20260910
+LOG=$(echo "$CP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["log_id"])')   # the month window
+curl -s "https://witness.agentactioncapsule.org/checkpoints/$LOG"
 #   -> {"mmr_size":98,"prev_size":97,"tree_size":<n>,"equivocations":[],
 #       "root":"<hex>", "receipt_b64":"0oRH…",   # COSE receipt
 #       "key_id":"<this log's checkpoint key, != the authority key 39bb654c…>"}
@@ -365,8 +367,10 @@ curl -s https://witness.agentactioncapsule.org/checkpoints/tau2-airline-20260910
 # 2. re-verify the LOCAL checkpoint offline (reuse $STMT from the single create — no re-create)
 mkdir -p "$DEMO/run"
 python3 -c 'import json,sys;open(sys.argv[1],"w").write(json.dumps({"checkpoint":sys.argv[2]}))' "$DEMO/run/proof.json" "$STMT"
-capsulectl cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
-#   -> checkpoint_signature_and_trust=passed, embedded_consistency=passed, log_id=passed
+# in the book plugin: core `capsulectl cll verify` exits 5 on a window checkpoint today (capsule-cli#709)
+BOOK=$(capsulectl plugin ls | jq -r '.plugins[] | select(.name == "book") | .path')
+"$BOOK" cll verify --profile airlinedemo --proof "$DEMO/run/proof.json"
+#   -> checkpoint_signature_and_trust=passed, embedded_consistency=passed, log_id=passed (declared by the backend)
 ```
 
 The witness anchors the **MMR root**, not each Capsule. A single Capsule's inclusion

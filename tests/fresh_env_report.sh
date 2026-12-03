@@ -215,4 +215,17 @@ capsule=$(jq -r .capsule_id "$work/tickets/published.json")
   || fail "the read-back Capsule's identity or signature did not pass: $(cat "$work/tickets/read-back-verify.json")"
 printf '%s: read back by id through the profile, identity and signature pass\n' "$capsule"
 
+step "the report profile's checkpoint verifies offline in the book plugin (DEMO.md C1)"
+cp_out=$("$CTL" cll checkpoint create --profile report) || fail "cll checkpoint create failed: $cp_out"
+window=$(jq -r .log_id <<<"$cp_out")
+[[ $window == */* ]] || fail "the checkpoint names $window, not a month window of the profile's log"
+jq -n --arg c "$(jq -r .statement <<<"$cp_out")" '{checkpoint: $c}' >"$work/proof.json"
+book=$("$CTL" plugin ls | jq -r '.plugins[] | select(.name == "book") | .path')
+rc=0
+"$book" cll verify --profile report --proof "$work/proof.json" >"$work/proof-verify.json" 2>/dev/null || rc=$?
+[[ $rc -eq 3 ]] || fail "the plugin's cll verify exits $rc, not 3 (partial: no inclusion proof): $(cat "$work/proof-verify.json")"
+[[ $(jq -r '[.checkpoint_signature_and_trust, .embedded_consistency, .checkpoint_log_id] | join(",")' "$work/proof-verify.json") == "passed,passed,$window" ]] \
+  || fail "the checkpoint did not verify: $(cat "$work/proof-verify.json")"
+printf 'checkpoint of %s: signature, trust and consistency pass\n' "$window"
+
 printf '\nFRESH-ENV-REPORT: PASS\n'
