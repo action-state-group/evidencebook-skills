@@ -1,0 +1,411 @@
+"""demo/quickstart/setup.sh and the re-run skip of demo/quickstart/install_capsulectl.sh (evidencebook-skills#837).
+
+setup.sh runs against a local stand-in of this repository (a bare git repository whose install_capsulectl.sh only logs)
+with a temporary HOME and stand-in gh and python3, so each test sees what it clones, moves, installs or refuses.
+install_capsulectl.sh runs against a stand-in GitHub (git ls-remote, the SHA256SUMS probes and `gh release download`),
+whose downloaded capsulectl and plugin are scripts that answer --version and `plugin ls` as the released ones do.
+
+    python3 -m unittest tests.test_quickstart_setup
+"""
+import os
+import pathlib
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SETUP = ROOT / "demo" / "quickstart" / "setup.sh"
+INSTALL = ROOT / "demo" / "quickstart" / "install_capsulectl.sh"
+HELPER = ROOT / "scripts" / "latest_release.sh"
+BASH = shutil.which("bash")
+GIT = shutil.which("git")
+JQ = shutil.which("jq")
+
+
+def write_exe(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/bash\n" + textwrap.dedent(body))
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+
+def git(*args, cwd=None):
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+    return subprocess.run([GIT, *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+
+# The tools setup.sh needs, each linked into the test's own bin folder so one can be left out.
+TOOLS = ("git", "curl", "jq", "shasum", "tar", "bash", "mkdir", "dirname", "cat", "rm", "mktemp", "env", "grep", "sed",
+         "awk", "sort", "uname", "basename", "ls", "cp", "touch", "printf", "head", "tr", "install", "chmod")
+
+
+@unittest.skipUnless(BASH and GIT and JQ and pathlib.Path("/bin/bash").exists(), "needs bash, git and jq")
+class SetUp(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.t = pathlib.Path(tmp.name)
+        self.home = self.t / "home"
+        self.home.mkdir()
+        self.log = self.t / "log"
+        self.log.write_text("")
+        # the stand-in repository: this setup.sh, and an install_capsulectl.sh that logs and puts a capsulectl in place
+        src = self.t / "src"
+        (src / "demo" / "quickstart").mkdir(parents=True)
+        shutil.copy(SETUP, src / "demo" / "quickstart" / "setup.sh")
+        write_exe(src / "demo" / "quickstart" / "install_capsulectl.sh", f'''\
+            echo "install_capsulectl $(git -C "$(dirname "$0")" rev-parse --short=7 HEAD)" >>"{self.log}"
+            mkdir -p ~/.local/bin && printf '#!/bin/bash\\necho "capsulectl v0.0.1 (commit c0ffee)"\\n' >~/.local/bin/capsulectl
+            chmod +x ~/.local/bin/capsulectl
+            ''')
+        git("init", "-q", "-b", "main", cwd=src)
+        git("add", ".", cwd=src)
+        git("commit", "-q", "-m", "first", cwd=src)
+        self.first = git("rev-parse", "HEAD", cwd=src)
+        (src / "README.md").write_text("second\n")
+        git("add", ".", cwd=src)
+        git("commit", "-q", "-m", "second", cwd=src)
+        self.second = git("rev-parse", "HEAD", cwd=src)
+        self.origin = self.t / "origin.git"
+        git("clone", "-q", "--bare", str(src), str(self.origin))
+        self.src = src
+        # the tools: real ones linked in, gh and python3 stand-ins
+        self.bin = self.t / "bin"
+        self.bin.mkdir()
+        for name in TOOLS:
+            real = shutil.which(name)
+            if real:
+                (self.bin / name).symlink_to(real)
+        write_exe(self.bin / "gh", f'''\
+            echo "gh $*" >>"{self.log}"
+            [ "$1 $2" != "auth status" ] || [ ! -f "{self.t}/signed-out" ]
+            ''')
+        # python3 -m venv makes a .venv whose python logs pip installs and says the packages are there once installed
+        write_exe(self.bin / "python3", f'''\
+            case "$1" in
+              -c) exit 0 ;;
+              -m) [ "$2" = venv ] || exit 2; d=${{!#}}; mkdir -p "$d/bin"; echo "venv $d" >>"{self.log}"
+                  cat >"$d/bin/python" <<'PY'
+            #!/bin/bash
+            d=$(cd "$(dirname "$0")/.." && pwd)
+            case "$1" in
+              -m) [ "$3" = --version ] && exit 0; echo "pip ${{*:3}}" >>"{self.log}"; touch "$d/installed" ;;
+              -) [ -f "$d/installed" ] ;;
+            esac
+            PY
+                  chmod +x "$d/bin/python" ;;
+              *) exit 2 ;;
+            esac
+            ''')
+
+    def run_setup(self, script=SETUP, **env):
+        e = {"PATH": str(self.bin), "HOME": str(self.home), "QUICKSTART_REPO_URL": str(self.origin), **env}
+        return subprocess.run(["/bin/bash", str(script)], env=e, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=60)
+
+    @property
+    def checkout(self):
+        return self.home / "outcome-report" / "evidencebook-skills"
+
+    def logged(self):
+        return self.log.read_text().splitlines()
+
+    def assert_stopped(self, run, words):
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        lines = run.stderr.strip().splitlines()
+        self.assertEqual(len(lines), 1, run.stderr)
+        self.assertTrue(lines[0].startswith("Set-up stopped: "), run.stderr)
+        self.assertIn(words, lines[0])
+
+    def test_a_fresh_machine_gets_the_checkout_capsulectl_and_the_venv(self):
+        run = self.run_setup()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.checkout), self.second)
+        log = self.logged()
+        self.assertIn(f"install_capsulectl {self.second[:7]}", log)
+        self.assertIn("pip install --quiet pyyaml rfc8785 jsonschema jevals==0.1.4", log)
+        # the two lines a person types next, since this script cannot change the terminal that ran it
+        self.assertIn(f'  export PATH="$HOME/.local/bin:$PATH"\n  cd "{self.checkout}" && . .venv/bin/activate\n', run.stdout)
+        self.assertIn(f"Set-up is done at evidencebook-skills {self.second[:7]}, capsulectl v0.0.1", run.stdout)
+
+    def test_the_two_printed_lines_work_from_a_folder_with_spaces(self):
+        """Typed as printed, they enter the checkout and put the venv's python ahead of ~/.local/bin."""
+        d = self.t / "my reports"
+        run = self.run_setup(QUICKSTART_DIR=str(d))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        lines = run.stdout.rstrip("\n").splitlines()[-2:]
+        (self.home / ".local/bin/python3").write_text("#!/bin/bash\n")  # a python of the person's own there
+        (self.home / ".local/bin/python3").chmod(0o755)
+        venv = d / "evidencebook-skills" / ".venv"
+        (venv / "bin" / "activate").write_text(f'export PATH="{venv}/bin:$PATH"\n')
+        (venv / "bin" / "python3").symlink_to(venv / "bin" / "python")
+        typed = "\n".join(l.strip() for l in lines) + '\npwd; command -v python3; command -v capsulectl\n'
+        out = subprocess.run(["/bin/bash", "-c", typed], env={"PATH": str(self.bin), "HOME": str(self.home)},
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.splitlines(), [str(d / "evidencebook-skills"), str(venv / "bin" / "python3"),
+                                                   str(self.home / ".local/bin/capsulectl")], out.stderr)
+
+    def test_a_venv_cut_short_is_made_again(self):
+        broken = self.checkout / ".venv" / "bin" / "python"
+        git("clone", "-q", str(self.origin), str(self.checkout))
+        write_exe(broken, "exit 1\n")  # python there, pip not
+        run = self.run_setup()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn(f"venv {self.checkout / '.venv'}", self.logged())
+
+    def test_a_second_run_moves_nothing_and_makes_no_new_venv(self):
+        self.assertEqual(self.run_setup().returncode, 0)
+        self.log.write_text("")
+        run = self.run_setup()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn(f"evidencebook-skills: already at {self.second[:7]}", run.stdout)
+        self.assertIn("already made", run.stdout)
+        log = self.logged()
+        # install_capsulectl.sh is asked again: its own check decides whether a newer release is there (InstallSkip)
+        self.assertIn(f"install_capsulectl {self.second[:7]}", log)
+        self.assertFalse([l for l in log if l.startswith(("venv ", "pip "))], log)
+
+    def test_a_newer_main_is_followed(self):
+        self.assertEqual(self.run_setup().returncode, 0)
+        (self.src / "README.md").write_text("third\n")
+        git("commit", "-q", "-am", "third", cwd=self.src)
+        git("push", "-q", str(self.origin), "main", cwd=self.src)
+        third = git("rev-parse", "HEAD", cwd=self.src)
+        run = self.run_setup()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.checkout), third)
+
+    def test_a_ref_is_kept_from_both_entry_points(self):
+        run = self.run_setup(QUICKSTART_REF=self.first)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.checkout), self.first)
+        # the checked-out path, at the same ref: stays there, and the checkout's own copy ran the rest
+        run = self.run_setup(script=self.checkout / "demo" / "quickstart" / "setup.sh", QUICKSTART_REF=self.first)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.checkout), self.first)
+        self.assertIn(f"install_capsulectl {self.first[:7]}", self.logged())
+
+    def test_an_unknown_ref_stops(self):
+        self.assert_stopped(self.run_setup(QUICKSTART_REF="no-such-branch"), "has no branch or commit no-such-branch")
+
+    def test_a_missing_tool_stops(self):
+        for tool in ("jq", "gh"):
+            with self.subTest(tool=tool):
+                kept = self.t / f"kept-{tool}"
+                (self.bin / tool).rename(kept)
+                try:
+                    self.assert_stopped(self.run_setup(), f"{tool} is not installed")
+                finally:
+                    kept.rename(self.bin / tool)
+                self.assertFalse(self.checkout.exists())
+
+    def test_gh_not_signed_in_stops(self):
+        (self.t / "signed-out").write_text("")
+        self.assert_stopped(self.run_setup(), "gh is not signed in")
+        self.assertFalse(self.checkout.exists())
+
+    def test_a_folder_that_is_not_a_checkout_stops(self):
+        self.checkout.mkdir(parents=True)
+        (self.checkout / "notes.txt").write_text("mine\n")
+        self.assert_stopped(self.run_setup(), "is there but is not a git checkout")
+        self.assertEqual((self.checkout / "notes.txt").read_text(), "mine\n")
+
+    def test_a_folder_inside_another_checkout_stops(self):
+        other = self.t / "outer"
+        git("clone", "-q", str(self.origin), str(other))
+        (other / "demo" / "evidencebook-skills").mkdir()  # the checkout's place is a folder inside "outer"
+        run = self.run_setup(QUICKSTART_DIR=str(other / "demo"))
+        self.assert_stopped(run, "is there but is not a git checkout")
+        self.assertEqual(git("rev-parse", "HEAD", cwd=other), self.second)
+
+    def test_a_checkout_of_another_repository_stops(self):
+        other = self.t / "other.git"
+        git("clone", "-q", "--bare", str(self.src), str(other))
+        git("clone", "-q", str(other), str(self.checkout))
+        self.assert_stopped(self.run_setup(), "not " + str(self.origin))
+
+    def test_a_checkout_with_changes_of_its_own_is_not_moved(self):
+        git("clone", "-q", str(self.origin), str(self.checkout))
+        git("checkout", "-q", "--detach", self.first, cwd=self.checkout)
+        (self.checkout / "demo" / "quickstart" / "install_capsulectl.sh").write_text("# changed\n")
+        self.assert_stopped(self.run_setup(), "has changes of its own")
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.checkout), self.first)
+        self.assertFalse([l for l in self.logged() if not l.startswith("gh auth")], self.logged())
+
+    def test_an_unknown_option_stops(self):
+        e = {"PATH": str(self.bin), "HOME": str(self.home)}
+        run = subprocess.run(["/bin/bash", str(SETUP), "--main"], env=e, capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, timeout=60)
+        self.assert_stopped(run, "unknown option --main")
+
+    def test_shellcheck(self):
+        sc = shutil.which("shellcheck")
+        if not sc:
+            self.skipTest("shellcheck is not installed")
+        run = subprocess.run([sc, str(SETUP)], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout)
+
+    def test_setup_names_no_capsulectl_version_and_installs_through_the_script(self):
+        text = SETUP.read_text()
+        self.assertIn("demo/quickstart/install_capsulectl.sh", text)
+        for copied in ("gh release download", "SHA256SUMS", "latest_release.sh", "plugin install"):
+            self.assertNotIn(copied, text)
+        self.assertNotRegex(text, r"\bv0\.1\.\d+")
+
+
+# The stand-in GitHub for install_capsulectl.sh: git serves $STUB/tags/<repository>, curl answers a SHA256SUMS probe with
+# 200 for each "<repository>/<tag>" line of $STUB/published, and gh writes the release's files: SHA256SUMS, a capsulectl
+# and a book plugin that answer --version with the version and the commit $STUB/commit-<repository> names, and the view.
+STUB_GIT = r'''
+[ "$1" = ls-remote ] || exit 2
+shift; [ "$1" != --tags ] || shift
+repo=${1##*/}; shift
+[ -f "$STUB/tags/$repo" ] || exit 0
+while read -r commit ref; do
+  for pat in "$@"; do case $ref in $pat) printf '%s\t%s\n' "$commit" "$ref" ;; esac; done
+done <"$STUB/tags/$repo"
+'''
+STUB_CURL = r'''
+url=${!#}
+rel=${url#https://github.com/action-state-group/}; rel=${rel%/SHA256SUMS}; rel=${rel/\/releases\/download\//\/}
+if grep -qxF "$rel" "$STUB/published"; then printf 200; else printf 404; fi
+'''
+STUB_GH = r'''
+echo "gh $*" >>"$STUB/log"
+[ "$1 $2" = "release download" ] || exit 0
+tag=$3; shift 3; dir=.; files=()
+while [ $# -gt 0 ]; do case $1 in -D) dir=$2; shift 2 ;; -p) files+=("$2"); shift 2 ;; *) shift ;; esac; done
+v=${tag#capsulectl/}
+: >"$dir/SHA256SUMS"
+for f in "${files[@]}"; do
+  case $f in
+    SHA256SUMS) continue ;;
+    capsulectl-book-*) sed "s/@V@/$v/; s/@C@/$(cat "$STUB/commit-evidencebook-$v")/" "$STUB/book.tmpl" >"$dir/$f" ;;
+    capsulectl-*) sed "s/@V@/$v/; s/@C@/$(cat "$STUB/commit-capsule-cli-$v")/" "$STUB/capsulectl.tmpl" >"$dir/$f" ;;
+    standard-history-*) printf 'view' >"$dir/$f" ;;
+  esac
+  echo "0000000000000000000000000000000000000000000000000000000000000000  $f" >>"$dir/SHA256SUMS"
+done
+'''
+CAPSULECTL_TMPL = r'''
+P=$HOME/.local/lib/capsulectl/plugins
+case "$1 ${2:-}" in
+  "--version "*) echo "capsulectl @V@ (commit @C@)" ;;
+  "plugin install") cp "$3" "$P/capsulectl-book"; chmod +x "$P/capsulectl-book"
+                    echo "{\"version_check\":\"matches capsulectl @V@\"}" ;;
+  "plugin ls") if [ -x "$P/capsulectl-book" ]; then
+                 v=$("$P/capsulectl-book" --version | awk '{print $2}')
+                 path=$P/capsulectl-book; [ ! -x "$STUB/shadow" ] || path=$STUB/shadow
+                 view='[]'; [ ! -d "$P/standard-history-module" ] || view='[{"id":"capsuleviewer.standard-history/v0"}]'
+                 echo "{\"plugins\":[{\"name\":\"book\",\"path\":\"$path\",\"version\":\"$v\",\"presentations\":$view}],\"refused\":[]}"
+               else echo '{"plugins":[],"refused":[]}'; fi ;;
+esac
+'''
+BOOK_TMPL = r'''
+echo "capsulectl-book @V@ (commit @C@)"
+'''
+
+
+@unittest.skipUnless(BASH and JQ, "needs bash and jq")
+class InstallSkip(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.stub = pathlib.Path(tmp.name)
+        self.home = self.stub / "home"
+        self.home.mkdir()
+        (self.stub / "tags").mkdir()
+        (self.stub / "published").write_text("")
+        bindir = self.stub / "bin"
+        for name, body in (("git", STUB_GIT), ("curl", STUB_CURL), ("gh", STUB_GH)):
+            write_exe(bindir / name, body)
+        write_exe(bindir / "shasum", 'cat >/dev/null\n')  # every checksum passes: the checks themselves are not under test here
+        write_exe(bindir / "tar", 'while [ $# -gt 0 ]; do [ "$1" != -C ] || mkdir -p "$2/standard-history-module"; shift; done\n')
+        write_exe(self.stub / "capsulectl.tmpl", CAPSULECTL_TMPL)
+        write_exe(self.stub / "book.tmpl", BOOK_TMPL)
+
+    def release(self, v, cli, eb):
+        for repo, tag, commit in (("capsule-cli", v, cli), ("evidencebook", f"capsulectl/{v}", eb)):
+            with (self.stub / "tags" / repo).open("a") as f:
+                f.write(f"{commit} refs/tags/{tag}\n")
+            with (self.stub / "published").open("a") as f:
+                f.write(f"{repo}/{tag}\n")
+            (self.stub / f"commit-{repo}-{v}").write_text(commit)
+
+    def install(self):
+        (self.stub / "log").write_text("")
+        env = {"PATH": f"{self.stub / 'bin'}:/usr/bin:/bin:{pathlib.Path(JQ).parent}", "STUB": str(self.stub),
+               "HOME": str(self.home)}
+        run = subprocess.run([BASH, str(INSTALL)], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                             timeout=60)
+        downloads = [l for l in (self.stub / "log").read_text().splitlines() if l.startswith("gh release download")]
+        return run, downloads
+
+    def version(self):
+        return subprocess.run([str(self.home / ".local/bin/capsulectl"), "--version"], capture_output=True,
+                              text=True, env={"HOME": str(self.home)}).stdout.strip()
+
+    def test_a_second_run_downloads_nothing_and_a_newer_release_is_installed(self):
+        self.release("v0.1.4", "a" * 40, "b" * 40)
+        run, downloads = self.install()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(len(downloads), 2, downloads)
+        self.assertEqual(self.version(), f"capsulectl v0.1.4 (commit {'a' * 40})")
+
+        run, downloads = self.install()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(downloads, [])
+        self.assertIn("v0.1.4 and the capsulectl-book plugin: already installed", run.stdout)
+
+        self.release("v0.1.5", "c" * 40, "d" * 40)
+        run, downloads = self.install()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertEqual(len(downloads), 2, downloads)
+        self.assertTrue(all(" v0.1.5 " in d or " capsulectl/v0.1.5 " in d for d in downloads), downloads)
+        self.assertEqual(self.version(), f"capsulectl v0.1.5 (commit {'c' * 40})")
+
+    def test_a_missing_view_or_plugin_or_another_build_is_installed_again(self):
+        self.release("v0.1.4", "a" * 40, "b" * 40)
+        self.assertEqual(self.install()[0].returncode, 0)
+        plugins = self.home / ".local/lib/capsulectl/plugins"
+        for name, breakit in (
+                ("the view", lambda: shutil.rmtree(plugins / "standard-history-module")),
+                ("the plugin", lambda: (plugins / "capsulectl-book").unlink()),
+                ("a capsulectl of another commit", lambda: (self.home / ".local/bin/capsulectl").write_text(
+                    "#!/bin/bash\necho 'capsulectl v0.1.4 (commit " + "e" * 40 + ")'\n"))):
+            with self.subTest(broken=name):
+                breakit()
+                run, downloads = self.install()
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertEqual(len(downloads), 2, downloads)
+                run, downloads = self.install()
+                self.assertEqual(downloads, [], name)
+
+    def test_a_book_launcher_on_another_root_is_not_taken_for_this_one(self):
+        """capsulectl finds a book plugin elsewhere first: the install runs, and its check then stops, naming it."""
+        self.release("v0.1.4", "a" * 40, "b" * 40)
+        self.assertEqual(self.install()[0].returncode, 0)
+        write_exe(self.stub / "shadow", "echo shadow\n")
+        run, downloads = self.install()
+        self.assertEqual(len(downloads), 2, downloads)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("does not load the book plugin", run.stderr)
+
+    def test_a_failed_release_lookup_downloads_and_changes_nothing(self):
+        self.release("v0.1.4", "a" * 40, "b" * 40)
+        self.assertEqual(self.install()[0].returncode, 0)
+        before = (self.home / ".local/bin/capsulectl").read_text()
+        (self.stub / "published").write_text("")  # GitHub answers no release both repositories published
+        run, downloads = self.install()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("found no capsulectl release", run.stderr)
+        self.assertEqual(downloads, [])
+        self.assertEqual((self.home / ".local/bin/capsulectl").read_text(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

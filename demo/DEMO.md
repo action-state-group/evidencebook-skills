@@ -7,6 +7,9 @@ agent then drafts one editable `pack-source.yaml` from a value proposition, `scr
 `scripts/evidence_contract.py` compile it, and `scripts/run_case_set.py` judges the case books and reports
 them as one Result.
 
+To build a judged outcome report from nothing instead, with one set-up command, follow
+[the outcome report runbook](quickstart/RUNBOOK.md).
+
 ## Prerequisites
 
 The shell blocks in this file carry no `#` comment, so pasting one into a stock macOS zsh (where

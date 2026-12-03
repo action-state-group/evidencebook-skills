@@ -4,7 +4,7 @@ You have months of agent logs. This page turns them into case books, one per tic
 defines a Terms Pack, and gives you a report page anyone can
 open offline. Every step here is offline and free: no judge is called, so no
 API key is needed. For a judged report (a pinned judge, Jev, run live), use
-[Zero to a verified outcome report](OUTCOME-REPORT-QUICKSTART.md).
+[Zero to a verified outcome report](../demo/quickstart/RUNBOOK.md).
 
 The example is the public tau2-bench airline set: customer-support
 conversations between an agent and a simulated customer, with every tool
@@ -322,7 +322,7 @@ uses. The same pack source compiles to the same bytes every time.
 
 This report runs a judge-free report spec, not the pack from section 3: a
 pack's judged rows need a judge. For a report from the pack, see
-[Zero to a verified outcome report](OUTCOME-REPORT-QUICKSTART.md).
+[Zero to a verified outcome report](../demo/quickstart/RUNBOOK.md).
 
 A spec with no judged rows needs no judge call. A `report-spec/v1` file
 computes every claim from the sealed records. This one counts
@@ -415,4 +415,4 @@ Then each claim, its verdict, its tier (`recomputed`) and its grade
 
 ## Where to go next
 
-- A report whose rows a pinned judge answers: [Zero to a verified outcome report](OUTCOME-REPORT-QUICKSTART.md).
+- A report whose rows a pinned judge answers: [Zero to a verified outcome report](../demo/quickstart/RUNBOOK.md).
