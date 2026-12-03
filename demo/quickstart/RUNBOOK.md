@@ -28,7 +28,7 @@ and it takes the current `main` of this repository. If a step fails on a
 release newer than the one this page was last run on, say so in an issue on
 this repository instead of trying an older release by hand.
 
-Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 works as written and all four pages verify. Step 6's `book window init --period none` (#842) was run by hand on v0.1.4 the same day, with steps 1 to 3 and 6 to 9 on a fresh setup: it prints the lines shown. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 works as written and all four pages verify. Step 6's `book window init --period none` (#842) was run by hand on v0.1.4 the same day, with steps 1 to 3 and 6 to 9 on a fresh setup: it prints the lines shown. Step 9's weekly blind check, with a person's re-grades, has not yet been run by hand on a release. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Set up, once
 
@@ -198,10 +198,13 @@ windowed.
 has already set up, it refuses (`this profile already has a book store`), while
 `store init` runs again without harm. To start the store over, remove `./store`
 and run the last two commands again (`profile create` refuses a name it
-already has).
+already has). Remove `./eu-weekly` and `./eu-ratings.json` with it, and do the
+same when you start from the top with a new `HOME`: step 9's blind packets and
+ratings belong to the store that sealed their sample, and the weekly run
+refuses packets of another sample in its folder.
 
-This guide does not run the weekly blind check. When you run it on this
-profile, run it once per pack, each with its own `--out`: steps 8 and 9 judge two
+Step 9 runs the weekly blind check once, for the EU AI Act pack. To run it for
+the airline pack too, give that run its own `--out`: steps 8 and 9 judge two
 packs into the same case books, and a run's packets directory holds one pack's
 sample (`skills/weekly-blind-expert` says why).
 
@@ -351,11 +354,15 @@ second prints `"page":"mismatch"` and exits with code 5 and the line
 (evidencebook#1267 is to say plainly that the page differs): that file is not
 the page the book issued.
 
-## 9. The EU AI Act report, the same way
+## 9. The EU AI Act report, with a person's re-grades
 
 Same shelf, same command, the shipped pack. The EU pages keep the default
-`--payloads none`, so the conversation text stays out of them. First the whole
-month, then the same week:
+`--payloads none`, so the conversation text stays out of them. Between the
+month and the week, a person re-grades a sample of the week's judged
+requirements without seeing the judge's verdicts, and the week's report then
+pairs each of those re-grades with the verdict it re-grades.
+
+### The month
 
 ```console
 $ python3 scripts/run_case_set.py --profile tau2 \
@@ -363,16 +370,105 @@ $ python3 scripts/run_case_set.py --profile tau2 \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
     --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
     --from 2025-11-01 --to 2025-11-30 --seal --out ./eu-month
+```
+
+The month's bundle is about 11.7 MiB, over the old 8 MiB limit, so it needs a
+`capsulectl` built from evidencebook#1225 on, as the airline month does. The
+month judges every conversation of the week below, so the week judges nothing
+again.
+
+### A person re-grades a sample of the week
+
+The weekly blind check (`skills/weekly-blind-expert`) draws a sample of the
+week's judged requirements and seals the draw before anyone sees a case, writes
+one blind packet for each, and stops until a person has rated them:
+
+```console
+$ python3 scripts/run_weekly.py --profile tau2 \
+    --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+    --date 2025-11-03 --out ./eu-weekly
+```
+
+It prints its log as JSON and exits with code 3. Check the line `"status":
+"awaiting the human's blind ratings for N packet(s) in
+eu-weekly/week-2025-W45-blind-packets"`, where N is the log's `"drawn"`. The
+sample takes up to 3 reports for each verdict the judge gave, by a fixed seed:
+the mock path draws 12 on every run, and a real judge may give another number.
+Run the same command again and it draws nothing new: it reads the sample it
+sealed and writes the same packets.
+
+**Who rates.** One person who can read an EU AI Act obligation against a
+customer-support conversation, for example someone who works on EU AI Act
+compliance, and who has not seen this run's verdicts: not the pages of steps 8
+and 9, and no folder of this run but the packets folder below. Never a model:
+not the CLI judge of step 5, and no other model. If you ran the steps above and
+opened a page, you are not that person, however qualified.
+
+**What they are given.** The folder
+`./eu-weekly/week-2025-W45-blind-packets` and nothing else. Each packet in it
+holds one conversation, the requirement's wording exactly as it was judged
+(`clause_claim`), and the ratings it accepts. The folder's `materials/` holds the
+pack's rubric, the policy text and the booking database the judge was given,
+and a `README.md` that says what each rating means and how to send the ratings
+back. Do not share `./eu-weekly/week-2025-W45` (beside it): it holds the
+judge's verdicts.
+
+**What they send back.** One JSON file, with one entry for every packet:
+`[{"packet_id": "...", "rating": "met"}, ...]`. A packet whose conversation and
+materials do not let them tell is rated `not_evaluable`, not left out. Save it
+as `./eu-ratings.json` and check that it rates every packet before you go on:
+
+```console
+$ jq length ./eu-ratings.json
+```
+
+prints N, the packets drawn. The next command seals the week: once its
+ratings are sealed, the week takes no further rating, so a packet left out
+stays a shortfall for good. If a rating is missing, ask the person for it and
+run this check again; the sample stays paused until you do.
+
+**Where the rater's qualification is stated.** No sealed record and no page
+states yet who rated or why that person is qualified for this pack
+(`docs/blind-sample-method.md`, "Not yet run"; evidencebook-skills#36 adds it to
+the sealed rating). The ratings carry only the opaque reference you pass as
+`--rater-ref`, never a name. When you share the week's report, state the
+rater's role and qualification in the text you share it with.
+
+Then seal the ratings, the week's calibration summary and the week's Close.
+`eu-rater-1` is an opaque reference of your choosing for the person who rated:
+
+```console
+$ python3 scripts/run_weekly.py --profile tau2 \
+    --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+    --date 2025-11-03 --out ./eu-weekly --ratings ./eu-ratings.json --rater-ref eu-rater-1
+```
+
+It exits with code 0. In its JSON, `"rated"` counts the ratings sealed,
+`"shortfall"` counts the packets nobody rated, and `"agreement"` gives, for the
+judge pin, `k` of `n`: of the re-graded requirements where both the person and
+the judge said met or not met, how many times they agreed. On the mock path the
+judge's verdicts are a hash of the request, so the agreement compares a person
+with a hash and says nothing about any judge. Neither the ratings nor the
+agreement is a finding that the agent complies with the EU AI Act. They record
+one person's reading of a sample of the judge's work.
+
+### The week
+
+```console
 $ python3 scripts/run_case_set.py --profile tau2 \
     --spec packs/eu-ai-act-obligations/compiled/compiled.json \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
     --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
     --from 2025-11-03 --to 2025-11-09 --seal --out ./eu-week
 $ capsulectl book report check --profile tau2 --page ./eu-week/report.html
+$ jq '."x-human-regrades" | {state, pairs: (.pairs | length)}' ./eu-week/work/result-sealed.json
 ```
 
-The month's bundle is about 11.7 MiB, over the old 8 MiB limit, so it needs a
-`capsulectl` built from evidencebook#1225 on, as the airline month does.
+The last command shows `"state": "rated"`, and `"pairs"` is N, the number of
+packets the person rated. Each pair is one of
+the week's judged claims and the person's re-grade of the report it rests on,
+and the week's sealed Result cites the re-grades as calibration claims. The
+month, sealed before any rating, states `"state": "none"`.
 
 ## 10. What the pages show
 
