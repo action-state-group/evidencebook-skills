@@ -778,3 +778,25 @@ def test_a_sample_deal_and_the_other_partys_row_are_left_alone_767():
 def test_a_report_of_another_shape_keeps_the_card_and_never_fails_the_page_767(odd):
     outcome, result, book = _page_sentence("not_due", odd)
     assert result == "open" and outcome in ("Nothing is due yet", "Waiting for the other party to say how it went")
+
+
+def test_the_released_script_keeps_the_sample_deals_of_a_received_card_out_of_its_deal_count(monkeypatch, tmp_path):
+    """The vendored script drawing the demo's own page model of a real 11-deal card (10 sample deals, 1 ruled against): with the
+    sample count it counts no sample deal as real and shows them as a tile of their own; without it, it called all 11 real."""
+    import hashlib
+    import pathlib
+    card = pathlib.Path(__file__).parent / "fixtures" / "kestrel-card-11-deals.json"
+    doc = json.loads(card.read_text())
+    key = doc["records"][0]["key_id"]
+    monkeypatch.delenv("ARD_VIEWER_MAIN", raising=False)
+    monkeypatch.setenv("ARD_DEMO_DIR", str(tmp_path / "none"))
+    verify = {"verdict": "VALID", "bundle_digest": hashlib.sha256(pages._canonical(doc).encode()).hexdigest(),
+              "producer_signatures": {"status": "pass"}}
+    drawn = {}
+    for tag, samples in (("with", (10, key)), ("without", None)):
+        view = pages.received_card_input(card, verify, seller="kestrel", deals=[], built_at="2026-12-03T02:00:00Z", sample_deals=samples)
+        (tmp_path / tag).mkdir()
+        drawn[tag] = _drawn_text(view, tmp_path / tag)
+    assert "10 sample deals, not counted above" in drawn["with"] and "11 deals" not in drawn["with"]
+    assert "Outcome counts not shown: this history includes sample deals." in drawn["with"]
+    assert "11 deals , 1 not met" in drawn["without"] and "sample deals" not in drawn["without"]

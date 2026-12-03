@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import pathlib
 import types
 
 import pytest
@@ -116,3 +117,42 @@ def test_an_invalid_card_claiming_the_deals_key_gets_no_name_in_its_heading_or_i
     monkeypatch.setattr(pages, "viewer_script", lambda: "")
     text = pages.received_card_page(maya, types.SimpleNamespace(file=f, signer=KEY), "alder", deals()).read_text()
     assert "<title>History card</title>" in text and "Alder Print Co." not in text
+
+
+# A real signed card of Kestrel's from a hand run of the demo (11 deals: the 10 sample deals held, 1 real deal ruled against),
+# its single record signed by SAMPLE_KEY.
+CARD = pathlib.Path(__file__).parent / "fixtures" / "kestrel-card-11-deals.json"
+SAMPLE_KEY = json.loads(CARD.read_text())["records"][0]["key_id"]
+
+
+def card_input(*, sample_deals=(10, SAMPLE_KEY), **over):
+    """The page model of the real card; ``over`` changes capsulectl's answer for it."""
+    doc = json.loads(CARD.read_text())
+    return pages.received_card_input(CARD, verified(doc, **over), seller="kestrel", deals=[], built_at="2026-12-03T02:00:00Z",
+                                     sample_deals=sample_deals)
+
+
+def test_a_seeded_sellers_sample_count_is_sent_alone_never_a_split_of_outcomes():
+    got = card_input()
+    assert got["sample"] == 10 and "sample_outcomes" not in got
+
+
+@pytest.mark.parametrize("why, kw", [
+    ("a hosted seller: no count known", {"sample_deals": None}),
+    ("a count of 0", {"sample_deals": (0, SAMPLE_KEY)}),
+    ("another key signed this file", {"sample_deals": (10, "cd" * 32)}),
+    ("capsulectl did not find the card VALID", {"verdict": "INVALID"}),
+    ("its producer signature did not pass", {"producer_signatures": {"status": "fail"}})])
+def test_no_sample_count_is_sent_for_a_card_that_is_not_the_seeded_sellers_verified_one(why, kw):
+    got = card_input(**kw)
+    assert "sample" not in got and "sample_outcomes" not in got, why
+
+
+def test_a_bundle_signed_by_more_than_one_key_gets_no_sample_count(tmp_path):
+    two = json.loads(CARD.read_text())
+    two["records"] = two["records"] + [{**two["records"][0], "key_id": "cd" * 32}]
+    f = tmp_path / "two.json"
+    f.write_text(json.dumps(two))
+    got = pages.received_card_input(f, verified(two), seller="kestrel", deals=[], built_at="2026-12-03T02:00:00Z",
+                                    sample_deals=(10, SAMPLE_KEY))
+    assert "sample" not in got

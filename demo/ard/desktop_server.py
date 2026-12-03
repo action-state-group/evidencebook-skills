@@ -65,7 +65,7 @@ import pay  # noqa: E402
 import screens  # noqa: E402
 import stage  # noqa: E402
 import wire  # noqa: E402
-from cast import ADJUDICATOR, BUYER, SELLERS  # noqa: E402
+from cast import ADJUDICATOR, BUYER, SAMPLE_DEALS, SELLERS  # noqa: E402
 
 ROLE = os.environ.get("ARD_ROLE", "maya")
 if ROLE not in (BUYER, ADJUDICATOR, *SELLERS):
@@ -1740,7 +1740,9 @@ def _open_card_page(seller: str) -> None:
         ev = s.evidence.get(key)
         if ev is None or ev.read is None:
             raise RuntimeError(f"{SELLERS[key]['label']}'s card has not been fetched and checked yet")
-        path = pages.received_card_page(s.maya, ev.read, key, s.deals)
+        # the seed's sample count is known only for the sellers this demo seeded itself, not for the hosted ones
+        samples = SAMPLE_DEALS.get(key) if dnsaid.sellers() == "local" else None
+        path = pages.received_card_page(s.maya, ev.read, key, s.deals, samples)
         opened = pages.open_page(path)
         print(f"{SELLERS[key]['label']}'s History card page " + ("opened in the browser." if opened else f"written (not opened): {path}"))
         return

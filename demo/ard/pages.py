@@ -601,13 +601,24 @@ def _canonical(doc: dict) -> str:
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: list, built_at: str) -> dict:
+def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: list, built_at: str,
+                        sample_deals: tuple[int, str] | None = None) -> dict:
     """The ``history-view/v0`` card page model of a card someone sent (``reader: recipient``, counts only, no deal rows): the
     signed bundle as capsulectl wrote it and capsulectl's own ``verify`` answer for it, bound by the bundle's digest, which the
     viewer checks. The page runs and counts its own checks on the card; the demo adds none. The heading's name is
     :func:`received_holder_name` for the signer of THIS bundle (the file hashed and drawn, not a key read earlier), left out
     when None. Refused when the bundle's canonical text is not the one verify answered for: never a page for a bundle nobody
-    verified."""
+    verified.
+
+    ``sample_deals`` is ``(count, signer)``: how many of the card's deals are the operator's sample history (cast.SAMPLE_DEALS)
+    and the key of the seller this demo seeded, passed only for a seller seeded here. The viewer then keeps them out of its
+    count of real deals and shows them as a tile of their own (its ``sample`` member); without it a card read 11 deals when
+    10 are samples, which the demo's own chat says they are not. With the count alone the viewer shows no outcome counts
+    (it cannot tell which deals held), and the demo does not state a split itself: that would copy the viewer's own counting
+    (the card's window, its outcomes) and be wrong or refused where they differ. Sent only for a card capsulectl found VALID
+    with its producer signature passing and signed by that key alone; otherwise nothing is sent. None for a hosted seller,
+    whose sample history is its own.
+    """
     doc = json.loads(bundle.read_text())
     text = _canonical(doc)
     digest = verify_out.get("bundle_digest", "")
@@ -624,20 +635,25 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
     # a name only for a card capsulectl found VALID with its producer signature passing, and with one signing key: an INVALID
     # card's key id is only what its file claims, and a forged card must not be headed with a seller's name
     keys = {r.get("key_id") for r in doc.get("records", [])}
+    signers = set(keys)  # keys.pop() below empties it
     ok = verify_out["verdict"] == "VALID" and checks.get("producer_signatures") == "pass" and len(keys) == 1
     name = received_holder_name(keys.pop(), seller, deals) if ok else None
     holder = {"name": name} if name else {}
-    return {"view": "history-view/v0", "kind": "deal", "surface": "neutral", "reader": "recipient", "holder": holder,
-            "audience": {"kind": "shared"}, "built_at": built_at,
-            "checked": {"where": "builder", "by": "capsulectl verify"}, "rows": [], "checks": [],
-            "machine": {"file": "card.json", "text": text, "verify": verify}}
+    out = {"view": "history-view/v0", "kind": "deal", "surface": "neutral", "reader": "recipient", "holder": holder,
+           "audience": {"kind": "shared"}, "built_at": built_at,
+           "checked": {"where": "builder", "by": "capsulectl verify"}, "rows": [], "checks": [],
+           "machine": {"file": "card.json", "text": text, "verify": verify}}
+    if ok and sample_deals and sample_deals[0] > 0 and signers == {sample_deals[1]}:
+        out["sample"] = sample_deals[0]
+    return out
 
 
-def received_card_page(maya: pt.Party, read, seller: str, deals: list) -> Path:
+def received_card_page(maya: pt.Party, read, seller: str, deals: list, sample_deals: int | None = None) -> Path:
     """Write a seller's published card, as Maya already fetched it (``flow.fetch_card``), as a History page: the file is
     verified again here and the page is drawn from, and named by, that same verified file."""
     out = maya.verify(read.file, report_on_fail=True)
     view = received_card_input(read.file, out, seller=seller, deals=deals,
+                               sample_deals=(sample_deals, read.signer) if sample_deals else None,
                                built_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     named = view["holder"].get("name")  # the browser's title says no more than the heading does
     return write(maya.name, f"{seller}-card", history_page(view, f"History · {named}" if named else "History card"))
