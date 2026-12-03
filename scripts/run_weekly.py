@@ -36,7 +36,7 @@ from capsulectl_calls import (EvidenceUnavailable, list_capsules, payload, publi
                               run, seal_request, sha256_file, verify)
 from clause_report import is_clause_report  # noqa: E402
 from run_daily import DEFAULT_REFERENCE_FILES, _bundle_root, judge_reference_files  # noqa: E402
-from case_shelf import REPORT_ACTION, bundle_of, read_shelf, seal_set, shelf_lock  # noqa: E402
+from case_shelf import REPORT_ACTION, bundle_of, read_shelf, seal_set, shelf_lock, source_day  # noqa: E402
 from skill_record import emit_skill_action, json_digest, skill_action_record  # noqa: E402
 
 SAMPLING_RULE = ("per stratum, order by hex(SHA-256(u32be(len(seed)) || seed || report_capsule_id)), "
@@ -417,15 +417,15 @@ def main(argv):
             manifest_id, manifest, chosen = found
             check(manifest_id)
             # Each selected report must still be one of this week's: a report of a case whose first source
-            # row falls in the week (the frame's rule), read from those cases' bundles alone, so no other
-            # report's payload is read. A backfill that moved a selected case to another week refuses.
-            sunday = monday + datetime.timedelta(days=6)
+            # row falls in the week (the frame's rule), read from the case bundles of the same `--cases all`
+            # seal the paused run made (reused while no book changed, so a refused run seals nothing), not
+            # from any report's payload. A backfill that moved a selected case to another week refuses.
             in_week = set()
-            # An empty sample has nothing to check, and `case set seal --from/--to` refuses a week with no case.
-            for entry in (seal_set(ctl, profile, "all", "none", (str(monday), str(sunday))).get("cases") or []
-                          if manifest["selected"] else []):
-                in_week.update(r["capsule_id"] for r in bundle_of(ctl, profile, entry["record"]).get("records") or []
-                               if (r.get("action_id") or "").startswith(REPORT_ACTION))
+            for entry in seal_set(ctl, profile, "all", "none").get("cases") or [] if manifest["selected"] else []:
+                bundle = bundle_of(ctl, profile, entry["record"])
+                if source_day(bundle) in week_days:
+                    in_week.update(r["capsule_id"] for r in bundle.get("records") or []
+                                   if (r.get("action_id") or "").startswith(REPORT_ACTION))
             moved = [rid for rid in manifest["selected"] if rid not in in_week]
             if moved:
                 raise EvidenceUnavailable(f"the sealed sample manifest {manifest_id} selected report(s) no longer of "

@@ -317,9 +317,8 @@ class Weekly(unittest.TestCase):
         state = self.shelf()
         book = next(b for b in state["books"].values()
                     if any(r.get("body", {}).get("case_id") == case for r in b))
-        for r in book:
-            if r["kind"] == "import":
-                r["source_earliest"] = "2026-10-20T10:00:00Z"
+        imported = next(r for r in book if r["kind"] == "import")
+        book.append(dict(imported, capsule_id="8" * 64, source_earliest="2026-10-20T10:00:00Z"))  # a new import pass
         self.state.write_text(json.dumps(state))
         refused = self.resume("a", [{"packet_id": k, "rating": "met"} for k in keys], code=2)
         self.assertIn("no longer of", refused["evidence_unavailable"])
