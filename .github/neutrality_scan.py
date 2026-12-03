@@ -22,17 +22,35 @@ Secret schema (JSON):
                   phrase on the same line — not every occurrence of the token on
                   the line (two-occurrence fix: track spans, not just presence).
 
+Reading: only regular files inside the scanned root are read. The root itself
+must not be a symbolic link (exit 2). A path whose
+own name or any parent directory is a symbolic link, or that resolves outside
+the root, is skipped and never opened. Tracked names are listed with
+``git ls-files -z``, so a name git would quote (a non-ASCII character, a
+newline, a quote) is still scanned.
+
+Output redaction: matched terms are NOT printed unless ``NEUTRALITY_REVEAL`` is
+set to a truthy value (1, true, yes, on). Without it, a failing run prints one
+constant verdict: no term, path, line or count. GitHub masks only the whole
+secret value in a log, never a term parsed out of it, so CI never sets it; a
+maintainer sets it locally, with the term list, to see where a hit is.
+
 Usage: python .github/neutrality_scan.py [ROOT=.]
        python .github/neutrality_scan.py --self-test
-Exit 0 = clean; 1 = reserved vocabulary found (prints file:line); 2 = misconfig.
+Exit 0 = clean; 1 = reserved vocabulary found (file:line and term only with
+NEUTRALITY_REVEAL); 2 = misconfig.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 SCAN_SUFFIXES = (
@@ -59,9 +77,26 @@ def _load_config() -> tuple[re.Pattern[str], tuple[str, ...]]:
     except json.JSONDecodeError as exc:
         print(f"error: NEUTRALITY_TERMS is not valid JSON: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
-    substring = tuple(cfg.get("substring", ()))
-    word = tuple(cfg.get("word", ()))
-    allow = tuple(p.lower() for p in cfg.get("allow_phrases", ()))
+    # A mis-shaped list is refused, never guessed at: a mapping read as a list
+    # of its keys, or a non-string entry, would scan for something other than
+    # the list. The messages name the field, never a value.
+    if not isinstance(cfg, dict):
+        print(
+            "error: NEUTRALITY_TERMS must be a JSON object "
+            '({"substring": [...], "word": [...], "allow_phrases": [...]}).',
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    fields: dict[str, tuple[str, ...]] = {}
+    for key in ("substring", "word", "allow_phrases"):
+        value = cfg.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+            print(f"error: NEUTRALITY_TERMS field {key!r} must be a list of non-empty strings.",
+                  file=sys.stderr)
+            raise SystemExit(2)
+        fields[key] = tuple(value)
+    substring, word = fields["substring"], fields["word"]
+    allow = tuple(p.lower() for p in fields["allow_phrases"])
     if not substring and not word:
         print("error: NEUTRALITY_TERMS carries no terms.", file=sys.stderr)
         raise SystemExit(2)
@@ -103,38 +138,111 @@ def _line_offenders(line: str, pattern: re.Pattern[str], allow: tuple[str, ...])
 
 
 def _git_tracked_files(root: Path) -> list[Path] | None:
-    r = subprocess.run(
-        ["git", "ls-files"],
-        cwd=root, capture_output=True, text=True
-    )
+    """Every tracked path, exactly. ``-z`` separates names with NUL and never
+    quotes them: without it, a name holding a non-ASCII character, a newline
+    or a quote comes back quoted, names no file, and would be skipped."""
+    r = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True)
     if r.returncode != 0:
         return None
-    return [root / f for f in r.stdout.splitlines() if f]
+    return [root / os.fsdecode(f) for f in r.stdout.split(b"\0") if f]
 
 
-def scan(root: Path, pattern: re.Pattern[str], allow: tuple[str, ...]) -> list[str]:
+def _read_regular_file(root: Path, path: Path) -> str | None:
+    """The text of *path* when it is safe to read, else ``None``.
+
+    Safe means: no component from *root* down to *path* is a symbolic link, the
+    resolved path is inside the resolved *root*, and it is a regular file. The
+    file is opened without following a link at its last component, and checked
+    again after opening, so a link swapped in after the checks is not followed
+    either. A file that cannot be opened (deleted mid-scan, a permission race)
+    is skipped the same way.
+    """
+    try:
+        rel = path.relative_to(root)
+    except ValueError:
+        return None
+    current = root
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            return None
+    try:
+        if not path.resolve().is_relative_to(root.resolve()):
+            return None
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            return fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _reveal_matches() -> bool:
+    """Whether matched terms may be printed. Redaction is the default.
+
+    The reserved list is withheld from this repository so that it is not
+    public; echoing a matched term into a public build log republishes it, and
+    Actions masks only the whole ``NEUTRALITY_TERMS`` value, not the terms this
+    script parses out of it. Even ``path:line`` describes text the submitter
+    wrote, so one candidate per line would turn the log into an oracle: the
+    redacted verdict carries nothing that varies with the input.
+    """
+    return os.environ.get("NEUTRALITY_REVEAL", "").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
+def scan(
+    root: Path,
+    pattern: re.Pattern[str],
+    allow: tuple[str, ...],
+    reveal: bool | None = None,
+) -> list[str]:
+    """Offenders under *root*: ``path:line: 'term'`` per hit when *reveal*,
+    else ``path:line: N reserved term(s) (redacted)`` per line. ``main`` prints
+    neither form unless revealing; the redacted form only counts offenders."""
+    if reveal is None:
+        reveal = _reveal_matches()
     tracked = _git_tracked_files(root)
     candidates: list[Path] = tracked if tracked is not None else sorted(root.rglob("*"))
     offenders: list[str] = []
     for path in candidates:
         path = Path(path)
-        if not path.is_file() or (
-            path.suffix.lower() not in SCAN_SUFFIXES and path.name not in SCAN_NAMES
-        ):
+        if path.suffix.lower() not in SCAN_SUFFIXES and path.name not in SCAN_NAMES:
             continue
         if ".git/" in str(path):
             continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            # A file listed by `git ls-files` can still fail to open (broken
-            # symlink, permission race, deleted mid-scan) — skip just that file
-            # rather than failing the whole gate over one unreadable entry.
+        text = _read_regular_file(root, path)
+        if text is None:
             continue
+        rel = path.relative_to(root)
         for i, line in enumerate(text.splitlines(), 1):
-            for token in _line_offenders(line, pattern, allow):
-                offenders.append(f"{path.relative_to(root)}:{i}: {token!r}")
+            hits = _line_offenders(line, pattern, allow)
+            if not hits:
+                continue
+            if reveal:
+                offenders.extend(f"{rel}:{i}: {tok!r}" for tok in hits)
+            else:
+                n = len(hits)
+                offenders.append(f"{rel}:{i}: {n} reserved term{'' if n == 1 else 's'} (redacted)")
     return offenders
+
+
+#: The one line a non-revealing failing run prints. It must not vary with the input.
+WITHHELD_VERDICT = (
+    "NEUTRALITY VIOLATION: reserved vocabulary present. Details are withheld; run "
+    "the scanner locally with the term list and NEUTRALITY_REVEAL=1 to see where."
+)
 
 
 def _run_self_tests() -> None:
@@ -171,13 +279,33 @@ def _run_self_tests() -> None:
             f"two-occurrence test 3 failed: expected exactly one 'reserved', got {hits3!r}"
         )
 
+    # Redaction is the default: with NEUTRALITY_REVEAL unset, a hit yields the
+    # one constant verdict and never the term. The stand-in term is made up.
+    term = "zzplaceholderterm"
+    saved = {k: os.environ.pop(k, None) for k in ("NEUTRALITY_REVEAL", "NEUTRALITY_TERMS")}
+    try:
+        os.environ["NEUTRALITY_TERMS"] = json.dumps({"substring": [term]})
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "doc.md").write_text(f"clean\n{term} here\n", encoding="utf-8")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = main([td])
+        if rc != 1 or buf.getvalue() != WITHHELD_VERDICT + "\n":
+            errors.append(f"redaction-default test failed: rc={rc}, output={buf.getvalue()!r}")
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
     if errors:
         print("NEUTRALITY SELF-TEST FAILURES:")
         for e in errors:
             print(f"  {e}")
         raise SystemExit(1)
 
-    print("neutrality self-test: OK (span-based allow-phrase exemption)")
+    print("neutrality self-test: OK (span-based allow-phrase exemption; redacted by default)")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -188,9 +316,18 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     root = Path(argv[0]) if argv else Path(".")
+    if root.is_symlink():
+        # Every check below the root compares against the root itself, so a
+        # linked root would let the scan read the link's target.
+        print("error: the scan root must not be a symbolic link.", file=sys.stderr)
+        return 2
     pattern, allow = _load_config()
-    offenders = scan(root, pattern, allow)
+    reveal = _reveal_matches()
+    offenders = scan(root, pattern, allow, reveal=reveal)
     if offenders:
+        if not reveal:
+            print(WITHHELD_VERDICT)
+            return 1
         print(f"NEUTRALITY VIOLATION: reserved vocabulary present ({len(offenders)} hit(s)):")
         for o in offenders:
             print(f"  {o}")
