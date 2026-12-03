@@ -133,8 +133,9 @@ with open(os.environ["STUB_LOG"], "a") as f:
 if os.environ.get("STUB_CASE_SET_ANCHOR") == "check":
     print(json.dumps({"evidence_unavailable": "the bundle is not anchored under the given holder checkpoint key (x)"}))
     sys.exit(2)
-if os.environ.get("STUB_CASE_SET_ANCHOR") == "seal":
-    print(json.dumps({"evidence_unavailable": "case set: the bundle is anchored under key \"cd\", not the holder's ab"}))
+if os.environ.get("STUB_CASE_SET_ANCHOR") == "case":
+    print(json.dumps({"evidence_unavailable": "case urn:a: its bundle is not anchored under the holder checkpoint key the "
+                                              "set is checked under (ab); a case bundle under another key is not the holder's case"}))
     sys.exit(2)
 out = pathlib.Path(argv[argv.index("--out") + 1])
 out.mkdir(parents=True, exist_ok=True)
@@ -230,15 +231,15 @@ class ReportShJudgedPath(unittest.TestCase):
         (call,) = self.calls("run_case_set")
         self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "AB" * 32)
 
-    def test_a_key_that_is_not_the_anchor_says_the_judgments_are_kept(self):
-        for where in ("seal", "check"):  # capsulectl's case-set seal, or the page check
+    def test_a_refused_holder_key_says_the_judgments_are_kept(self):
+        for where in ("case", "check"):  # a case bundle under another key, or the set's anchor
             proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ab" * 32,
                                    env_extra={"STUB_CASE_BOOKS": "urn:a", "STUB_CASE_SET_ANCHOR": where})
             self.assertNotEqual(proc.returncode, 0, where)
             out = proc.stderr + proc.stdout
-            self.assertIn("not anchored under --holder-checkpoint-key", out, where)
+            self.assertIn("capsulectl refused the set under --holder-checkpoint-key", out, where)
             self.assertIn("judgments and Closes are kept", out, where)
-            self.assertIn("nothing is judged again", out, where)
+            self.assertIn("a rerun judges nothing again", out, where)
 
     def test_a_shelf_that_cannot_be_read_stops_before_any_judging(self):
         proc = self.run_report("--date", "2026-10-01", env_extra={"STUB_CASE_LIST_FAILS": "1"})

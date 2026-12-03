@@ -221,8 +221,8 @@ profile range
 mkdir -p "$work/range-import"
 tau2_pass "$CTL" range "$RESULTS" "$work/range-import" --tasks "$(tau2_tasks "$RESULTS" 2)" --replay-from "$first" --replay-step-days 2
 tau2_publish "$CTL" range "$work/range-import"
-# First with a key that is not the holder's: the daily runs judge both days, and capsulectl refuses the key at the
-# case set.
+# First with a key that is not the holder's: the daily runs judge and close both days, and capsulectl refuses the
+# set under that key.
 # Nothing judged is lost: the run with the right key below judges nothing.
 wrong_key=$(python3 -c 'print("ab" * 32)')
 if scripts/report.sh --spec "$SPEC" --profile range --date "$first" --to "$day" --capsulectl "$CTL" --judge-cmd "$JUDGE" \
@@ -232,17 +232,23 @@ if scripts/report.sh --spec "$SPEC" --profile range --date "$first" --to "$day" 
 fi
 grep -q 'judgments and Closes are kept in the case books' "$work/range-wrong.log" \
   || { cat "$work/range-wrong.log"; fail "report.sh did not say the judgments are kept after capsulectl refused the key"; }
+grep -qE "not anchored under the|not the holder's" "$work/range-wrong/last-run/case-set.json" \
+  || fail "capsulectl's refusal of the key is not the reason the page was not built: $(cat "$work/range-wrong/last-run/case-set.json")"
 for d in "$first" "$day"; do
-  jq -e --argjson n "$CRITERIA" '.reports_new == $n' "$work/range-wrong/last-run/runs/day-$d/run.json" >/dev/null \
-    || fail "the wrong-key run's daily run for $d did not judge its case"
+  jq -e --argjson n "$CRITERIA" '.reports_new == $n and (.closes | length) > 0 and all(.closes[]; .already_closed == false)' \
+    "$work/range-wrong/last-run/runs/day-$d/run.json" >/dev/null \
+    || fail "the wrong-key run's daily run for $d did not judge and close its case"
 done
 scripts/report.sh --spec "$SPEC" --profile range --date "$first" --to "$day" --capsulectl "$CTL" --judge-cmd "$JUDGE" \
   --judge-model-id "${MODEL% (mock backend*}" --judge-backend mock --work "$work/range-runs" --seal --out "$work/range.html" \
   >"$work/range.log" 2>&1 || { cat "$work/range.log"; fail "report.sh did not build the page over two populated days"; }
 range_dir=$work/range-runs/last-run
 for d in "$first" "$day"; do
-  jq -e '.cases == 1 and .reports_new == 0' "$range_dir/runs/day-$d/run.json" >/dev/null \
-    || fail "report.sh's rerun with the right key judged $d's case again: $(jq -c . "$range_dir/runs/day-$d/run.json")"
+  jq -e '.cases == 1 and .reports_new == 0 and all(.closes[]; .already_closed)' "$range_dir/runs/day-$d/run.json" >/dev/null \
+    || fail "report.sh's rerun with the right key judged or closed $d's case again: $(jq -c . "$range_dir/runs/day-$d/run.json")"
+  diff <(jq -c '[.reports, [.closes[].record_id]] | map(sort)' "$work/range-wrong/last-run/runs/day-$d/run.json") \
+       <(jq -c '[.reports, [.closes[].record_id]] | map(sort)' "$range_dir/runs/day-$d/run.json") >/dev/null \
+    || fail "the rerun for $d holds other reports or Closes than the wrong-key run sealed"
 done
 jq -e '.cases == 0 and .reports == []' "$range_dir/runs/day-$prev/run.json" >/dev/null || fail "the empty day $prev found a case"
 jq -e --arg a "$first" --arg b "$day" '.reports_new == 0 and .cases == 2 and .selection.period == [$a, $b]' \
@@ -255,7 +261,7 @@ assert n == 2, f"{n} case bundles, not 2"
 PYEOF
 "$CTL" book report check --profile range --page "$work/range.html" >"$work/range-check.json" \
   || fail "the range page does not check against the book: $(cat "$work/range-check.json")"
-printf 'report.sh over %s to %s: a wrong key refused by capsulectl at the case set, the rerun judging nothing; one case on each populated day, none on %s; the page cites both and checks\n' "$first" "$day" "$prev"
+printf 'report.sh over %s to %s: a wrong key refused by capsulectl, the rerun reusing its reports and Closes; one case on each populated day, none on %s; the page cites both and checks\n' "$first" "$day" "$prev"
 
 # ---------------------------------------------------------------------------
 # The compiled airline-support-outcomes pack, on a second profile.

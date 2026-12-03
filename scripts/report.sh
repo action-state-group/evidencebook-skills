@@ -395,11 +395,11 @@ except jev_judge.JudgeError as e:
       --from "${DATES[0]}" --to "$LAST_DATE" --date "$LAST_DATE" --generated-at "$GENERATED_AT" \
       --holder-checkpoint-key "$HOLDER_KEY" --reuse-only --out "$WORK/case-set" "${CASE_SET_ARGS[@]}" >"$WORK/case-set.json" \
       || { cat "$WORK/case-set.json" >&2
-           # The refusal of a holder key that is not the bundle's anchor: capsulectl's case-set seal says the
-           # bundle is "anchored under key ..., not the holder's", the page check "not anchored under the given
-           # holder checkpoint key".
-           if grep -qE "not the holder's|not anchored under the given holder checkpoint key" "$WORK/case-set.json"; then
-             fail "the page was not built: the bundle is not anchored under --holder-checkpoint-key $HOLDER_KEY. The daily runs' judgments and Closes are kept in the case books; rerun with the holder's checkpoint key and nothing is judged again"
+           # capsulectl's refusal of the set under the holder checkpoint key it was given: the key is not the
+           # bundle's anchor, or a case bundle is under another key (evidencebook report/caseset.go). Either way
+           # nothing judged is lost.
+           if grep -qE "not anchored under the|not the holder's" "$WORK/case-set.json"; then
+             fail "the page was not built: capsulectl refused the set under --holder-checkpoint-key $HOLDER_KEY (its message above says which key or case). The daily runs' judgments and Closes are kept in the case books; once the key or the case is right, a rerun judges nothing again"
            fi
            fail "run_case_set.py built no report (its output above says why)"; }
     cat "$WORK/case-set.json"
