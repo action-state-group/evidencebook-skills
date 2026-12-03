@@ -225,13 +225,12 @@ jobs:
             bash tests/fresh_env_deals.sh
 
   obligations-report:
-    # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh):
-    # tests/bookfixture seeds a closed day into a book, report.sh builds the
-    # eu-ai-act-obligations-report/v2 page with the mock judge, and headless Chrome shows its
-    # finding rows. capsulectl and capsulectl-book are built from capsule-cli's and evidencebook's current
-    # main (evidencebook-skills#513), so a change to the book log format that the fixture does not follow shows here
-    # first. tests/bookfixture/go.mod stays at fixed library versions: it is a library manifest between published
-    # libraries (a Go module builds only from versions its go.mod names, and `go mod tidy` rewrites it), not a run pin.
+    # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh): tau2 conversations
+    # spread over the last ended month go into case books, run_case_set.py judges that month's cases with the
+    # mock judge into one Result and page, and headless Chrome shows its finding rows; then
+    # docs/OUTCOME-REPORT-QUICKSTART.md as written (tests/quickstart_guide.sh). capsulectl and capsulectl-book
+    # are built from capsule-cli's and evidencebook's current main (evidencebook-skills#513), so a change to the
+    # case-book format shows here first.
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -252,7 +251,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: tests/bookfixture/go.mod
+          go-version-file: .deps/evidencebook/capsulectl/go.mod
           cache: false
       - uses: actions/setup-python@v5
         with:
