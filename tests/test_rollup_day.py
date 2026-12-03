@@ -660,12 +660,13 @@ class PrecheckToResultV0(unittest.TestCase):
                                                  prechecked=clause["id"] in prechecked)))
         by_day = group_reports_by_day(bodies, spec["contract"])
         all_criteria = all_criteria_from_clauses(spec["clauses"])
+        gated_ids = {c["id"] for c in spec["clauses"] if c.get("applies_if")}
         doc, skipped = day_document("day:2026-09-23", by_day["day:2026-09-23"], "2026-09-23T23:59:59Z",
                                     all_criteria, spec["contract_ref"], clause_tiers(spec), True,
                                     never_out_of_scope_from_clauses(spec["clauses"]),
                                     determinations=report_determinations(bodies),
                                     out_of_scope_allowed=granted_out_of_scope(spec),
-                                    gate_records=report_gate_records(bodies))
+                                    gate_records=report_gate_records(bodies, gated_ids))
         self.assertEqual(skipped, [])
         # #798: every gated row is an out_of_scope claim in its own bucket, granted, citing its
         # gate report and saying which branch applied and that the declaration is the sample.
@@ -1178,20 +1179,24 @@ class RerunCommands(unittest.TestCase):
             return {"record_type": "clause-report/v1", "contract": "c", "case_id": "k", "clause_id": clause,
                     "verdict": "met", "period": f"day:{day}", "pack_source_digest": digest}
         bodies = [("old-23", report("a", "0" * 64, "2026-09-23")), ("new-24", report("a", "1" * 64, "2026-09-24")),
-                  ("gone", report("retired", "0" * 64, "2026-09-23"))]
+                  ("gone", report("retired", "0" * 64, "2026-09-23")),
+                  ("bad-period", dict(report("a", "0" * 64, "x"), period=[]))]
         got = rollup_day.skipped_reports(bodies, "c", None, "1" * 64, {"a"})
         self.assertEqual([(r["capsule_id"], r["reason"]) for r in got],
-                         [("old-23", "pack_source_mismatch"), ("gone", rollup_day.REASON_RETIRED)])
-        self.assertEqual([g["period"] for g in rollup_day.rerun_commands(got, [])], ["day:2026-09-23"])
+                         [("bad-period", "pack_source_mismatch"), ("old-23", "pack_source_mismatch"),
+                          ("gone", rollup_day.REASON_RETIRED)])
+        self.assertEqual([(g["period"], g["command"] is None) for g in rollup_day.rerun_commands(got, [])],
+                         [([], True), ("day:2026-09-23", False)])
 
     def test_only_a_report_the_gate_decided_gives_its_claim_x_gate(self):
         gate = {"applies_if": "high_risk", "branch": "not_declared", "classification": None}
-        decided = {"record_type": "clause-report/v1", "verdict": "out_of_scope", "gate": gate,
+        decided = {"record_type": "clause-report/v1", "clause_id": "art9.eu_09", "verdict": "out_of_scope", "gate": gate,
                    "epistemic_type": "recomputed_determination", "checker_ref": "recompute.applies_gate"}
         bodies = [("gated", decided), ("met", dict(decided, verdict="met")),
                   ("judged", dict(decided, epistemic_type="semantic_judgment")),
-                  ("other-checker", dict(decided, checker_ref="recompute.something_else"))]
-        self.assertEqual(rollup_day.report_gate_records(bodies), {"gated": gate})
+                  ("other-checker", dict(decided, checker_ref="recompute.something_else")),
+                  ("ungated-clause", dict(decided, clause_id="art5.no_manipulation_or_deception"))]
+        self.assertEqual(rollup_day.report_gate_records(bodies, {"art9.eu_09"}), {"gated": gate})
 
     def test_a_report_a_current_one_replaces_is_not_listed(self):
         def report(clause, digest, verdict="met"):

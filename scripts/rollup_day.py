@@ -145,16 +145,16 @@ def skipped_reports(capsule_bodies, contract, expected_pin, expected_pack, claus
     sealed under the older pack's digest or judge pin), listed so none is dropped silently (#798).
     A report whose clause the current pack no longer has (`clause_ids`) is listed with reason
     clause_not_in_current_pack: no rerun replaces it."""
-    current = {(b.get("period"), b.get("case_id"), b.get("clause_id")) for _, b in capsule_bodies
-               if _in_scope(b, contract, expected_pin, expected_pack)}
+    def slot(body):  # a JSON key, so a malformed (unhashable) period is listed, never a crash
+        return json.dumps([body.get("period"), body.get("case_id"), body.get("clause_id")], sort_keys=True)
+    current = {slot(b) for _, b in capsule_bodies if _in_scope(b, contract, expected_pin, expected_pack)}
     out = []
     for capsule_id, body in capsule_bodies:
         if not is_clause_report(body) or body.get("contract") != contract:
             continue
         if _in_scope(body, contract, expected_pin, expected_pack):
             continue
-        key = (body.get("period"), body.get("case_id"), body.get("clause_id"))
-        if key in current:
+        if slot(body) in current:
             continue
         if clause_ids is not None and body.get("clause_id") not in clause_ids:
             reason = REASON_RETIRED
@@ -333,13 +333,15 @@ def report_determinations(capsule_bodies):
             and body.get("epistemic_type") is not None}
 
 
-def report_gate_records(capsule_bodies):
+def report_gate_records(capsule_bodies, gated_clauses):
     """capsule_id -> the `gate` member a clause report sealed (scripts/run_daily.py build_report):
     which of the declared-precondition gate's out_of_scope branches decided it (#798). Only a
     report the gate itself decided counts: verdict out_of_scope, a recomputed determination whose
-    checker is recompute.applies_gate; any other `gate` member is ignored, never shown on a claim."""
+    checker is recompute.applies_gate, on a clause the current spec gates (`gated_clauses`: the
+    clause ids with `applies_if`); any other `gate` member is ignored, never shown on a claim."""
     return {capsule_id: body["gate"] for capsule_id, body in capsule_bodies
             if is_clause_report(body) and isinstance(body.get("gate"), dict)
+            and body.get("clause_id") in gated_clauses
             and body.get("verdict") == "out_of_scope" and body.get("epistemic_type") == "recomputed_determination"
             and body.get("checker_ref") == "recompute.applies_gate"}
 
@@ -638,7 +640,7 @@ def main(argv):
         by_case, bodies = collect_reports(args.capsulectl, args.profile, contract, expected_pin, expected_pack,
                                           conflicts)
         determinations = report_determinations(bodies)
-        gate_records = report_gate_records(bodies)
+        gate_records = report_gate_records(bodies, {c["id"] for c in spec["clauses"] if c.get("applies_if")})
         days = day_results(bodies, contract, expected_pin, expected_pack, conflicts, args.generated_at,
                            all_criteria, contract_ref, tiers, allow_out_of_scope, never_oos, determinations, informational,
                            case_provenance_of(args.capsulectl, args.profile, by_case), granted, gate_records)
