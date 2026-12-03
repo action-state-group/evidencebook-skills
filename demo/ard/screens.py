@@ -141,7 +141,7 @@ def stop(name: str) -> str:
     return name if name.endswith(".") else name + "."
 
 
-def card_line(card: dict, own: bool = False) -> str:
+def card_line(card: dict, own: bool = False, samples: tuple[int, dict | None] | None = None) -> str:
     """A card's counts in words: deals counted, how many did not hold, any still open, and the disputes others raised
     about the holder (decided against it, of those decided; open).
 
@@ -151,8 +151,23 @@ def card_line(card: dict, own: bool = False) -> str:
     uses for an open deal and an open dispute), since AAC SH §11.3 counts whether the holder
     came through, and its "not final yet" never stands beside a final ruling the holder's window shows under the card.
     The open count stays deal-level: §11.3 makes a deal undecided when any row is open, the other side's included. A
-    card read about another party keeps the third-party words."""
+    card read about another party keeps the third-party words.
+
+    ``samples`` is ``(n, real)`` for a card of a seller this demo seeded, signed by its key and verified: ``n`` sample
+    deals the operator made, and ``real``, :func:`pages.real_counts` of the card (its outcomes without the samples, or
+    None when the card cannot split them). The line then counts the deals as the received card page does (#816): the
+    real deals in the words above, then the samples as a count of their own; with ``real`` None, no count of the deals
+    (the page shows none then either), only that the outcome counts are not shown and why. So the count itself says how
+    many are samples and who made them, and an agent that repeats the count says it too (#814). Without it, the line
+    counts every deal on the card, as before."""
     o = card["outcomes"]
+    plus, unsplit = "", 0
+    if samples and samples[0] > 0:
+        n, real = samples
+        if real is None:  # the page's "Outcome counts not shown": no count of the card's deals can be said
+            unsplit = n
+        else:
+            o, plus = real, " " + wording.sample_deals_not_counted(n)
     r = card.get("disputes", {}).get("received", {})
     b = r.get("by_outcome", {})
     decided = sum(b.get(k, 0) for k in ("for", "against", "split", "no_finding"))
@@ -164,7 +179,10 @@ def card_line(card: dict, own: bool = False) -> str:
     # §11.6; the shared copy carries it too); Sherlock2's words (evidencebook#979). A /4 card has no such member.
     waiting = card.get("not_counted", {}).get("no_witness_time", 0)
     who = "you" if own else "it"
-    if not o["of"]:  # Sherlock2 on #362: never "0 deals, every one went as agreed", nor "no disputes" over one
+    if unsplit:
+        counted = wording.outcomes_not_shown(unsplit)
+        left = f" {plural(waiting, 'more deal')} not counted yet: waiting for a time-stamp." if waiting else ""
+    elif not o["of"]:  # Sherlock2 on #362: never "0 deals, every one went as agreed", nor "no disputes" over one
         # Sherlock2 on #394: none counted but some waiting reads "No deals counted yet: N deal(s) waiting for a
         # time-stamp", ending like #362's sentence when there is no dispute
         counted = (f"No deals counted yet: {plural(waiting, 'deal')} waiting for a time-stamp" if waiting
@@ -172,12 +190,12 @@ def card_line(card: dict, own: bool = False) -> str:
         ds = card.get("disputes", {})
         if not any(ds.get(k, {}).get("of", 0) or any(ds.get(k, {}).get("by_outcome", {}).values())
                    for k in ("received", "raised")):
-            return f"{counted}, and no disputes."
+            return f"{counted}, and no disputes.{plus}"
         left = ""
     else:
         counted = f"{plural(o['of'], 'deal')}{' · ' if own else ', '}{went}"
         left = f" {plural(waiting, 'more deal')} not counted yet: waiting for a time-stamp." if waiting else ""
-    return (f"{counted}.{left} Disputes others raised about {who}: "
+    return (f"{counted}.{left}{plus} Disputes others raised about {who}: "
             f"{b.get('against', 0)} decided against {who}, of {decided} decided; {b.get('open', 0)} open.")
 
 
