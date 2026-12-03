@@ -12,7 +12,7 @@ Live demo: run the fenced commands in ONE terminal; shell variables (TAU2, EC, D
 …) persist across the blocks. Two exceptions to top-to-bottom: B3's first step is presenter-driven
 (an agent drafts the pack source, not a shell command), and the checkpoint slides are alternatives —
 the offline checkpoint and the witnessed checkpoint are two paths at the same MMR size,
-so run one, not both. Commands are copy-paste from DEMO.md, kept at https://github.com/action-state-group/evidencebook-skills/blob/d8fa0e6f7a8282ad962c00cffb2e962d7250d9ce/demo/DEMO.md (removed from main in evidencebook-skills#837).
+so run one, not both. Commands are excerpts of DEMO.md; for the runnable sequence use DEMO.md, kept at https://github.com/action-state-group/evidencebook-skills/blob/d8fa0e6f7a8282ad962c00cffb2e962d7250d9ce/demo/DEMO.md (removed from main in evidencebook-skills#837).
 -->
 
 # Provable agent evaluation

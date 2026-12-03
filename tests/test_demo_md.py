@@ -12,7 +12,8 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BLOCK = re.compile(r"```(?:sh|bash|console)?\n(.*?)```", re.S)
+FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.S | re.M)  # each fenced block whole, so an output block never shifts the pairs
+SHELL = {"", "sh", "bash", "console"}
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
 
 
@@ -38,7 +39,9 @@ def comment_start(line):
 def comments(markdown):
     """Every line of a shell block (outside heredoc bodies) that is a comment or carries one."""
     found = []
-    for block in BLOCK.findall(markdown):
+    for lang, block in FENCE.findall(markdown):
+        if lang not in SHELL:
+            continue
         heredoc = None
         for line in block.split("\n"):
             if heredoc is not None:
@@ -63,6 +66,8 @@ class DemoBlocks(unittest.TestCase):
         self.assertEqual(comments(block("# a whole-line comment")), ["# a whole-line comment"])
         self.assertEqual(comments(block("echo '# not a comment' \"a # b\"")), [])
         self.assertEqual(comments(block("python3 - <<'PY'\nx = 1  # python, not shell\nPY")), [])
+        # an output block before a command block does not hide the command block's comment
+        self.assertEqual(comments("```text\n# output\n```\n\n" + block("ls   # list")), ["ls   # list"])
 
 
 if __name__ == "__main__":

@@ -35,7 +35,8 @@ f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/e
 ```
 
 This runs a script from the `main` branch of this repository; read it first at
-[`setup.sh`](setup.sh) if you want to.
+<https://github.com/action-state-group/evidencebook-skills/blob/main/demo/quickstart/setup.sh>
+if you want to.
 
 On a machine that already has `~/outcome-report/evidencebook-skills`, this
 runs the same set-up:
