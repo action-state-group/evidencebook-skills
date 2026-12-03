@@ -33,11 +33,11 @@ def published_path(id_, version, root=None):
 def _dates_of(path):
     contract = json.loads(path.read_text())
     return {r["id"]: r["clause"]["effective_from"] for r in contract["requirements"]
-            if (r.get("clause") or {}).get("effective_from")}, contract
+            if "effective_from" in (r.get("clause") or {})}, contract
 
 
 def _dates(ref, root):
-    id_, sep, version = ref.rpartition("@")
+    id_, sep, version = ref.partition("@")  # an id never holds "@" (published_path)
     if not sep or not id_:
         raise PublishedContractError(f"contract_ref {ref!r} is not <id>@<version>")
     try:

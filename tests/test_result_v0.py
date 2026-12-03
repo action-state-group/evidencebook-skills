@@ -683,11 +683,15 @@ class AppliesFrom(_Contracts):
                     "2027-12-02T24:00:00Z", "2027-12-02T23:60:00Z", "2027-12-02T23:59:60Z",
                     "2027-12-02T00:00:00+24:00", "2027-12-02T00:00:00+01:60", "2027-12-02T00:00:00+0100",
                     "２027-12-02T00:00:00Z", "2027-12-02T00:00:00Z\n", "0000-01-01T00:00:00Z",
-                    "9999-12-31T23:30:00-01:00", "2027-12-02T00:00:00.Z", None):
+                    "9999-12-31T23:30:00-01:00", "2027-12-02T00:00:00.Z", None,
+                    # AAC's checker reads the local date first: year 0000 is no date, even when its
+                    # UTC date would be 0001-01-01.
+                    "0000-12-31T23:30:00-01:00"):
             with self.assertRaisesRegex(RollupError, "generated_at", msg=bad):
                 self.day(bad)
-        # The UTC date decides the year range: 0000-12-31 at -01:00 is 0001-01-01 UTC.
-        self.assertEqual(result_v0.as_of_date("0000-12-31T23:30:00-01:00"), "0001-01-01")
+        with self.assertRaisesRegex(RollupError, "generated_at"):
+            result_v0.as_of_date("0001-01-01T00:30:00+01:00")  # 0000-12-31 in UTC
+        self.assertEqual(result_v0.as_of_date("9999-12-31T23:30:00+01:00"), "9999-12-31")
         self.assertEqual(result_v0.as_of_date("2028-02-29T00:00:00Z"), "2028-02-29")
         # An undated Result keeps reading generated_at as it always did.
         self.assertEqual(self.day("2027-12-02", dates={})["generated_at"], "2027-12-02")
@@ -695,8 +699,10 @@ class AppliesFrom(_Contracts):
     def test_an_applies_from_that_is_not_a_calendar_date_is_refused(self):
         for bad in ("2027-02-29", "2027-13-01", "2027-12-00", "0000-01-01", "2027-1-01", "27-12-02",
                     "２027-12-02", "2027-12-02\n", "2027-12-02T00:00:00Z", 20271202):
-            with self.assertRaisesRegex(RollupError, "applies_from", msg=repr(bad)):
+            with self.assertRaisesRegex(RollupError, "clause.effective_from .* is not a calendar date", msg=repr(bad)):
                 self.day("2027-12-02T00:00:00Z", dates={DATED: bad})
+        with self.assertRaisesRegex(RollupError, "applies_from"):
+            claim_for("x", "met", CONTRACT_REF, "judged", "cd" * 32, applies_from="2027-02-29")
         self.assertEqual(self.later_ids(self.day("2027-12-02T00:00:00Z", dates={DATED: "2028-02-29"})),
                          [f"c1::{DATED}", f"c2::{DATED}"])
 
@@ -801,6 +807,26 @@ class MergeAppliesFrom(_Contracts):
             with self.assertRaisesRegex(RollupError, f"disagree on applies_from.*{DATED}"):
                 merge_result_v0_documents([a, other], "t", "2027-12-01T00:00:00Z")
 
+    def test_a_document_whose_claims_lack_the_published_date_is_refused_even_alone(self):
+        # A Result built before #799 copied the date, citing a dated contract: merged as it is, it
+        # would count a requirement not yet in force as in force.
+        ref = self.contract({DATED: EFFECTIVE})
+        for change in ({}, {"applies_from": "2027-12-03"}):
+            old = self.day("2027-12-01T00:00:00Z", ref=ref)
+            for c in old["claims"]:
+                if c["requirement_ref"] == DATED:
+                    c.pop("applies_from")
+                    c.update(change)
+            with self.assertRaisesRegex(RollupError, f"{DATED}.*do not carry the date the published contract"):
+                merge_result_v0_documents([old], "t", "2027-12-01T00:00:00Z")
+
+    def test_an_applies_from_that_is_not_a_date_is_refused_by_name_in_a_merge(self):
+        for bad in ([], {}, 20271202, "2027-02-29"):
+            doc = self.day("2027-12-01T00:00:00Z")
+            doc["claims"][0]["applies_from"] = bad
+            with self.assertRaisesRegex(RollupError, "applies_from", msg=repr(bad)):
+                merge_result_v0_documents([doc], "t", "2027-12-01T00:00:00Z")
+
     def test_a_merge_refuses_a_generated_at_outside_the_grammar_when_a_claim_is_dated(self):
         with self.assertRaisesRegex(RollupError, "generated_at"):
             merge_result_v0_documents([self.day("2027-12-01T00:00:00Z")], "t", "2027-12-01T00:00:00")
@@ -822,6 +848,19 @@ class EveryProducerCopiesTheDate(unittest.TestCase):
             self.assertEqual([c.get("applies_from") for c in doc["claims"]], [*version_dates, None], ref)
             later = _check_applicability(self, doc)
             self.assertEqual(later, {"c::art26_11.ai_decision_notice", "c::art26_11.eu_26_11"} if version_dates[0] else set())
+
+    def test_a_contract_date_that_is_not_a_calendar_date_is_refused_before_any_claim(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with mock.patch.object(published_contracts, "CONTRACTS_DIR", pathlib.Path(tmp.name)):
+            for i, bad in enumerate(("2027-02-29", "", "2027-12-2")):
+                path = published_contracts.published_path("bad", str(i), pathlib.Path(tmp.name))
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(json.dumps({"id": "bad", "version": str(i), "requirements": [
+                    {"id": "x", "profile": "obligation",
+                     "clause": {"instrument": "i", "article": "1", "effective_from": bad}}]}))
+                with self.assertRaisesRegex(RollupError, "clause.effective_from", msg=repr(bad)):
+                    result_v0.contract_dates(f"bad@{i}", "2027-01-01T00:00:00Z")
 
     def test_an_unpublished_version_of_the_dated_contract_is_refused(self):
         with self.assertRaisesRegex(RollupError, "eu-ai-act-obligations@0.5.2 is not published"):

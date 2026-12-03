@@ -59,6 +59,7 @@ out_of_scope is not resolved. A document needs at least one claim, so a case who
 criterion is out_of_scope where the contract does not grant it is refused.
 """
 import copy
+import datetime
 import pathlib
 import re
 import sys
@@ -108,57 +109,35 @@ _DATE_TIME = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{
                         r"(?:([Zz])|([+-])([0-9]{2}):([0-9]{2}))")
 
 
-def _days_from_civil(y, m, d):
-    """Days since 1970-01-01 of a proleptic Gregorian date (any year, 0 included)."""
-    y -= m <= 2
-    era = y // 400
-    yoe = y - era * 400
-    doy = (153 * (m + (-3 if m > 2 else 9)) + 2) // 5 + d - 1
-    return era * 146097 + yoe * 365 + yoe // 4 - yoe // 100 + doy - 719468
-
-
-def _civil_from_days(z):
-    z += 719468
-    era = z // 146097
-    doe = z - era * 146097
-    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
-    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
-    mp = (5 * doy + 2) // 153
-    d = doy - (153 * mp + 2) // 5 + 1
-    m = mp + (3 if mp < 10 else -9)
-    return yoe + era * 400 + (m <= 2), m, d
-
-
-def _real_date(y, m, d):
-    return 1 <= m <= 12 and 1 <= d and _civil_from_days(_days_from_civil(y, m, d)) == (y, m, d)
-
-
 def applies_from_date(value, where="applies_from"):
     """`value`, checked as section 4.3 requires of every `applies_from`: a real calendar date,
-    YYYY-MM-DD in ASCII digits, from year 0001 on. RollupError otherwise."""
+    YYYY-MM-DD in ASCII digits, from year 0001 on (AAC's checker reads it the same way,
+    schemas/check_evidence_result_examples.py `_calendar_date`). RollupError otherwise."""
     match = _DATE.fullmatch(value) if isinstance(value, str) else None
-    if not match or not _real_date(*map(int, match.groups())) or int(match.group(1)) < 1:
-        raise RollupError(f"{where} {value!r} is not a calendar date YYYY-MM-DD from year 0001 on")
+    try:
+        datetime.date(*map(int, match.groups()))
+    except (AttributeError, ValueError):
+        raise RollupError(f"{where} {value!r} is not a calendar date YYYY-MM-DD from year 0001 on") from None
     return value
 
 
 def as_of_date(generated_at):
-    """The UTC calendar date (YYYY-MM-DD) of `generated_at`, read by section 4.3's grammar: an RFC 3339
-    date-time with an offset (`T` and `Z` in either case), a real date and time (no leap second, hour
-    and offset hours at most 23), ASCII digits, its UTC date in years 0001 to 9999. RollupError
-    otherwise."""
+    """The UTC calendar date (YYYY-MM-DD) of `generated_at`, read by section 4.3's grammar as AAC's
+    checker reads it (schemas/check_evidence_result_examples.py `_utc_date`): an RFC 3339 date-time
+    with an offset (`T` and `Z` in either case), ASCII digits, a real local date and time (no leap
+    second, hour and offset hours at most 23, local year from 0001), its UTC date in years 0001 to
+    9999. RollupError otherwise."""
     match = _DATE_TIME.fullmatch(generated_at) if isinstance(generated_at, str) else None
-    if match:
+    try:
         y, mo, d, h, mi, s = (int(g) for g in match.groups()[:6])
         sign, oh, om = match.group(8), int(match.group(9) or 0), int(match.group(10) or 0)
-        if _real_date(y, mo, d) and h <= 23 and mi <= 59 and s <= 59 and oh <= 23 and om <= 59:
-            offset = (oh * 60 + om) * (-1 if sign == "-" else 1)
-            minutes = _days_from_civil(y, mo, d) * 1440 + h * 60 + mi - offset
-            uy, um, ud = _civil_from_days(minutes // 1440)
-            if 1 <= uy <= 9999:
-                return f"{uy:04d}-{um:02d}-{ud:02d}"
-    raise RollupError(f"generated_at {generated_at!r} is not an RFC 3339 date-time with an offset whose UTC date "
-                      "falls in years 0001 to 9999 (evidence-result-v0 section 4.3)")
+        if h > 23 or mi > 59 or s > 59 or oh > 23 or om > 59:
+            raise ValueError
+        offset = datetime.timedelta(hours=oh, minutes=om)
+        return (datetime.datetime(y, mo, d, h, mi, s) - (-offset if sign == "-" else offset)).date().isoformat()
+    except (AttributeError, ValueError, OverflowError):
+        raise RollupError(f"generated_at {generated_at!r} is not an RFC 3339 date-time with an offset whose UTC "
+                          "date falls in years 0001 to 9999 (evidence-result-v0 section 4.3)") from None
 
 
 def contract_dates(contract_ref, generated_at=None):
@@ -169,11 +148,13 @@ def contract_dates(contract_ref, generated_at=None):
     contracts/), except one whose contract id has a published dated version, which is refused: a
     published dated contract is never read as undated. With `generated_at`, also checks it against
     section 4.3's grammar when any requirement is dated, so a producer can refuse a bad one before it
-    does any work. RollupError on either refusal."""
+    does any work. Every date is checked as a calendar date. RollupError on any refusal."""
     try:
         dates = requirement_dates(contract_ref)
     except PublishedContractError as e:
         raise RollupError(str(e)) from e
+    for requirement, date in dates.items():
+        applies_from_date(date, f"contract {contract_ref}: requirement {requirement!r} clause.effective_from")
     if dates and generated_at is not None:
         as_of_date(generated_at)
     return dates
@@ -721,11 +702,21 @@ def merge_result_v0_documents(docs, title, generated_at):
                           "rebuild the older document(s) from their reports")
     dates = {}
     for c in claims:
+        if "applies_from" in c:
+            applies_from_date(c["applies_from"], f"claim {c['id']!r}: applies_from")
         dates.setdefault((c["contract_ref"], c["requirement_ref"]), set()).add(c.get("applies_from"))
     mixed = sorted(ref for (_, ref), seen in dates.items() if len(seen) > 1)
     if mixed:
         raise RollupError(f"documents disagree on applies_from for requirement(s) {mixed!r}: "
                           "rebuild the older document(s) from their reports")
+    published = {ref: contract_dates(ref) for ref in contract_refs}
+    stale = sorted(req for (ref, req), seen in dates.items() if req in published[ref]
+                   and seen != {published[ref][req]})
+    if stale:
+        # A Result built before its claims copied the date (or from another date) would count a
+        # requirement not yet in force as in force (section 4.3).
+        raise RollupError(f"claims of requirement(s) {stale!r} do not carry the date the published contract gives "
+                          "them (applies_from): rebuild the older document(s) from their reports")
     excluded_not_applicable = sum(d["aggregate"]["coverage"]["excluded_not_applicable"] for d in docs)
     merged = {
         "result_version": "evidence-result-v0",

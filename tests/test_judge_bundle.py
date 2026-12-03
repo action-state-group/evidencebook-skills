@@ -967,13 +967,16 @@ class DatedContract(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.pack = compiled_pack()
-        id_, _, version = self.pack["contract_ref"].rpartition("@")
         self.dated = self.pack["clauses"][0]["id"]
+        self.publish("2026-10-09", root)
+
+    def publish(self, date, root=None):
+        id_, _, version = self.pack["contract_ref"].rpartition("@")
         path = published_contracts.published_path(id_, version, root)
-        path.parent.mkdir(parents=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"id": id_, "version": version, "requirements": [
             dict({"id": c["id"], "profile": "outcome"},
-                 **({"clause": {"instrument": "t", "article": "1", "effective_from": "2026-10-09"}}
+                 **({"clause": {"instrument": "t", "article": "1", "effective_from": date}}
                     if c["id"] == self.dated else {})) for c in self.pack["clauses"]]}))
 
     def test_the_dated_claim_carries_the_date_and_is_later_the_day_before(self):
@@ -990,12 +993,17 @@ class DatedContract(unittest.TestCase):
             self.assertEqual(document["aggregate"]["coverage"]["evaluated_population"],
                              len(document["claims"]) - (1 if later else 0))
 
-    def test_a_bad_generated_at_is_refused_before_the_judge_is_asked(self):
+    def test_a_bad_generated_at_or_contract_date_is_refused_before_the_judge_is_asked(self):
         calls = []
         backend = jevals.MockBackend(fn=lambda qid, q, state: calls.append(qid) or "met")
         with self.assertRaisesRegex(result_v0.RollupError, "generated_at"):
             judge_bundle.run(self.pack, disclosed_bundle(FACTS), None, None, "jev-1.13.0", "2026-10-08T00:00:00",
                              backend=backend)
+        for bad in ("2027-02-29", ""):
+            self.publish(bad)
+            with self.assertRaisesRegex(result_v0.RollupError, "clause.effective_from"):
+                judge_bundle.run(self.pack, disclosed_bundle(FACTS), None, None, "jev-1.13.0", GENERATED_AT,
+                                 backend=backend)
         self.assertEqual(calls, [])
 
 
