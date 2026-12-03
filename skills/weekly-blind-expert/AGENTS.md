@@ -79,12 +79,13 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   pre-existing calibration estimators.
 - `book close --period week --date DAY --counterparty BOOK_ID [--peer FILE --peer-checkpoint-key HEX]`
   — seal the week's Close on the profile's own book, with the same counterparty and refusal rules
-  as the daily skill: unilateral when no peer bundle is held. A store split by month takes a week
-  Close only inside one window, so `capsulectl` refuses a week that straddles two months or ended
-  before the store's first window; the run reports that refusal verbatim as `evidence unavailable`
-  (exit 2) after the ratings and summaries are sealed. Setting the profile up with one
-  book (`book window init --period none`, then `store init`), so every week can close, is #842; it
-  waits on evidencebook#1276 (fix in evidencebook#1280).
+  as the daily skill: unilateral when no peer bundle is held. A store made by `store init` alone
+  is split by month and takes a week Close only inside one window, so `capsulectl` refuses a week
+  that straddles two months or ended before the store's first window; the run reports that refusal
+  verbatim as `evidence unavailable` (exit 2) after the ratings and summaries are sealed. Making
+  the profile's store with one book (`book window init --profile NAME --period none`, then
+  `store init --profile NAME`), so every week can close, is #842; it waits on evidencebook#1276
+  (fix in evidencebook#1280).
 
 ## `calibration-summary/v1` is k-of-n only
 

@@ -93,13 +93,16 @@ python3 scripts/run_weekly.py --profile NAME --spec COMPILED.json --date YYYY-MM
 `COMPILED.json` is a compiled contract at `packs/<name>/compiled/compiled.json`, for example
 `python3 scripts/pack_compile.py compile packs/airline-support-outcomes/pack-source.yaml --out packs/airline-support-outcomes/compiled`;
 `run_daily.py` takes the repository root from its own location, so the spec's depth does not matter.
-`run_weekly.py` also needs the pack's `sample_policy` (`stratify_by`, `seed`, `per_stratum`).
+`run_weekly.py` also needs the pack's `sample_policy` (`stratify_by`, `seed`, `per_stratum`). A store made by `store init`
+alone is split by month, and `capsulectl` refuses its week Close for a week across two months;
+making the weekly profile's store with one book (`book window init --profile NAME --period none`,
+then `store init --profile NAME`) is #842, which waits on evidencebook#1276.
 `everyday-rules` does not run through these skills: it compiles to `packs/everyday-rules/compiled/`
 and is judged with `scripts/judge_bundle.py`.
 
 A case belongs to the UTC day of its first source row (the earliest source time among the rows
 imported into its book), whenever it was imported: the run for that day judges it, and only that
-day's week samples it. The cron never judges a ticket imported after its day's run: run
+day's week samples it. That time is the source's own, self-attested, not witnessed. The cron never judges a ticket imported after its day's run: run
 `run_daily.py --date <its day>`, or `report.sh` over the range, to judge it. A run closes the previous day, since `book
 close` refuses a day that has not ended. Each Close covers what its case book committed that day,
 so the reports a run seals on D+1 for day D's cases are covered by the Close for D+1, and a ticket

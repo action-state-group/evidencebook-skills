@@ -28,7 +28,8 @@ first source row is the earliest of the rows imported into its book, by the time
 it (for a support ticket, its conversation's first message); `book case set seal --from/--to` selects by
 the same day. The run for day D judges the cases of D, and each report says `period: day:D`. The cron
 never judges a ticket imported after its day's run: run `run_daily.py --date <its day>` (or `report.sh`
-over the range) to judge it. A Close covers what its book committed in its period, by commit time.
+over the range) to judge it. The day comes from the source's own stated time, as imported: it is
+self-attested, not witnessed. A Close covers what its book committed in its period, by commit time.
 
 ## Verbs this skill may call, and nothing else
 
@@ -37,9 +38,10 @@ over the range) to judge it. A Close covers what its book committed in its perio
 - `book case set seal --cases all --payloads none` then `get --capsule-id` — read the shelf: one
   `case_bundle` per case book (record headers only, the conversation withheld by digest), and each
   record's payload by its own id. The whole shelf is read once, before anything is judged, and the
-  day's cases are the books whose first source row is on the day. A shelf whose case bundles
-  exceed what one case set holds (capsulectl's limit) is refused here, before anything is judged,
-  and stays refused until the shelf is changed: the run says so. A book of the day with no
+  day's cases are the books whose first source row is on the day. A shelf that one case set cannot
+  hold (capsulectl's limits: 64 MiB of case bundles in all, and no case bundle over 8 MiB less
+  128 KiB) is refused here, before anything is judged, and stays refused until the shelf is
+  changed: the run says so. There is no supported way to change it yet (#846). A book of the day with no
   conversation Capsule yet (an import still running) is named in the run's log and not judged.
   The seal writes a new `case_bundle` only for a book that changed since its last one; the run
   seals the same selection once more at its end, so a re-run finds every bundle current. Re-running
