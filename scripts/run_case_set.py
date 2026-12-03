@@ -527,9 +527,11 @@ def human_regrades(ctl, args, spec, document, report_of, pin, days):
     reports are not cited. Appends the claims to `document` and returns the `x-human-regrades` statement: its
     state (`none`, `sampled_none_rated`, `rated`), the pairs, the summaries, and how many ratings of this
     Result's reports no cited summary carries."""
-    bodies = [(e["capsule_id"], payload(ctl, args.profile, e["capsule_id"])) for e in list_capsules(ctl, args.profile)]
+    # Only what the profile sealed itself (`own_capsule`), never a Capsule published into its book (#858), and
+    # in log order, so the week's newest summary stands for it (calibration_records).
+    bodies = [(e["capsule_id"], payload(ctl, args.profile, e["capsule_id"])) for e in list_capsules(ctl, args.profile)
+              if e.get("record_type") == "own_capsule"]
     log_id = run(ctl, "cll", "list", "--profile", args.profile, "--limit", "1").get("log_id")
-    # bodies are in log order, so the week's newest summary stands for it (calibration_records).
     records = calibration_claims.calibration_records(bodies, f"{CALIBRATION_URN}:{spec['contract']}:", pin)
     claim_of = {report: claim for claim, report in report_of.items()}
     first = datetime.date.fromisoformat(args.period[0] if args.period else min(days.values()))
