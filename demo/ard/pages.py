@@ -3,9 +3,9 @@
 §3.6 item 11).
 
 The page is capsule-viewer's History view (``history-view/v0``, capsule-viewer
-``docs/design/history-view.md``), drawn by the released script itself: ``vendor/capsule-viewer-0.29.0/
+``docs/design/history-view.md``), drawn by the released script itself: ``vendor/capsule-viewer-0.30.0/
 history-view.iife.js`` is ``dist/history-view.iife.js`` of the npm package
-``@action-state-group/capsule-viewer@0.29.0``, copied unchanged with the package's own ``.sha256`` and
+``@action-state-group/capsule-viewer@0.30.0``, copied unchanged with the package's own ``.sha256`` and
 licences, and :data:`VIEWER_SHA256` pins it. The view draws and never verifies: the party builds the
 view model from its own ``standard_history/3`` card (``capsulectl deal standard-history card``, its own copy, which
 lists the deal entries the card counts), and the page inlines the script and the model, so it opens offline and
@@ -22,9 +22,9 @@ capsule-viewer lane on #681: the rows members ``sample``, ``result`` and ``both_
 adds them (capsule-viewer main, picked up through ``setup.sh --main``).
 
 A deal's ``second_signature`` is capsulectl's own countersign stamp for it (the one the receipt says; #641), and a page
-made for capsule-viewer main also carries the owner page's raw members the released 0.29.0 script refuses (#627, capsule-viewer
+made for capsule-viewer main also carries the owner page's raw members that only a main viewer is given (#627, capsule-viewer
 #692): the seller's site, the dispute counts, each row's value band and the other side's statement, and a named, timed
-check. They go only to a main viewer, so a release set-up keeps drawing as before; deleting that gate is part of the vendor bump."""
+check. They go only to a main viewer, so a release set-up keeps drawing as before; the demo passes them to no release script."""
 from __future__ import annotations
 
 import hashlib
@@ -42,11 +42,11 @@ import party as pt
 from cast import HELD_FROM, SAMPLE_DEALS, label as seller_label
 
 HERE = Path(__file__).resolve().parent
-VIEWER = "capsule-viewer-0.29.0"
+VIEWER = "capsule-viewer-0.30.0"
 VIEWER_DIR = HERE / "vendor" / VIEWER
 VIEWER_SCRIPT = VIEWER_DIR / "history-view.iife.js"
 #: The package's own digest of the script (``dist/history-view.iife.js.sha256``).
-VIEWER_SHA256 = "77ff8146c41af140cb5db49c9326cb380a41d10e6ae8b20046368b34a08df30f"
+VIEWER_SHA256 = "de34c64a32c838e6bc6dea37045c9b5cd75fed9542bd5bba7b0305d2fbae0d7c"
 DEFAULT_HOME = "~/.config/ard-commerce-demo"
 
 
@@ -340,8 +340,7 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
     Sherlock2: Countersigned only from a record naming who countersigned; evidencebook-skills#641).
 
     ``v5`` is the optional members of the owner page that only a capsule-viewer built from main knows (#627, capsule-viewer
-    #692); the released 0.29.0 script refuses them, so a caller passes it only for a main viewer, and the model is then the
-    0.29.0 one. It carries ``site`` (a seller's own address; the page never infers a demo) and ``disputes``
+    #692); a caller passes it only for a main viewer, and the model is then the vendored release's own (0.30.0). It carries ``site`` (a seller's own address; the page never infers a demo) and ``disputes``
     (``{"open", "decided"}``). Raw values only, no words (capsule-viewer#696).
 
     ``deal_reports`` is capsulectl's own ``deal verify`` result per card entry's deal (:func:`_deal_reports`: True for VALID,
