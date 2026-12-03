@@ -339,8 +339,8 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
     (:func:`countersign_slot`, the stamp the receipt says), and a deal with none stays ``none`` (capsule-viewer#681,
     Sherlock2: Countersigned only from a record naming who countersigned; evidencebook-skills#641).
 
-    ``v5`` is the optional members of the owner page that only a capsule-viewer built from main knows (#627, capsule-viewer
-    #692); the demo passes it only for a main viewer (``card_page``). It carries ``site`` (a seller's own address; the
+    ``v5`` is the optional members of the owner page (#627, capsule-viewer #692) that the demo sends only to a main viewer
+    (``card_page``). It carries ``site`` (a seller's own address; the
     page never infers a demo) and ``disputes`` (``{"open", "decided"}``). Raw values only, no words (capsule-viewer#696).
 
     ``deal_reports`` is capsulectl's own ``deal verify`` result per card entry's deal (:func:`_deal_reports`: True for VALID,
