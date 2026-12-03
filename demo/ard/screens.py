@@ -179,9 +179,10 @@ def card_line(card: dict, own: bool = False, samples: tuple[int, dict | None] | 
     # §11.6; the shared copy carries it too); Sherlock2's words (evidencebook#979). A /4 card has no such member.
     waiting = card.get("not_counted", {}).get("no_witness_time", 0)
     who = "you" if own else "it"
-    if unsplit:
-        counted = wording.outcomes_not_shown(unsplit)
+    if unsplit:  # the dispute counts mix sample and real deals too: withheld, or nothing when none was received (u571)
         left = f" {plural(waiting, 'more deal')} not counted yet: waiting for a time-stamp." if waiting else ""
+        tail = f" {wording.DISPUTES_NOT_SHOWN}" if r.get("of", 0) or any(b.values()) else ""
+        return f"{wording.outcomes_not_shown(unsplit)}.{left}{tail}"
     elif not o["of"]:  # Sherlock2 on #362: never "0 deals, every one went as agreed", nor "no disputes" over one
         # Sherlock2 on #394: none counted but some waiting reads "No deals counted yet: N deal(s) waiting for a
         # time-stamp", ending like #362's sentence when there is no dispute

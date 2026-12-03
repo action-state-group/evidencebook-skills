@@ -46,6 +46,11 @@ def outcomes_not_shown(n: int) -> str:
     return f"Outcome counts not shown: this history includes the operator's {n} sample deal{'' if n == 1 else 's'}"
 
 
+#: The dispute counts of a card whose sample deals cannot be split out (Sherlock2, ops u571 point 2, 2026-12-03): withheld,
+#: in the page's words, when it received any dispute; nothing at all when it received none.
+DISPUTES_NOT_SHOWN = "Dispute counts not shown: this history includes sample deals."
+
+
 def own_counts(o: dict) -> str:
     """The owner's own card, in words, after the deal count: ``you fell short on none · 2 can still be disputed``.
 

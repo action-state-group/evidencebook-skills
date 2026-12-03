@@ -84,7 +84,7 @@ def test_an_older_card_with_a_sample_count_and_no_outcome_counts_says_no_count()
     """As the page: no deal count and no outcome counts, only that they are not shown and why."""
     assert screens.card_line(card(), samples=(10, None)) == (
         "Outcome counts not shown: this history includes the operator's 10 sample deals. "
-        "Disputes others raised about it: 1 decided against it, of 1 decided; 0 open.")
+        "Dispute counts not shown: this history includes sample deals.")  # Sherlock2, ops u571 point 2
     assert "11 deals" not in screens.card_line(card(), samples=(10, None))
 
 
@@ -99,10 +99,9 @@ def test_a_deal_waiting_for_a_time_stamp_is_still_said_beside_the_samples():
     assert screens.card_line(c, samples=(10, pages.real_counts(c, AS_OF, 10, T))) == (
         "No deals counted yet: 1 deal waiting for a time-stamp (plus the operator's 10 sample deals, not counted), "
         "and no disputes.")
-    assert screens.card_line(c, samples=(10, None)) == (
+    assert screens.card_line(c, samples=(10, None)) == (  # no dispute received: no dispute sentence (u571)
         "Outcome counts not shown: this history includes the operator's 10 sample deals. "
-        "1 more deal not counted yet: waiting for a time-stamp. Disputes others raised about it: 0 decided against it, "
-        "of 0 decided; 0 open.")
+        "1 more deal not counted yet: waiting for a time-stamp.")
 
 
 def test_a_sellers_own_count_names_its_samples_and_who_made_them():
