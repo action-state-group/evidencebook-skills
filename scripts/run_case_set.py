@@ -55,12 +55,14 @@ the conversation, and the sealed model id says so); live needs the coordinator's
 """
 
 import argparse
+import atexit
 import copy
 import datetime
 import hashlib
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -123,6 +125,7 @@ def reference_snapshot(files, work):
         # A folder of this run's own: another run given the same --out never writes into it.
         pathlib.Path(work).mkdir(parents=True, exist_ok=True)
         folder = pathlib.Path(tempfile.mkdtemp(prefix="reference-files-", dir=work))
+        atexit.register(shutil.rmtree, folder, True)  # the run's own copies go when the run does
         paths, digests = {}, {}
         for key, path in sorted(files.items()):
             try:

@@ -215,13 +215,12 @@ def refuse_strays(folder, keys):
 
 
 def write_packets(folder, packets, materials, work):
-    """Write the packets directory as one swap: the whole export (each packet and the MATERIALS folder) is
-    written in a private folder under the run's `work` directory, never in the shared one, then the shared
-    folder's earlier contents are moved aside and the new ones moved in, so a failed write leaves the earlier
-    export as it was and nothing half-written in the folder the reviewer is given. An empty export leaves the
-    folder empty: no shared file of an earlier export stays beside no packet."""
+    """Publish the packets directory as one directory: the whole export (each packet and the MATERIALS
+    folder) is written into a private folder under the run's `work` directory, then that folder takes the
+    shared folder's place with one rename. An earlier export is moved aside first with one rename, put back
+    if the new one cannot take its place, and removed only once it has; nothing half-written is ever in the
+    folder the reviewer is given. An empty export publishes an empty folder."""
     staged = pathlib.Path(tempfile.mkdtemp(prefix="blind-packets-", dir=work))
-    old = pathlib.Path(tempfile.mkdtemp(prefix="blind-packets-old-", dir=work))
     try:
         if materials:
             (staged / MATERIALS).mkdir()
@@ -229,21 +228,21 @@ def write_packets(folder, packets, materials, work):
                 (staged / MATERIALS / name).write_bytes(data)
         for key, packet in packets.items():
             (staged / f"{key}.json").write_bytes(packet_bytes(packet))
-        folder.mkdir(exist_ok=True)
-        for entry in list(folder.iterdir()):  # only this sample's packets and MATERIALS: refuse_strays ran
-            entry.rename(old / entry.name)
+        aside = None
+        if folder.exists():
+            aside = pathlib.Path(tempfile.mkdtemp(prefix="blind-packets-earlier-", dir=work)) / "earlier"
+            folder.rename(aside)
         try:
-            for entry in list(staged.iterdir()):
-                entry.rename(folder / entry.name)
+            staged.rename(folder)
         except OSError:
-            for entry in list(folder.iterdir()):  # put the earlier export back as it was
-                entry.rename(staged / entry.name)
-            for entry in list(old.iterdir()):
-                entry.rename(folder / entry.name)
+            if aside is not None:
+                aside.rename(folder)  # if this fails too, the earlier export stays whole in `aside`
             raise
+        if aside is not None:
+            shutil.rmtree(aside.parent)
     finally:
-        shutil.rmtree(staged, ignore_errors=True)
-        shutil.rmtree(old, ignore_errors=True)
+        if staged.exists():
+            shutil.rmtree(staged, ignore_errors=True)
 
 
 def is_judged(report):

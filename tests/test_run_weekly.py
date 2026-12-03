@@ -654,6 +654,21 @@ class BlindPacketMaterials(WeeklyRun):
         refused = self.resume("outcomes", [{"packet_id": k, "rating": "met"} for k in keys], code=2)
         self.assertIn("no blind packets were recorded", refused["evidence_unavailable"])
 
+    def test_a_run_stopped_after_the_seal_writes_the_same_sample_next_time(self):
+        self.daily("outcomes", OCT)
+        paused = self.weekly("outcomes")
+        handed_out = self.directory()
+        # Stopped after the seal, before the packets: no folder and no blind-packets record.
+        shutil.rmtree(self.folder())
+        state = self.shelf()
+        state["profile_book"] = [r for r in state["profile_book"] if r.get("body", {}).get("action") != "blind-packets"]
+        self.state.write_text(json.dumps(state))
+        again = self.weekly("outcomes")
+        self.assertEqual(again["sample_manifest"], paused["sample_manifest"])
+        self.assertEqual(self.directory(), handed_out)
+        done = self.resume("outcomes", [{"packet_id": k, "rating": "met"} for k in self.packets(again)])
+        self.assertEqual(done["shortfall"], 0)
+
     def test_an_empty_week_of_a_suppressing_pack_is_refused_too(self):
         state = self.shelf()
         state["books"] = {}

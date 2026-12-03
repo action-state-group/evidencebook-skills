@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -17,7 +18,7 @@ import datetime  # noqa: E402
 from capsulectl_calls import EvidenceUnavailable, committed_on, parse_rfc3339  # noqa: E402
 from run_daily import checked_answer  # noqa: E402
 from run_weekly import (PACKET_FIELDS, allowed_ratings, blind_packet, checked_bindings, checked_ratings, citations,  # noqa: E402
-                        directory_digest, is_judged, of_pack, packet_id, raters_of_pin, reviewer_materials,
+                        directory_digest, is_judged, write_packets, of_pack, packet_id, raters_of_pin, reviewer_materials,
                         week_frame)
 
 REPORT = {"record_type": "clause-report/v1", "case_id": "tau2:airline:task-1:trial-0",
@@ -142,6 +143,36 @@ class ReviewerMaterials(unittest.TestCase):
         self.assertEqual(set(directory_digest(packets, files)),
                          {f"{KEY}.json", "materials/rubric.json", "materials/policy", "materials/booking_db",
                           "materials/README.md"})
+
+
+class WritePackets(unittest.TestCase):
+    """write_packets: the shared folder is the earlier export or the new one, whole, never a mix."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.work, self.folder = self.tmp / "work", self.tmp / "packets"
+        self.work.mkdir()
+        write_packets(self.folder, {"a" * 32: {"packet_id": "a" * 32}}, {"rubric.json": b"old"}, self.work)
+        self.earlier = {str(f.relative_to(self.folder)): f.read_bytes() for f in self.folder.rglob("*") if f.is_file()}
+
+    def test_a_new_export_replaces_the_earlier_whole_and_leaves_no_staging(self):
+        write_packets(self.folder, {"b" * 32: {"packet_id": "b" * 32}}, {"rubric.json": b"new"}, self.work)
+        self.assertEqual(sorted(str(f.relative_to(self.folder)) for f in self.folder.rglob("*")),
+                         sorted(["materials", "materials/rubric.json", "b" * 32 + ".json"]))
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_a_failed_publish_leaves_the_earlier_export_whole(self):
+        real = pathlib.Path.rename
+
+        def failing(path, target):
+            if pathlib.Path(target) == self.folder and path.name.startswith("blind-packets-"):
+                raise OSError("disk full")
+            return real(path, target)
+        with unittest.mock.patch.object(pathlib.Path, "rename", failing), self.assertRaises(OSError):
+            write_packets(self.folder, {"b" * 32: {"packet_id": "b" * 32}}, {"rubric.json": b"new"}, self.work)
+        now = {str(f.relative_to(self.folder)): f.read_bytes() for f in self.folder.rglob("*") if f.is_file()}
+        self.assertEqual(now, self.earlier)
 
 
 class ReferenceSnapshot(unittest.TestCase):
