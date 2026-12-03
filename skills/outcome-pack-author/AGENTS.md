@@ -92,7 +92,7 @@ Write the file where the person says, by default `packs/<pack_id>/pack-source.ya
 files then sit beside it in `compiled/`), and tell the person its `pack_id` in those words: the next steps
 take it. Tell the person about any placeholder you copied (`counterparty` is a marked placeholder, not a party). Show the criteria in plain words (each check's question and
 each criterion's label and text, its tier, and which conversation facts or reference file it rests on) and say it is theirs to
-edit. Wait for their read-through; do not compile on silence.
+edit. Any count you give (checks, criteria) is the count in the file you wrote, not one from memory. Wait for their read-through; do not compile on silence.
 
 Check every draft and every later edit before it goes on:
 

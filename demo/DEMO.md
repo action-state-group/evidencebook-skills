@@ -284,7 +284,12 @@ same checks. The check answers:
 checkpoint_signature_and_trust=passed, embedded_consistency=passed
 log_id=passed (declared by the backend), checkpoint_log_id=tau2-airline-20260910/2026-12
 inclusion=not_performed (exit 3, partial) unless the proof includes capsule_id + path
+capsulectl-book: verification incomplete or required originals unavailable
 ```
+
+The last line, `capsulectl-book: verification incomplete or required originals unavailable`, is the CLI's one
+fixed line for exit 3 (partial). Here it means only that the proof carries no Capsule, so inclusion is not
+checked, and `cll verify` never checks a witness receipt; nothing is missing from the case books or the log.
 
 ### C2. Configure the Action State Group witness endpoint
 
@@ -386,7 +391,10 @@ checkpoint_signature_and_trust=passed, embedded_consistency=passed, log_id=passe
 inclusion=not_performed (exit 3, partial): this CLI build has no per-Capsule
 audit-path emitter, so a single Capsule's inclusion against the checkpointed
 root is not proven here; the checkpoint (hence the whole MMR) is.
+capsulectl-book: verification incomplete or required originals unavailable
 ```
+
+The last line is C1's exit-3 line: nothing is missing.
 
 The root a signed read returns is the bagged MMR root; the local checkpoint `statement` carries
 the raw peaks and the consistency proof from the previous size (which `embedded_consistency` checks).
