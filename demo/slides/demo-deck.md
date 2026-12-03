@@ -64,16 +64,13 @@ policy); a recomputed checker also reads the booking database. It is not given t
 
 ## Setup 1/3 — toolchain (start from nothing)
 
-Need **git**, **Go 1.21+** with toolchain auto-download (the default; it fetches the
-CLI's pinned toolchain, currently 1.27), **python3** (stdlib only — to read JSON output).
+Need **git**, **gh** (signed in, to download the CLI's release), **jq** and **python3**.
 Run in one terminal.
 
 ```sh
-# macOS (Homebrew). Linux: apt/dnf install git golang python3; or https://go.dev/dl
-brew install go git python3
-
-# make `go install` binaries findable on PATH (add this line to your shell profile)
-BIN="$(go env GOBIN)"; export PATH="$PATH:${BIN:-$(go env GOPATH)/bin}"
+# macOS (Homebrew). Linux: apt/dnf install git gh jq python3
+brew install git gh jq python3
+gh auth status
 ```
 
 No API key: `capsulectl` generates the signing keys itself. B2 and B3 need a Python venv with `requirements.txt` (pyyaml, rfc8785, jevals); `DEMO.md` Prerequisites shows it.
@@ -84,7 +81,6 @@ No API key: `capsulectl` generates the signing keys itself. B2 and B3 need a Pyt
 
 ```sh
 mkdir -p ~/GitHub && cd ~/GitHub
-git clone https://github.com/action-state-group/capsule-cli.git
 git clone https://github.com/action-state-group/evidencebook-skills.git
 
 # tau2-bench is 1.8 GB fully; sparse-clone only what the demo reads (~20 MB)
@@ -95,17 +91,18 @@ git -C tau2-bench sparse-checkout set --no-cone \
   /data/tau2/domains/airline
 ```
 
-The two `action-state-group` repos must be **public** (or the audience needs
+The `action-state-group` repo must be **public** (or the audience needs
 access). `tau2-bench` is public.
 
 ---
 
-## Setup 3/3 — build & install the CLI
+## Setup 3/3 — install the CLI and its book plugin
 
 ```sh
-GOWORK=off go -C ~/GitHub/capsule-cli install ./cmd/capsulectl
-
-capsulectl --version    # capsulectl version 0.1.0-dev  ← if "command not found", re-run the PATH export
+# the latest release both capsule-cli and evidencebook published, checksums checked; installs nothing on a failure
+bash ~/GitHub/evidencebook-skills/demo/quickstart/install_capsulectl.sh && export PATH=~/.local/bin:$PATH
+capsulectl --version
+capsulectl plugin ls | jq -e '.plugins[] | select(.name == "book")' >/dev/null && echo "book plugin installed"
 ```
 
 Nothing else is global: profiles live under `~/.config/capsule/`, the demo's store
@@ -185,11 +182,13 @@ pressure. This whole exchange is the bound payload of one Capsule.
 ## Demo B · B1 — create a local store (a JSONL profile)  *(live)*
 
 ```sh
-umask 077
 DEMO=~/.local/share/evaluation-runs/tau2-airline-eval
-# deletes nothing: stop if the folder or the profile is already there
-[ ! -e "$DEMO" ] || echo "Stop: $DEMO exists; pick a new folder"
-[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml" ] || echo "Stop: profile airlinedemo exists"
+(   # stops at the first failure; deletes nothing
+set -euo pipefail
+umask 077
+[ ! -e "$DEMO" ] || { echo "Stop: $DEMO exists; pick a new folder"; exit 1; }
+[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml" ] \
+  || { echo "Stop: profile airlinedemo exists"; exit 1; }
 mkdir -p "$DEMO/keys"
 
 # the CLI generates the signing key (writes the seed 0600; the public key goes to airline.json)
@@ -207,6 +206,7 @@ capsulectl store init --profile airlinedemo   # generates + pins store_id into t
 cat "${XDG_CONFIG_HOME:-$HOME/.config}/capsule/profiles/airlinedemo.yaml"
 #   name/type/log_id/namespace · connection.database (store folder)
 #   signing.file (path to the 0600 seed, NOT the secret) · trusted_keys (public)
+)
 ```
 
 ---
@@ -219,6 +219,8 @@ EC=~/GitHub/evidencebook-skills
 RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json"
 MONTH=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc).date().replace(day=1) - d.timedelta(days=1)).strftime("%Y-%m"))')
 
+(   # stops at the first failure
+set -euo pipefail
 # import the recorded runs the way an agent host's logs go in: reader → one backfill pass, one case book
 # per conversation (spread over last month, 0 to 3 a day) → seal requests
 python3 "$EC/demo/quickstart/tau2_reader.py" rows --results "$RES" --no-handoff --spread-month "$MONTH" --seed 1 --out "$DEMO/tau2"
@@ -229,10 +231,11 @@ python3 "$EC/demo/quickstart/tau2_reader.py" cases --plan "$DEMO/tau2" --pass "$
 mkdir -p "$DEMO/tau2/published"
 jq -r '.conversations[] | "\(.task_id) \(.book_id)"' "$DEMO/tau2/plan.json" | while read -r task book; do
   capsulectl book case publish --profile airlinedemo --case "$book" --request "$DEMO/tau2/requests/task-$task.json" \
-    > "$DEMO/tau2/published/task-$task.json"
+    > "$DEMO/tau2/published/task-$task.json" || { echo "Stop: $book was not published"; exit 1; }
 done
 
 capsulectl book case list --profile airlinedemo | jq '.cases | length'
+)
 ```
 
 Expected: `50` case books, each conversation carrying `provenance_mode: backfilled` and its own book's

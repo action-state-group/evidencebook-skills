@@ -58,8 +58,8 @@ in one interaction with minimal effort."*
 
 This demo uses the tau2 **airline** domain. Logical pipeline: **backfill → author →
 compile → judge**. B1–B2 create the store and load the interactions, one case book each, that the
-**judge** (B3) reads; the authoring step reads the *dataset* and needs no CLL, so it may
-come before or after the backfill. B1
+**judge** (B3) reads. The authoring step (B3's first) comes after B2: the skill reads one
+recorded case for its shape before it drafts. B1
 and B2 are verified/reproducible against the shipped airline results; the B3
 authoring step is presenter-driven.
 
@@ -142,19 +142,23 @@ TAU2=~/GitHub/tau2-bench
 EC=~/GitHub/evidencebook-skills
 RES="$TAU2/data/tau2/results/final/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json"
 MONTH=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc).date().replace(day=1) - d.timedelta(days=1)).strftime("%Y-%m"))')
+(
+set -euo pipefail
 python3 "$EC/demo/quickstart/tau2_reader.py" rows --results "$RES" --no-handoff --spread-month "$MONTH" --seed 1 --out "$DEMO/tau2"
 capsulectl book backfill run --profile airlinedemo --case-books --source "$DEMO/tau2/rows.jsonl" > "$DEMO/tau2/pass.json"
 python3 "$EC/demo/quickstart/tau2_reader.py" cases --plan "$DEMO/tau2" --pass "$DEMO/tau2/pass.json"
 mkdir -p "$DEMO/tau2/published"
 jq -r '.conversations[] | "\(.task_id) \(.book_id)"' "$DEMO/tau2/plan.json" | while read -r task book; do
   capsulectl book case publish --profile airlinedemo --case "$book" --request "$DEMO/tau2/requests/task-$task.json" \
-    > "$DEMO/tau2/published/task-$task.json"
+    > "$DEMO/tau2/published/task-$task.json" || { echo "Stop: $book was not published"; exit 1; }
 done
 capsulectl book case list --profile airlinedemo | jq '.cases | length'
 capsulectl book case list --profile airlinedemo --person sophia_silva_7557 | jq -c '.cases[].case'
+)
 ```
 
-`TAU2` is the cloned tau2-bench repo and `EC` is this repo. The airline file imports **50 tasks** into
+`TAU2` is the cloned tau2-bench repo and `EC` is this repo. Everything in the parentheses stops at the first
+failure, so a conversation that was not published stops the block before it counts the shelf. The airline file imports **50 tasks** into
 **50 case books**: the first count prints `50`, and `sophia_silva_7557` has five of them. Each case book
 holds its import record, its index root and the conversation's Capsule. A Capsule's ID is content-addressed
 (JCS over the metadata and payload digest), and its metadata carries its book's `import_batch` and

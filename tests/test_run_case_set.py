@@ -567,7 +567,7 @@ class NoJudgeSpec(unittest.TestCase):
             self.assertTrue({e["digest"] for e in source["evidence"]} <= set(self.load()["bundles"]))
         self.assertIn("2026-11-30 to 2026-12-01 (UTC)", doc["view"]["title"])
         seal = st["seal_args"]
-        self.assertEqual([s["--payloads"] for s in seal], ["none"], "one headers-only seal: the books did not grow")
+        self.assertEqual([s["--payloads"] for s in seal], ["none"], "one seal, the one the Result cites")
         bundles = set(st["bundles"])
         conversations = {r[0]["capsule_id"] for r in st["books"].values()}
         for claim in doc["claims"]:
@@ -595,10 +595,26 @@ class NoJudgeSpec(unittest.TestCase):
         self.assertEqual(code, 0, log)
         self.assertNotIn("coverage_report", self.load()["results"][0])
 
-    def test_payloads_selected_seals_the_set_again_with_the_text(self):
+    def test_payloads_selected_is_the_one_seal_the_claims_are_computed_from(self):
         code, log = self.run_case_set("run", "--payloads", "selected")
         self.assertEqual(code, 0, log)
-        self.assertEqual([s["--payloads"] for s in self.load()["seal_args"]], ["none", "selected"])
+        self.assertEqual([s["--payloads"] for s in self.load()["seal_args"]], ["selected"])
+
+    def test_a_person_selection_is_not_titled_the_whole_shelf_nor_by_the_person(self):
+        code, log = self.run_case_set("run", "--cases", "person=p1")
+        self.assertEqual(code, 0, log)
+        title = self.load()["results"][0]["view"]["title"]
+        self.assertIn("one person's cases on the shelf", title)
+        self.assertNotIn("p1", title)
+
+    def test_a_malformed_spec_is_refused_before_anything_is_sealed(self):
+        spec = self.dir / "broken.yaml"
+        spec.write_text("spec_version: report-spec/v1\nclaims: [unclosed\n")
+        self.spec = spec
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 2, log)
+        self.assertIn("not valid YAML", log["evidence_unavailable"])
+        self.assertEqual(self.load()["seal_args"], [])
 
     def test_a_record_source_is_refused_over_a_case_set(self):
         self.spec = ROOT / "scripts" / "specs" / "mesh-llm-settlement-draft.yaml"

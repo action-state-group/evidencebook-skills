@@ -203,7 +203,8 @@ of its own book. `book case publish` seals each into its ticket's book:
 python3 demo/quickstart/tau2_reader.py cases --plan $QS/logs --pass $QS/pass1.json
 jq .provenance_mode $QS/logs/requests/task-1.json
 jq -r '.conversations[] | "\(.task_id) \(.book_id)"' $QS/logs/plan.json | while read -r task book; do
-  capsulectl book case publish --profile airline --case "$book" --request $QS/logs/requests/task-$task.json > /dev/null
+  capsulectl book case publish --profile airline --case "$book" --request $QS/logs/requests/task-$task.json > /dev/null \
+    || { echo "Stop: $book was not published" >&2; break; }
 done
 capsulectl book case list --profile airline | jq -c '.cases[] | {case, records, person: .person.id}'
 ```

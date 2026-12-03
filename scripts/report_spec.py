@@ -1062,7 +1062,10 @@ def _check_projection_names(spec, path):
 
 def load_spec(path):
     import yaml
-    spec = yaml.safe_load(pathlib.Path(path).read_text())
+    try:
+        spec = yaml.safe_load(pathlib.Path(path).read_text())
+    except yaml.YAMLError as e:
+        raise ReportSpecError(f"{path}: not valid YAML: {e}") from e
     if not isinstance(spec, dict):
         raise ReportSpecError(f"{path}: must be a YAML mapping, got {type(spec).__name__}")
     if spec.get("spec_version") != "report-spec/v1":

@@ -234,22 +234,20 @@ def cite_case_bundles(document, case_records, set_id):
 
 
 def collect_conversations(ctl, args):
-    """The no-judge path's step 1: each case's conversation, read from a headers-only seal of the selection.
-    Returns (the case_set seal the Result cites, {conversation capsule id: case_bundle record id},
-    [(conversation capsule id, payload, case day, its provenance mode)]). Nothing is published, so the books
-    do not grow: the seal is made again only when the Result's bundles carry other payloads than the
-    listing's."""
-    first = seal_set(ctl, args.profile, args.cases, "none", args.period)
-    if not first.get("cases"):
+    """The no-judge path's step 1: each case's conversation, read from the one seal of the selection the
+    Result cites (with the caller's --payloads). Nothing is published, so the books do not grow, and the
+    claims are computed from exactly the case_bundles they cite. Returns (that case_set seal,
+    {conversation capsule id: case_bundle record id}, [(conversation capsule id, payload, case day, its
+    provenance mode)])."""
+    final = seal_set(ctl, args.profile, args.cases, args.payloads, args.period)
+    if not final.get("cases"):
         raise EvidenceUnavailable("the shelf selection holds no case books")
-    conversations, book_of = [], {}
-    for entry in first["cases"]:
+    conversations, records = [], {}
+    for entry in final["cases"]:
         bundle = bundle_of(ctl, args.profile, entry["record"])
         conv_id, conv, _, day = read_case(ctl, args.profile, entry["case"], bundle)
         conversations.append((conv_id, conv, day, provenance_mode_of(ctl, args.profile, conv_id)))
-        book_of[conv_id] = entry["case"]
-    final = first if args.payloads == "none" else seal_set(ctl, args.profile, args.cases, args.payloads, args.period)
-    records = {conv: next(e["record"] for e in final["cases"] if e["case"] == book) for conv, book in book_of.items()}
+        records[conv_id] = entry["record"]
     return final, records, conversations
 
 
@@ -563,13 +561,16 @@ def main(argv):
     ap.add_argument("--card", default=None, help="default: the card the pack's presentation selects, else outcome")
     ap.add_argument("--title", default=None)
     ap.add_argument("--period-label", default=None,
-                    help="what the title says the Result covers; default: the --from/--to period, else all cases on the shelf")
+                    help="what the title says the Result covers; default: the --from/--to period, else the selection "
+                         "(all cases on the shelf, or one person's cases)")
     args = ap.parse_args(argv)
     if bool(args.period_from) != bool(args.period_to):
         ap.error("--from and --to are given together")
     args.period = (args.period_from, args.period_to) if args.period_from else None
     if args.period_label is None:
-        args.period_label = f"{args.period[0]} to {args.period[1]} (UTC)" if args.period else "all cases on the shelf"
+        # never the person's id: a title is shown to whoever the page is handed to
+        selection = "all cases on the shelf" if args.cases == "all" else "one person's cases on the shelf"
+        args.period_label = f"{args.period[0]} to {args.period[1]} (UTC)" if args.period else selection
     no_judge = args.spec.suffix in (".yaml", ".yml")
     work = args.out / "work"
     work.mkdir(parents=True, exist_ok=True)
