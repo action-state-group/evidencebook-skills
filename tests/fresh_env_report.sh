@@ -207,6 +207,8 @@ step "the ticket's Capsule reads back through the profile and verifies (DEMO.md 
 capsule=$(jq -r .capsule_id "$work/tickets/published.json")
 "$CTL" get --profile tickets --capsule-id "$capsule" --raw --output "$work/tickets/read-back.json" >/dev/null \
   || fail "get --profile tickets does not resolve the case book's Capsule $capsule"
+[[ $(jq -r .capsule_id "$work/tickets/read-back.json") == "$capsule" ]] \
+  || fail "get --profile tickets returned another Capsule than $capsule"
 "$CTL" verify --profile tickets --capsule "$work/tickets/read-back.json" >"$work/tickets/read-back-verify.json" \
   || fail "verify refuses the case book's Capsule: $(cat "$work/tickets/read-back-verify.json")"
 [[ $(jq -r '[.capsule_identity, .producer_signature_and_trust] | join(",")' "$work/tickets/read-back-verify.json") == passed,passed ]] \

@@ -307,15 +307,11 @@ enrolled witness key (alongside the checkpoint signing/trusted keys from C1).
 
 ### C3. Publish the checkpoint to the witness and check status
 
-A witness delivery is enqueued only by the **first `create` at a given MMR size
-after the endpoint is configured**. B3 and C1 already created a checkpoint offline at
-the log's current size, so to witness, target a *fresh* size: the first two lines below
-append one more entry, the conversation Capsule B2 sealed for task 0, to the profile's
-own log. With the endpoint configured (C2) and a fresh size, deliver by MMR size:
+With the endpoint configured (C2), a `create` records its checkpoint as due for the
+witness, also at a size B3 and C1 already created offline: the book keeps one delivery per
+witness and size. So no new entry is needed; deliver by MMR size:
 
 ```sh
-capsulectl get --profile airlinedemo --capsule-id "$(jq -r .capsule_id "$DEMO/tau2/published/task-0.json")" --raw --output "$DEMO/run/task-0.json"
-capsulectl cll append --profile airlinedemo --capsule "$DEMO/run/task-0.json"
 CP=$(capsulectl cll checkpoint create --profile airlinedemo)
 SIZE=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['checkpoint'])")
 STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")
@@ -323,9 +319,7 @@ capsulectl cll checkpoint publish --profile airlinedemo --checkpoint "$SIZE"
 capsulectl cll checkpoint status  --profile airlinedemo --checkpoint "$SIZE"
 ```
 
-A Capsule enters a log once: a second `cll append` of the same Capsule adds nothing and
-the size stays, so to witness again later, append another task's Capsule (`task-1.json`,
-and so on). The `create` is the only one at this size, and `$STMT` is reused in C4. `status` answers
+`$STMT` is reused in C4. `status` answers
 `{"state":"verified","receipt":{...}}` (`pending` or `failed` otherwise).
 
 `--checkpoint` is the MMR size (not the entry count). On `publish` the witness

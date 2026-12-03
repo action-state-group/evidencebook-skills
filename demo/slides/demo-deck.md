@@ -314,7 +314,7 @@ capsulectl cll checkpoint create --profile airlinedemo
 # `checkpoint` is the MMR size (2*n - popcount(n)) over the log's leaves, not the entry count.
 ```
 
-*To witness, the next slide appends one entry first, so its create is at a fresh size.*
+*To witness, the next slide sets the endpoint; its create then queues this same size for the witness.*
 
 ---
 
@@ -330,12 +330,9 @@ capsulectl profile update --profile airlinedemo \
   --checkpoint-endpoint https://witness.agentactioncapsule.org \
   --checkpoint-public-key 39bb654c9dc0afe1c0edef0deffaa69099b8518836c9ba26e0491535840f96b5
 
-# endpoint is now set; this must be the FIRST create at this MMR size: B3 already created
-# one at the current size, so append one entry first -- task 0's conversation Capsule from B2
-capsulectl get --profile airlinedemo --capsule-id "$(jq -r .capsule_id "$DEMO/tau2/published/task-0.json")" \
-  --raw --output "$DEMO/run/task-0.json"
-capsulectl cll append --profile airlinedemo --capsule "$DEMO/run/task-0.json"   # a Capsule enters a log once
-CP=$(capsulectl cll checkpoint create --profile airlinedemo)       # the ONLY create at this size
+# endpoint is now set: this create queues the current size for the witness, even though B3 already
+# cut it offline (one delivery per witness and size)
+CP=$(capsulectl cll checkpoint create --profile airlinedemo)
 SIZE=$(echo "$CP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["checkpoint"])')
 STMT=$(echo "$CP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["statement"])')   # reused next slide
 capsulectl cll checkpoint publish --profile airlinedemo --checkpoint "$SIZE"   # -> {"state":"verified","receipt":{…}}
@@ -346,8 +343,8 @@ capsulectl cll checkpoint status  --profile airlinedemo --checkpoint "$SIZE"   #
 run here; `publish` above would append the airline checkpoint to the **live** public
 log — a permanent record, so run it deliberately. (The retail log *was* delivered live:
 `state=verified`, countersigned at witness `tree_size 1062→1063` — a pinned run in git
-history.) A delivery is enqueued only by the **first `create` at a size after the
-endpoint is set**, so target a fresh size (run B3, whose judging appends the sealed reports) or append an entry.
+history.) Once the endpoint is set, a `create` queues its size for the witness, also a
+size already cut offline: one delivery per witness and size.
 
 ---
 
