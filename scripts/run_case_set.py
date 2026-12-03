@@ -60,6 +60,7 @@ import datetime
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -373,14 +374,32 @@ def build_document(spec, args, final, records, bodies, pin, pin_input):
             report_of)
 
 
+_SUITE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+_SUITE_REVISION = re.compile(r"[0-9a-f]{7,64}")
+_SUITE_REVISION_FROM = {"results file info.git_commit"}
+
+
+def _suite_identity(suite):
+    """Only the suite's name, revision and where the revision was read, each from a closed shape: a sealed
+    conversation's other provenance never reaches the Result, whatever a producer put beside them
+    (a page sealed with `--payloads none` withholds the conversation). None when no well-formed name."""
+    if not isinstance(suite, dict) or not isinstance(suite.get("name"), str) or not _SUITE_NAME.fullmatch(suite["name"]):
+        return None
+    out = {"name": suite["name"]}
+    revision, source = suite.get("revision"), suite.get("revision_from")
+    if isinstance(revision, str) and _SUITE_REVISION.fullmatch(revision) and source in _SUITE_REVISION_FROM:
+        out.update(revision=revision, revision_from=source)
+    return out
+
+
 def suite_statement(conversations, cited_cases):
     """B (#847): the evaluation suite each cited case's sealed conversation names (`provenance.suite`, the
     suite and its revision as the benchmark runner recorded it, demo/quickstart/tau2_reader.py), with how
     many cases name each, and how many name none. Never one suite for a mixed or partly unstated set."""
     counts, unstated = {}, 0
     for case in sorted(cited_cases):
-        suite = ((conversations[case][2] or {}).get("provenance") or {}).get("suite")
-        if not isinstance(suite, dict) or not suite.get("name"):
+        suite = _suite_identity(((conversations[case][2] or {}).get("provenance") or {}).get("suite"))
+        if suite is None:
             unstated += 1
             continue
         key = json.dumps(suite, sort_keys=True)
@@ -413,18 +432,19 @@ def _statements(bundle):
     return out
 
 
-def conversation_in(bundle):
-    """The one conversation Capsule a case book's sealed bundle holds: its records other than the book's own
-    (`/case/` ids) and our clause reports, read from the headers. None when there is not exactly one."""
-    found = [r.get("capsule_id") for r in bundle.get("records") or []
-             if "/case/" not in (r.get("action_id") or "") and not (r.get("action_id") or "").startswith(REPORT_ACTION)]
-    return found[0] if len(found) == 1 else None
+def member_there(book, bundle, ours):
+    """This run's member of `book` as the other Result's sealed case bundle holds it: (book, our conversation
+    Capsule) when that bundle's records hold it, else (book, None). A case book holds one conversation (the
+    shelf reader refuses a book with two), so our conversation in their sealed bundle is their conversation;
+    a Tier B Capsule or any other record beside it changes nothing. A book this run does not have is (book, None)."""
+    held = {r.get("capsule_id") for r in bundle.get("records") or []}
+    return (book, ours if ours is not None and ours in held else None)
 
 
 def compare_members(here, there):
     """The comparison of two Results' (case book, conversation Capsule) members: `same_members` only when the
     two sets are equal; the books on one side only are named, and a book on both sides whose conversation
-    differs is on neither list but counted apart."""
+    differs, or could not be found in the other's sealed bundle, is on neither list but named apart."""
     here, there = set(here), set(there)
     books_here, books_there = {b for b, _ in here}, {b for b, _ in there}
     return {"members": {"here": len(here), "there": len(there), "in_both": len(here & there)},
@@ -447,8 +467,9 @@ def companion_comparison(ctl, args, spec, members, work):
         return {"companion_pack": companion, "result": None,
                 "note": "not compared: this run selects one person's cases, and a comparison is made over the whole shelf"}
     log_id, entries = list_records(ctl, args.profile)
+    searched = {"log": log_id, "scope": "the newest window of this log that the book holds"}
     period = {"from": args.period[0], "to": args.period[1]} if args.period else None
-    read = 0
+    read, unreadable = 0, []
     for entry in sorted((e for e in entries if e.get("record_type") == "evidence_result"),
                         key=lambda e: -e["sequence"]):
         path = work / f"companion-{entry['record_id'][:16]}.json"
@@ -457,12 +478,18 @@ def companion_comparison(ctl, args, spec, members, work):
             run(ctl, "disclose", "--profile", args.profile, "--root", entry["record_id"], "--payloads", "selected",
                 "--closure-depth", "1", "--out", str(path))
             statements = _statements(json.loads(path.read_text()))
+        except (EvidenceUnavailable, OSError, ValueError):
+            # One Result this book cannot disclose (over the size limit, say) never stops this report: it is
+            # named, and the comparison says it is incomplete unless a newer match is found first.
+            unreadable.append(entry["record_id"])
+            continue
         finally:
             path.unlink(missing_ok=True)
         read += 1
         kind, result = statements.get(entry["record_id"], (None, None))
         if kind != "evidence_result":
-            raise EvidenceUnavailable(f"Result {entry['record_id']}: its disclosed bundle does not carry it")
+            unreadable.append(entry["record_id"])
+            continue
         claims = [c for c in result.get("claims") or [] if c.get("type") in (None, "requirement")]
         if not claims or {c.get("contract_ref", "").rpartition("@")[0] for c in claims} != {companion}:
             continue
@@ -474,15 +501,16 @@ def companion_comparison(ctl, args, spec, members, work):
         selection = case_set.get("selection") or {}
         if selection.get("kind") != "all" or (selection.get("period") or None) != period:
             continue
-        there = []
-        for case in case_set.get("cases") or []:
-            if case.get("record") in cited:
-                there.append((case["case"], conversation_in(bundle_of(ctl, args.profile, case["record"]))))
-        return {"companion_pack": companion, "log_id": log_id, "result": entry["record_id"],
+        ours = dict(members)
+        there = [member_there(case["case"], bundle_of(ctl, args.profile, case["record"]), ours.get(case["case"]))
+                 for case in case_set.get("cases") or [] if case.get("record") in cited]
+        return {"companion_pack": companion, "searched": searched, "result": entry["record_id"],
                 "contract_ref": claims[0]["contract_ref"], "case_set": set_id, "period": period,
                 **compare_members(members, there)}
-    return {"companion_pack": companion, "log_id": log_id, "result": None, "results_read": read,
-            "note": f"no Result of {companion} over this selection and period in this log"}
+    return {"companion_pack": companion, "searched": searched, "result": None, "results_read": read,
+            "results_unreadable": unreadable,
+            "note": (f"no Result of {companion} over this selection and period in the searched window"
+                     + (f"; {len(unreadable)} Result(s) could not be read, so the search is incomplete" if unreadable else ""))}
 
 
 def human_regrades(ctl, args, spec, document, report_of, pin, days):
@@ -496,6 +524,12 @@ def human_regrades(ctl, args, spec, document, report_of, pin, days):
     bodies = [(e["capsule_id"], payload(ctl, args.profile, e["capsule_id"])) for e in list_capsules(ctl, args.profile)]
     log_id = run(ctl, "cll", "list", "--profile", args.profile, "--limit", "1").get("log_id")
     records = calibration_claims.calibration_records(bodies, f"{CALIBRATION_URN}:{spec['contract']}:", pin)
+    # A week rated in two sittings seals a second summary for the same week and pin: the newest one stands for
+    # the week (calibration_records sorts by computed_at), so each rating is cited once.
+    newest = {}
+    for summary in records["summaries"]:
+        newest[summary["week"]] = summary
+    records = dict(records, summaries=sorted(newest.values(), key=lambda s: (s["computed_at"], s["capsule_id"])))
     claim_of = {report: claim for claim, report in report_of.items()}
     first = datetime.date.fromisoformat(args.period[0] if args.period else min(days.values()))
     last = datetime.date.fromisoformat(args.period[1] if args.period else max(days.values()))
@@ -514,11 +548,16 @@ def human_regrades(ctl, args, spec, document, report_of, pin, days):
                           "week": rating_of[rating]["week"], "calibration_claim": claim["id"]})
     paired = {p["rating"] for p in pairs}
     unpaired = sum(1 for r in records["ratings"] if r["case_digest"] in claim_of and r["capsule_id"] not in paired)
-    state = "rated" if pairs else "sampled_none_rated" if added else "none"
-    return {"state": state, "log_id": log_id, "pairs": sorted(pairs, key=lambda p: (p["claim"], p["rating"])),
+    state = ("rated" if pairs else "rated_awaiting_summary" if unpaired else "sampled_none_rated" if added
+             else "none")
+    return {"state": state, "searched": {"log": log_id, "scope": "the newest window of this log that the book holds"},
+            "pairs": sorted(pairs, key=lambda p: (p["claim"], p["rating"])),
             "summaries": summaries, "unpaired_ratings": unpaired,
-            "note": {"none": "No blind re-grade of this Result's judged reports is in this log.",
-                     "sampled_none_rated": "A weekly sample was drawn; no re-grade of this Result's judged reports is in this log.",
+            "note": {"none": "No blind re-grade of this Result's judged reports is in the searched window.",
+                     "sampled_none_rated": "A weekly sample was drawn; no re-grade of this Result's judged reports is "
+                                           "in the searched window.",
+                     "rated_awaiting_summary": "Re-grades of this Result's judged reports are in the searched window, "
+                                               "but no calibration summary of their week carries them yet.",
                      "rated": "Each pair is a judged claim and a person's blind re-grade of the report it rests on."}[state]}
 
 
