@@ -54,7 +54,10 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   fact. Every later run of the week (`cll list` / `get` on the profile's own book) reads that sealed
   manifest and draws nothing, even when reports were added to the week since: the run given the
   ratings refuses when no manifest of this pack and week is sealed, and any run refuses when more
-  than one is.
+  than one is. A week paused before this rule (#841): its packets were named by case and its
+  ratings file by `case_id`, so run the week again without ratings into a new `--out` (a pack with
+  no `pack_source_digest` reuses its sealed manifest and writes the packets again, by `packet_id`);
+  a pack with a digest whose week was drawn before is refused, and that week stays unrated.
 - For each sampled report, resolve the source interaction and the same
   independently-sourced desired-outcome materials the judge used (the audited axis
   rubric, the declared criteria or evidence procedure) — transcript-blind, as the
@@ -72,7 +75,9 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   (epistemic type `human_report`, `blind: true`), whose `case` cites the
   `clause-report/v1` Capsule it audits (`citation_purpose: rated_case`, the report's
   digest), via `publish`. The ratings file is `[{packet_id, rating, rater_ref?}]`, one entry per
-  packet; a `packet_id` outside this sample is refused. Each rating carries the rater as an opaque principal reference
+  packet; a `packet_id` outside this sample is refused. A rating sealed in an earlier run of the
+  week stands: the same rating again seals nothing, a different one is refused, and once the week's
+  calibration summaries are sealed no further rating is added. Each rating carries the rater as an opaque principal reference
   (`rater_ref` in the ratings file, or `--rater-ref`), never a name; the run refuses a rating
   with neither. A case counts toward agreement only when the rating and the judge's verdict are both `met` or
   `not_met`: `not_evaluable` and `out_of_scope`, on either side, are in neither k nor n.
@@ -94,11 +99,11 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
 - `book close --period week --date DAY --counterparty BOOK_ID [--peer FILE --peer-checkpoint-key HEX]`
   — seal the week's Close on the profile's own book, with the same counterparty and refusal rules
   as the daily skill: unilateral when no peer bundle is held. On the one-book store set up above,
-  any ended week closes. A store made by `store init` alone is split by month and takes a week
-  Close only inside one window, so `capsulectl` refuses a week that spans two months; the run
-  reports that refusal verbatim as `evidence unavailable` (exit 2) after the ratings and summaries
-  are sealed. evidencebook offers no way to keep such a profile working for this skill
-  (evidencebook#1275).
+  any ended week closes. The run refuses, before it writes anything, a week that has not ended
+  (UTC) and a profile whose own book is split by window (`book window list`; a store made by
+  `store init` alone is split by month): there `cll list` reads only the newest window and a week
+  across two months can never close. A store's window cannot be changed, and evidencebook offers
+  no way to keep such a profile working for this skill (evidencebook#1275): set up a new profile.
 
 ## `calibration-summary/v1` is k-of-n only
 

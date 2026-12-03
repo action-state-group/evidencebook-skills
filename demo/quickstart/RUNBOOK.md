@@ -28,7 +28,7 @@ and it takes the current `main` of this repository. If a step fails on a
 release newer than the one this page was last run on, say so in an issue on
 this repository instead of trying an older release by hand.
 
-Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 works as written and all four pages verify. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 works as written and all four pages verify. Step 6's `book window init --period none` came after that run (#842) and has not been run by hand on a release yet. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Set up, once
 

@@ -129,6 +129,8 @@ def main(argv):
         return out({"entries": [{"capsule_id": r["capsule_id"], "appended_at": r["committed_at"],
                                  "record_type": "own_capsule" if r["kind"] == "capsule" else r["kind"]} for r in page],
                     "next_after": after + len(page)})
+    if argv[:3] == ["book", "window", "list"] and fail == "window-list":
+        return refuse("unknown command \"window\" for \"capsulectl book\"")
     if argv[:3] == ["book", "window", "list"]:
         # A store made by `book window init --period none` has no windows to list; FAKE_WINDOW=month is one
         # `store init` alone split by month.

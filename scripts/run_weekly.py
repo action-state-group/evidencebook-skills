@@ -23,13 +23,14 @@ import datetime
 import hashlib
 import json
 import pathlib
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 # The repo this script lives in. A spec's own depth no longer says where the root is: it sits at
 # packs/<pack>/compiled/compiled.json, not demo/<name>/compiled.json (#709).
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-from calibration_summary import calibration_summaries, disagreement_with_verb  # noqa: E402
+from calibration_summary import URN as CALIBRATION_URN, calibration_summaries, disagreement_with_verb  # noqa: E402
 from human_rating import counted_cases, human_rating_record  # noqa: E402
 from capsulectl_calls import (EvidenceUnavailable, list_capsules, payload, publish,  # noqa: E402
                               run, seal_request, sha256_file, verify)
@@ -140,6 +141,8 @@ def checked_ratings(ratings, sampled_packets, allow_out_of_scope=False, never_ou
     seen = set()
     for r in ratings:
         key = r.get("packet_id")
+        if not isinstance(key, str) or not isinstance(r.get("rating"), str):
+            raise ValueError(f"each rating needs a packet_id and a rating, both strings: {r!r}")
         if key not in sampled_packets:
             raise ValueError(f"rating for a packet outside this sample: {key!r} (each rating names the packet_id "
                              f"of one of this run's blind packets)")
@@ -213,12 +216,13 @@ def manifest_action_id(spec, week_key):
 
 
 def own_records(ctl, profile):
-    """(capsule id, ActionID, payload) of each Capsule in the profile's own book, read with `cll list`
-    and `get`: where this skill's manifests and ratings are. The book has one window (#842), so
-    `cll list` reads all of it."""
+    """(capsule id, ActionID, payload) of each Capsule this profile sealed itself (`own_capsule`) in its
+    own book, read with `cll list` and `get`: where this skill's manifests and ratings are. A Capsule
+    published into the book from elsewhere is never read as one of them. The book has one window
+    (#842), so `cll list` reads all of it."""
     records = []
     for entry in list_capsules(ctl, profile):
-        if entry.get("record_type") not in (None, "own_capsule", "published_capsule") or not entry.get("capsule_id"):
+        if entry.get("record_type") != "own_capsule" or not entry.get("capsule_id"):
             continue
         record = run(ctl, "get", "--profile", profile, "--capsule-id", entry["capsule_id"]) or {}
         body = next((a.get("content") for a in record.get("artifacts") or [] if a.get("name") == "payload"), None)
@@ -237,6 +241,10 @@ def sealed_manifest(records, spec, week_key, week_reports, pack):
     ours, legacy = manifest_action_id(spec, week_key), manifest_action_id({"contract": spec["contract"]}, week_key)
     found, unknown = {}, []
     for capsule_id, action_id, body in records:
+        if action_id == ours and (body.get("record_type") != MANIFEST or body.get("contract") != spec["contract"]
+                                  or body.get("period") != week_key):
+            raise EvidenceUnavailable(f"capsule {capsule_id} is sealed under this week's sample manifest id but is not "
+                                      f"its sample manifest")
         if body.get("record_type") != MANIFEST or body.get("contract") != spec["contract"] or body.get("period") != week_key:
             continue
         if action_id == ours:
@@ -263,18 +271,32 @@ def sealed_manifest(records, spec, week_key, week_reports, pack):
     return capsule_id, body
 
 
-def sealed_ratings(records, report_ids):
-    """report id -> [(capsule id, label, rater_ref)] of the human-rating/v1 records already sealed for
-    the sampled reports `report_ids`, whatever their record id's form: a resume never seals a second
-    rating for a report."""
+def sealed_ratings(records, report_ids, week_key):
+    """report id -> (capsule id, label, rater_ref) of the human-rating/v1 record already sealed this week
+    for each sampled report in `report_ids`, under either record id form (`...:<case>:<week>` before
+    #841, `...:<case>:<week>:<report>` since): a resume never seals a second rating for a report. Two
+    different ratings of one report are refused (EvidenceUnavailable), never one chosen."""
     sealed = {}
     for capsule_id, _, body in records:
         if body.get("record_version") != "human-rating/v1":
             continue
-        rid = (body.get("case") or {}).get("digest")
-        if rid in report_ids:
-            sealed.setdefault(rid, []).append((capsule_id, body.get("label"), body.get("rater_ref")))
+        rid, record_id = (body.get("case") or {}).get("digest"), body.get("record_id") or ""
+        if rid not in report_ids or not (record_id.endswith(f":{week_key}") or record_id.endswith(f":{week_key}:{rid}")):
+            continue
+        rating = (capsule_id, body.get("label"), body.get("rater_ref"))
+        if rid in sealed and sealed[rid][1:] != rating[1:]:
+            raise EvidenceUnavailable(f"report {rid} has two different sealed ratings this week ({sealed[rid][0]}, "
+                                      f"{capsule_id}): the run cannot tell which one stands")
+        sealed.setdefault(rid, rating)
     return sealed
+
+
+def sealed_summaries(records, contract, week_key):
+    """The capsule ids of the calibration summaries already sealed for this contract and week: once the
+    week is summarized, a rating added later would make a second, different summary under the same id."""
+    prefix = f"{CALIBRATION_URN}:{contract}:{week_key}:"
+    return sorted(c for c, _, b in records if b.get("record_version") == "calibration-summary/v1"
+                  and str(b.get("record_id", "")).startswith(prefix))
 
 
 def windowed(ctl, profile):
@@ -282,9 +304,18 @@ def windowed(ctl, profile):
     for one book with no window. On a split store `cll list` reads only the newest window, so a
     manifest sealed last month reads as never sealed, and a week across two months can never close:
     the run refuses such a profile before it writes anything (#842)."""
-    listed = run(ctl, "book", "window", "list", "--profile", profile, check=False)
-    period = listed.get("period") if isinstance(listed, dict) else None
-    return period if period not in (None, "none") else None
+    proc = subprocess.run([ctl, "book", "window", "list", "--profile", profile], capture_output=True, text=True)
+    if proc.returncode != 0:
+        if "not split by window" in proc.stderr + proc.stdout:
+            return None
+        raise EvidenceUnavailable(f"capsulectl book window list exited {proc.returncode}: {proc.stderr.strip()}")
+    try:
+        period = json.loads(proc.stdout).get("period")
+    except (ValueError, AttributeError):
+        period = None
+    if not isinstance(period, str):
+        raise EvidenceUnavailable(f"capsulectl book window list: no period in its answer {proc.stdout.strip()!r}")
+    return period if period != "none" else None
 
 
 def sample_key(seed, capsule_id):
@@ -321,6 +352,12 @@ def main(argv):
     week_days = {str(monday + datetime.timedelta(days=i)) for i in range(7)}
     year, week, _ = monday.isocalendar()
     week_key = f"week:{year:04d}-W{week:02d}"
+    if monday + datetime.timedelta(days=7) > datetime.datetime.now(datetime.timezone.utc).date():
+        # Its sample is sealed once and read back by every later run, so a week still running would
+        # keep the sample of its first days.
+        print(json.dumps({"skill": "weekly-blind-expert", "week": week_key, "evidence_unavailable": (
+            f"{week_key} has not ended (UTC): its sample is drawn once, after its last day")}, indent=2))
+        return 2
     out = args.out / week_key.replace(":", "-")
     # The packets directory is a sibling of the run directory, never inside it:
     # the run directory holds the raw report capsules, verdicts included. A
@@ -329,7 +366,11 @@ def main(argv):
     work.mkdir(parents=True, exist_ok=True)
     packets.mkdir(exist_ok=True)
     ctl, profile = args.capsulectl, args.profile
-    period = windowed(ctl, profile)
+    try:
+        period = windowed(ctl, profile)
+    except EvidenceUnavailable as e:
+        print(json.dumps({"skill": "weekly-blind-expert", "evidence_unavailable": str(e)}, indent=2))
+        return 2
     if period is not None:
         print(json.dumps({"skill": "weekly-blind-expert", "evidence_unavailable": (
             f"profile {profile}'s own book is split by {period}: the weekly skill needs one book with no window. Set "
@@ -357,32 +398,36 @@ def main(argv):
         #    older run stamped with its run date, is sampled in the week its case belongs to now. The whole
         #    shelf is read with the daily run's own seal, which that run left current. Only the --spec
         #    pack's reports count: the quickstart judges two packs into the same case books.
+        #    The sample (step 2) is drawn once and sealed before anyone sees a case. A later run of the
+        #    week (a repeat, or the one given the ratings) reads that sealed manifest back, verifies it and
+        #    the reports it selected, and reads no frame: reports added to the week since are not drawn, so
+        #    the ratings bind to the reports the reviewer saw.
         _, shelf = read_shelf(ctl, profile, "all", "none", None, strict=False)
         bodies = {cid: body for case in shelf if case.source_day in week_days for cid, body in case.bodies}
         pack = of_pack(spec)
         check = lambda cid: verify(ctl, profile, cid, work)  # noqa: E731
-        reports, unjudged = week_frame(
-            [{"capsule_id": cid} for cid in sorted(bodies)], bodies.get, check, None, pack)
-        log["frame"] = len(reports)
-        log["frame_unjudged_skipped"] = unjudged
-        action("read-frame", output_digest=json_digest(sorted(rid for rid, _ in reports)))
-
-        # 2. The sample: drawn once and sealed before anyone sees a case. A later run of the week (a
-        #    repeat, or the one given the ratings) reads that sealed manifest back and draws nothing, even
-        #    when reports were added to the week since, so the ratings bind to the reports the reviewer saw.
         week_reports = {cid: body for cid, body in bodies.items() if is_clause_report(body)}
         records = own_records(ctl, profile)
         found = sealed_manifest(records, spec, week_key, week_reports, pack)
         if found is not None:
             manifest_id, manifest = found
+            check(manifest_id)
             for rid in manifest["selected"]:
                 check(rid)
             selected = [(rid, week_reports[rid]) for rid in manifest["selected"]]
+            log["frame"] = manifest.get("frame_size")
             log["sample_manifest_reused"] = True
         elif args.ratings is not None:
             raise EvidenceUnavailable(f"no sample manifest of {spec['contract']} is sealed for {week_key}: run the week "
                                       f"without --ratings first, so the sample is drawn and its blind packets written")
         else:
+            reports, unjudged = week_frame(
+                [{"capsule_id": cid} for cid in sorted(bodies)], bodies.get, check, None, pack)
+            log["frame"] = len(reports)
+            log["frame_unjudged_skipped"] = unjudged
+            action("read-frame", output_digest=json_digest(sorted(rid for rid, _ in reports)))
+
+            # 2. Draw the sample and seal the manifest before anyone sees a case.
             policy = spec["sample_policy"]
             strata = {}
             for rid, body in reports:
@@ -433,23 +478,33 @@ def main(argv):
             ratings = checked_ratings(json.loads(args.ratings.read_text()), set(by_packet),
                                       bool((spec.get("switches") or {}).get("out_of_scope_verdict")),
                                       never_oos, args.rater_ref)
-            # A report rated in an earlier run keeps that sealed rating: the same rating again seals
-            # nothing, a different one is refused before any rating is sealed.
-            earlier = sealed_ratings(records, {rid for rid, _ in by_packet.values()})
+            # A report rated in an earlier run of the week keeps that sealed rating: the same rating again
+            # seals nothing, a different one is refused before any rating is sealed. Once the week's
+            # calibration is sealed, no rating is added: it would need a second, different summary.
+            earlier = sealed_ratings(records, {rid for rid, _ in by_packet.values()}, week_key)
+            for capsule_id, _, _ in earlier.values():
+                check(capsule_id)
+            new = []
             for r in ratings:
                 rid = by_packet[r["packet_id"]][0]
-                for capsule_id, label, ref in earlier.get(rid, []):
-                    if (label, ref) != (r["rating"], r["rater_ref"]):
-                        raise ValueError(f"packet {r['packet_id']!r} was rated {label!r} by {ref!r} in an earlier run "
-                                         f"(capsule {capsule_id}); a sealed rating is not replaced")
+                if rid not in earlier:
+                    new.append(r["packet_id"])
+                elif earlier[rid][1:] != (r["rating"], r["rater_ref"]):
+                    capsule_id, label, ref = earlier[rid]
+                    raise ValueError(f"packet {r['packet_id']!r} was rated {label!r} by {ref!r} in an earlier run "
+                                     f"(capsule {capsule_id}); a sealed rating is not replaced")
+            summarized = sealed_summaries(records, spec["contract"], week_key)
+            if new and summarized:
+                raise ValueError(f"{week_key} is already summarized ({', '.join(summarized)}): packet(s) "
+                                 f"{', '.join(new)} rated after that are not added")
             bindings = checked_bindings(args.controller_bindings,
-                                        {r["rater_ref"] for r in ratings} | {ref for v in earlier.values() for _, _, ref in v})
+                                        {r["rater_ref"] for r in ratings} | {ref for _, _, ref in earlier.values()})
         except ValueError as e:
             raise EvidenceUnavailable(f"ratings refused: {e}") from e
         rated, rater_of = [], {}
         for r in ratings:
             rid, body = by_packet[r["packet_id"]]
-            if not earlier.get(rid):
+            if rid not in earlier:
                 record = human_rating_record(body["case_id"], week_key, rid, r["rating"], r["rater_ref"], stamp)
                 publish(ctl, profile, seal_request(
                     record["record_id"], operator,
@@ -457,9 +512,8 @@ def main(argv):
             rated.append({"report_id": rid, "rating": r["rating"]})
             rater_of[rid] = r["rater_ref"]
         # A report rated in an earlier run and left out of this file still counts: it is sealed.
-        for rid, sealed in sorted(earlier.items()):
+        for rid, (_, label, ref) in sorted(earlier.items()):
             if rid not in rater_of:
-                (_, label, ref), *_ = sealed
                 rated.append({"report_id": rid, "rating": label})
                 rater_of[rid] = ref
         log["rated"] = len(rated)
@@ -514,6 +568,9 @@ def main(argv):
             if bundle_out.is_file():
                 bundle_out.unlink()
             run(ctl, *close_args, "--bundle-out", str(bundle_out))
+            if _bundle_root(bundle_out) != closed["record_id"]:
+                raise EvidenceUnavailable(f"the bundle capsulectl wrote for the week's Close {closed['record_id']} "
+                                          "does not have it as its root")
         log["close"] = {"record_id": closed["record_id"], "already_closed": closed["already_closed"],
                         "unilateral": not closed.get("peer_bundle"),
                         # capsulectl returns the reconciliation only on the call that closes the period.

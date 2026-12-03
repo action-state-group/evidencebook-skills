@@ -203,7 +203,7 @@ class Weekly(unittest.TestCase):
         self.state.write_text(json.dumps(state))
         self.daily("a", OCT)
         again = self.weekly("a")
-        self.assertEqual(again["frame"], 12)
+        self.assertEqual(again["frame"], 2, "the sealed sample's frame, not today's")
         self.assertTrue(again["sample_manifest_reused"])
         self.assertEqual((again["sample_manifest"], self.packets(again)), (paused["sample_manifest"], packets))
         done = self.resume("a", [{"packet_id": k, "rating": "met"} for k in packets])
@@ -290,21 +290,72 @@ class Weekly(unittest.TestCase):
                 self.state.write_text(json.dumps(state))
         self.assertEqual(self.weekly("a")["sample_manifest"], paused["sample_manifest"])
 
-    def test_a_sealed_rating_is_kept_not_sealed_again_or_replaced(self):
+    def seal_rating(self, rid, label, capsule_id, week=WEEK, record_id=None):
+        """A human-rating/v1 in the profile's own book, as an earlier run (or one before #841) sealed it."""
+        state = self.shelf()
+        body = {"record_version": "human-rating/v1",
+                "record_id": record_id or f"urn:evidencebook-skills:human-rating:x:{week}:{rid}",
+                "epistemic_type": "human_report", "rated_at": "2026-11-01T23:59:59Z", "blind": True,
+                "rater_ref": "rater:1", "label": label,
+                "case": {"type": "clause-report/v1", "digest_alg": "SHA-256", "digest": rid, "citation_purpose": "rated_case"}}
+        state["profile_book"].append({"capsule_id": capsule_id, "action_id": body["record_id"], "kind": "capsule",
+                                      "committed_at": NOW, "body": body})
+        self.state.write_text(json.dumps(state))
+
+    def test_a_rating_sealed_before_an_interruption_counts_and_is_not_sealed_again(self):
+        self.daily("a", OCT)
+        paused = self.weekly("a")
+        keys = sorted(self.packets(paused))
+        self.seal_rating(self.report_of(paused, keys[0]), "met", "4" * 64)
+        # The file now names only the other packet: the sealed rating still counts, once.
+        done = self.resume("a", [{"packet_id": keys[1], "rating": "met"}])
+        self.assertEqual((done["rated"], done["shortfall"]), (2, 0))
+        self.assertEqual(len(self.own("human-rating/v1")), 2)
+        # The whole file again seals nothing new.
+        sealed = len(self.shelf()["profile_book"])
+        self.resume("a", [{"packet_id": k, "rating": "met"} for k in keys])
+        self.assertEqual(len(self.shelf()["profile_book"]), sealed)
+
+    def test_a_sealed_rating_is_not_replaced_and_a_summarized_week_takes_no_new_one(self):
         self.daily("a", OCT)
         paused = self.weekly("a")
         keys = sorted(self.packets(paused))
         self.resume("a", [{"packet_id": keys[0], "rating": "met"}])
         sealed = len(self.shelf()["profile_book"])
-        # The same rating again, with the other packet now: only the new one is sealed, and both count.
-        done = self.resume("a", [{"packet_id": k, "rating": "met"} for k in keys])
-        self.assertEqual(len(self.own("human-rating/v1")), 2)
-        self.assertEqual(done["rated"], 2)
-        # A different rating for a rated packet is refused before anything is sealed.
-        sealed = len(self.shelf()["profile_book"])
-        refused = self.resume("a", [{"packet_id": keys[1], "rating": "not_met"}], code=2)
-        self.assertIn("a sealed rating is not replaced", refused["evidence_unavailable"])
-        self.assertEqual(len(self.shelf()["profile_book"]), sealed)
+        for ratings, said in (([{"packet_id": keys[0], "rating": "not_met"}], "a sealed rating is not replaced"),
+                              ([{"packet_id": k, "rating": "met"} for k in keys], "already summarized")):
+            with self.subTest(said=said):
+                refused = self.resume("a", ratings, code=2)
+                self.assertIn(said, refused["evidence_unavailable"])
+                self.assertEqual(len(self.shelf()["profile_book"]), sealed)
+
+    def test_two_different_sealed_ratings_of_a_report_are_refused_and_another_weeks_is_ignored(self):
+        self.daily("a", OCT)
+        paused = self.weekly("a")
+        keys = sorted(self.packets(paused))
+        rid = self.report_of(paused, keys[0])
+        self.seal_rating(rid, "met", "5" * 64, week="week:2026-W40")  # another week's: not this week's rating
+        done = self.resume("a", [{"packet_id": keys[0], "rating": "not_met"}])
+        self.assertEqual(done["rated"], 1)
+        state = self.shelf()
+        state["profile_book"] = [r for r in state["profile_book"] if r.get("body", {}).get("record_version")
+                                 not in ("calibration-summary/v1",)]
+        self.state.write_text(json.dumps(state))
+        self.seal_rating(rid, "met", "6" * 64, record_id=f"urn:evidencebook-skills:human-rating:x:{WEEK}")
+        refused = self.resume("a", [], code=2)
+        self.assertIn("two different sealed ratings", refused["evidence_unavailable"])
+
+    def test_a_week_that_has_not_ended_is_refused_before_anything_is_read(self):
+        refused = self.run_script("run_weekly.py", "a", "--date", "2999-01-06", "--out", str(self.tmp / "w"), code=2)
+        self.assertIn("has not ended", refused["evidence_unavailable"])
+        self.assertFalse((self.tmp / "w").exists())
+
+    def test_a_window_list_that_fails_otherwise_stops_the_run(self):
+        self.daily("a", OCT)
+        before = self.shelf()
+        refused = self.weekly("a", code=2, FAKE_FAIL="window-list")
+        self.assertIn("book window list exited", refused["evidence_unavailable"])
+        self.assertEqual(self.shelf(), before)
 
     def test_a_rating_sealed_under_the_old_record_id_is_not_sealed_twice(self):
         self.daily("a", OCT)

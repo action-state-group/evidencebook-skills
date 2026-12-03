@@ -189,10 +189,11 @@ class CheckedRatings(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "JSON array"):
                 checked_ratings(bad, self.SAMPLE, rater_ref="r:1")
 
-    def test_a_rating_keyed_by_case_id_is_outside_the_sample(self):
-        # The ratings file before #841 named the case: a case id is no packet of this sample.
-        with self.assertRaisesRegex(ValueError, "outside this sample: None"):
-            checked_ratings([{"case_id": "a", "rating": "met"}], self.SAMPLE, rater_ref="r:1")
+    def test_a_rating_keyed_by_case_id_or_with_a_non_string_field_is_refused(self):
+        # The ratings file before #841 named the case: it has no packet_id.
+        for bad in ({"case_id": "a", "rating": "met"}, {"packet_id": [], "rating": "met"}, {"packet_id": "a", "rating": []}):
+            with self.subTest(rating=bad), self.assertRaisesRegex(ValueError, "packet_id and a rating, both strings"):
+                checked_ratings([bad], self.SAMPLE, rater_ref="r:1")
 
     def test_a_rating_outside_the_sample_is_refused(self):
         with self.assertRaisesRegex(ValueError, "outside this sample"):
