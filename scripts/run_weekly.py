@@ -421,7 +421,9 @@ def main(argv):
             # report's payload is read. A backfill that moved a selected case to another week refuses.
             sunday = monday + datetime.timedelta(days=6)
             in_week = set()
-            for entry in seal_set(ctl, profile, "all", "none", (str(monday), str(sunday))).get("cases") or []:
+            # An empty sample has nothing to check, and `case set seal --from/--to` refuses a week with no case.
+            for entry in (seal_set(ctl, profile, "all", "none", (str(monday), str(sunday))).get("cases") or []
+                          if manifest["selected"] else []):
                 in_week.update(r["capsule_id"] for r in bundle_of(ctl, profile, entry["record"]).get("records") or []
                                if (r.get("action_id") or "").startswith(REPORT_ACTION))
             moved = [rid for rid in manifest["selected"] if rid not in in_week]

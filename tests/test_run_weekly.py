@@ -295,6 +295,19 @@ class Weekly(unittest.TestCase):
                 self.assertIn("is not its sample manifest", refused["evidence_unavailable"])
                 self.assertEqual(self.own("sample-manifest/v1"), [])
 
+    def test_a_week_with_no_case_seals_an_empty_sample_and_closes(self):
+        state = self.shelf()  # every case book starts in another week
+        for book in state["books"].values():
+            for r in book:
+                if r["kind"] == "import":
+                    r["source_earliest"] = "2026-11-10T10:00:00Z"
+        self.state.write_text(json.dumps(state))
+        paused = self.weekly("a")
+        self.assertEqual((paused["frame"], paused["drawn"]), (0, 0))
+        done = self.resume("a", [])
+        self.assertEqual(done["rated"], 0)
+        self.assertTrue(done["close"]["record_id"])
+
     def test_a_selected_report_whose_case_moved_to_another_week_is_refused(self):
         # A backfill gave a sampled case an earlier first source row: its report is no longer the week's.
         self.daily("a", OCT)

@@ -71,6 +71,10 @@ def main(argv):
                       "each), and a reader verifies at most 64 MiB; at that size about 1 cases fit (the case bundles "
                       "alone, inside the Result's bundle). Nothing was sealed: seal one person's cases with "
                       "--cases person=<id>")
+    if (argv[:4] == ["book", "case", "set", "seal"] and "--from" in opts
+            and not any((s := first_source(b)) and opts["--from"] <= day_of(s) <= opts["--to"] for b in st["books"].values())):
+        # evidencebook capsulectl/internal/book/caseset.go: a period that holds no case seals nothing.
+        return refuse(f"no case book's first source row is on {opts['--from']} to {opts['--to']} (UTC): nothing was sealed")
     if argv[:4] == ["book", "case", "set", "seal"]:
         cases = []
         for case, book in sorted(st["books"].items()):
