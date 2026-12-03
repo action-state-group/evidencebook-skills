@@ -1,4 +1,4 @@
-"""demo/DEMO.md's shell blocks are pasted into a person's own terminal, where a stock macOS zsh has
+"""The outcome report runbook's (demo/quickstart/RUNBOOK.md) command blocks are pasted into a person's own terminal, where a stock macOS zsh has
 interactive_comments off: a `# comment` after a command on the same line is then handed to the command as
 arguments or fails, and the line that sets EC or DEMO is lost (evidencebook-skills#751, the hand run of #753).
 A whole-line comment is no better: a person who pastes the block sees `command not found: #` and reads it as a
@@ -12,7 +12,7 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-BLOCK = re.compile(r"```(?:sh|bash)\n(.*?)```", re.S)
+BLOCK = re.compile(r"```(?:sh|bash|console)?\n(.*?)```", re.S)
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
 
 
@@ -55,7 +55,7 @@ def comments(markdown):
 
 class DemoBlocks(unittest.TestCase):
     def test_no_shell_block_carries_a_comment(self):
-        self.assertEqual(comments((ROOT / "demo" / "DEMO.md").read_text()), [])
+        self.assertEqual(comments((ROOT / "demo" / "quickstart" / "RUNBOOK.md").read_text()), [])
 
     def test_the_check_sees_an_inline_comment_and_leaves_quotes_and_heredocs_alone(self):
         block = lambda body: "```sh\n" + body + "\n```\n"  # noqa: E731

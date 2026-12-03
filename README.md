@@ -13,8 +13,9 @@ the same way.
 
 ## Contents
 
-- [`docs/quickstart.md`](docs/quickstart.md) — the Terms Packs quick start:
-  agent logs into a book, a pack, and a no-judge report, all offline.
+- [`demo/quickstart/RUNBOOK.md`](demo/quickstart/RUNBOOK.md) — zero to a verified outcome
+  report: one set-up command, then tau2 conversations into case books, two packs, and
+  sealed report pages that verify offline.
 - [`skills/`](skills/) — every skill in this repository, one directory each, with
   its `SKILL.md` and an `AGENTS.md` copy. [`skills/README.md`](skills/README.md)
   lists them.
@@ -119,10 +120,8 @@ the same way.
   removes a published file.
   The contract states each row's rule, not its presentation wording.
 - [`demo/`](demo/) — a self-contained demonstration, **not** compiler input. It holds
-  `demo/DEMO.md` (end-to-end reproductions: an investigation over an existing
-  CLL, and a tau2 customer-service evaluation over case books in a local JSONL store — backfill →
-  author → compile → judge — plus an offline CLL checkpoint and the witness
-  procedure), `demo/slides/`,
+  `demo/quickstart/` (the outcome report runbook, `RUNBOOK.md`, and its `setup.sh`),
+  `demo/ard/` (the ARD deal demo), `demo/slides/`,
   and `demo/backfill/` (a general provenance-mode builder for a source export; tau2
   runs enter through `demo/quickstart/tau2_reader.py` and `capsulectl book backfill run`). The compiler ignores this folder when compiling.
 
@@ -136,7 +135,7 @@ themselves, via a declarative `report-spec/v1` YAML, `scripts/report_spec.py`).
 
 - `scripts/run_case_set.py` reports over the **case books** on a profile's shelf,
   one book per ticket, as one Result. This is how tau2 runs enter
-  (`docs/quickstart.md`, section 2; `tests/tau2_book.sh` has the steps).
+  (`demo/quickstart/RUNBOOK.md`, step 7; `tests/tau2_book.sh` has the steps).
 - `scripts/report.sh` reports over **one producer's own book** of conversation
   records, by the day they were appended.
 
