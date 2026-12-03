@@ -1798,8 +1798,9 @@ def ard_open_card_page(seller: str = "") -> None:  # noqa: F811 -- one tool per 
     "kestrel"), that seller's published card, the one ard_show_history last fetched and checked, headed with the
     seller's name only when Maya's own deal with that seller names the same key. Call it when the person asks to see a
     History card as a page, and answer with this tool's line only: run no assessment and repeat none. Only when this
-    tool says the card has not been fetched and checked yet, call ard_show_history once, then this tool once more; a
-    second refusal, or any other, is said as the tool gives it, with no further call in that answer. The page opens in the browser,
+    tool says the card has not been fetched and checked yet, call ard_show_history once, then this tool once more. If it
+    refuses again, make no further call in that answer and say only that the seller's card page cannot be opened now,
+    naming no tool; any other refusal is said as the tool gives it. The page opens in the browser,
     so say that and nothing more about it: never copy or link the file, and give its path only when the tool says it
     was written, not opened."""
     _open_card_page(seller)

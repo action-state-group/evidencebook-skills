@@ -246,8 +246,9 @@ def test_a_card_refused_when_last_fetched_can_be_opened_once_a_later_fetch_check
     assert out.startswith("REFUSED") and "call ard_show_history first" in out
     ev.read = types.SimpleNamespace(signer=SAMPLE_KEY, file=tmp_path / "c.json")  # the later ard_show_history checked it
     assert ds.ard_open_card_page("kestrel") == "Kestrel Print's History card page opened in the browser."
-    doc = ds.ard_open_card_page.__doc__
-    assert "once more" in doc and "with no further call in that answer" in doc
+    doc = " ".join(ds.ard_open_card_page.__doc__.split())
+    assert "once more" in doc and "make no further call in that answer" in doc
+    assert "cannot be opened now, naming no tool" in doc  # Codex round 3: no tool instruction reaches the person
 
 
 def test_a_fetched_card_opens_with_the_page_line_alone(monkeypatch, tmp_path):
