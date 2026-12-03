@@ -10,13 +10,15 @@
 # backend by default) then scripts/rollup_day.py's all-required rollup. On a
 # profile with a case shelf (one case book per ticket) the daily runs are
 # followed by scripts/run_case_set.py --reuse-only over --date..--to instead,
-# which reuses their reports and builds and checks the page itself: a Result over case books
-# cites each case through its case_bundle (evidencebook-skills#833). It does not
-# take --attach-input-originals, --wording or --receipts, and its Result carries
-# no calibration claims; --holder-checkpoint-key defaults to the public key of the
-# profile's checkpoint signing key file, and a different one is refused. These are settled before the first daily run. A profile
-# with no case books gets no new judgment (#755): its report covers the clause
-# reports its own book already holds.
+# which reuses their reports and builds and checks the page itself: a Result
+# over case books cites each case through its case_bundle (evidencebook-skills
+# #833). It does not take --attach-input-originals, --wording or --receipts
+# (refused before the first daily run), and its Result carries no calibration
+# claims. --holder-checkpoint-key defaults to the profile's one trusted
+# checkpoint key; the page check says whether it is the anchor's, and a wrong
+# key loses no judgment: a rerun with the right one judges nothing again. A
+# profile with no case books gets no new judgment (#755): its report covers the
+# clause reports its own book already holds.
 # The day range is --date alone, --date to --to, or --period week|month|quarter: the
 # calendar-aligned UTC period containing --date (the ISO week Monday to Sunday, the
 # calendar month, the calendar quarter; never rolling). A period not yet ended covers its
@@ -358,32 +360,12 @@ except jev_judge.JudgeError as e:
   if [[ "$CASE_BOOKS" -gt 0 ]]; then
     [[ "$ATTACH_ORIGINALS" -eq 0 && -z "$WORDING" && "$RECEIPTS_GIVEN" -eq 0 ]] \
       || fail "--attach-input-originals, --wording and --receipts do not apply to a report over case books (scripts/run_case_set.py builds it); nothing was judged"
-    # The key the profile signs its checkpoints with now, which the page's case set is anchored to: the
-    # public key of its checkpoint seed file. A signer given inline or by environment variable is not read
-    # (that would put the seed on disk); then the profile must trust exactly one checkpoint key, which is it.
-    CHECKPOINT=$("$CAPSULECTL" profile show "$PROFILE" | jq -c '.Checkpoint') \
-      || fail "capsulectl profile show failed for profile $PROFILE; nothing was judged"
-    # Keys compared and passed on in lowercase hex: capsulectl reads a configured key in either case
-    # (capsule-cli cli/checkpoint.go, strings.EqualFold), the page's check compares the anchor's lowercase
-    # key id exactly (evidencebook report/caseset.go).
-    HOLDER_KEY=$(printf '%s' "$HOLDER_KEY" | tr '[:upper:]' '[:lower:]')
-    SIGNER_FILE=$(jq -r '.Signing.File // empty' <<<"$CHECKPOINT")
-    if [[ -n "$SIGNER_FILE" ]]; then
-      ACTIVE_KEY=$("$CAPSULECTL" key show-public "$SIGNER_FILE" | jq -r '.public_key // empty | ascii_downcase') && [[ -n "$ACTIVE_KEY" ]] \
-        || fail "could not read the public key of profile $PROFILE's checkpoint signing key; nothing was judged"
-      if [[ -z "$HOLDER_KEY" ]]; then
-        HOLDER_KEY=$ACTIVE_KEY
-      else
-        [[ "$HOLDER_KEY" == "$ACTIVE_KEY" ]] \
-          || fail "--holder-checkpoint-key is not the key profile $PROFILE signs its checkpoints with ($ACTIVE_KEY); nothing was judged"
-      fi
-    else
-      # The signer cannot be read here; only a profile that trusts one checkpoint key says which key it is.
-      ONLY_KEY=$(jq -r '.TrustedKeys // [] | map(ascii_downcase) | unique | if length == 1 then .[0] else empty end' <<<"$CHECKPOINT")
-      [[ -n "$ONLY_KEY" ]] || fail "profile $PROFILE signs its checkpoints with a key given inline or by environment variable and trusts more than one, so which key the page is anchored to is unknown: give the profile a checkpoint signing key file (--checkpoint-signing-key-file); nothing was judged"
-      [[ -z "$HOLDER_KEY" || "$HOLDER_KEY" == "$ONLY_KEY" ]] \
-        || fail "--holder-checkpoint-key is not the one checkpoint key profile $PROFILE trusts ($ONLY_KEY); nothing was judged"
-      HOLDER_KEY=$ONLY_KEY
+    if [[ -z "$HOLDER_KEY" ]]; then
+      # The profile's one trusted checkpoint key, from its configuration. Whether it is the key the page's case
+      # set is anchored to is the page check's to say (evidencebook report/caseset.go); a refusal there loses no
+      # judgment, below.
+      HOLDER_KEY=$("$CAPSULECTL" profile show "$PROFILE" | jq -r '.Checkpoint.TrustedKeys // [] | if length == 1 then .[0] else empty end')
+      [[ -n "$HOLDER_KEY" ]] || fail "profile $PROFILE does not trust exactly one checkpoint key: give --holder-checkpoint-key; nothing was judged"
     fi
   else
     # Since #755 every backfill writes case books and the daily run judges only those: a profile with none
@@ -412,7 +394,14 @@ except jev_judge.JudgeError as e:
     python3 "$REPO/scripts/run_case_set.py" --profile "$PROFILE" --spec "$SPEC" --capsulectl "$CAPSULECTL" \
       --from "${DATES[0]}" --to "$LAST_DATE" --date "$LAST_DATE" --generated-at "$GENERATED_AT" \
       --holder-checkpoint-key "$HOLDER_KEY" --reuse-only --out "$WORK/case-set" "${CASE_SET_ARGS[@]}" >"$WORK/case-set.json" \
-      || { cat "$WORK/case-set.json" >&2; fail "run_case_set.py built no report (its output above says why)"; }
+      || { cat "$WORK/case-set.json" >&2
+           # The refusal of a holder key that is not the bundle's anchor: capsulectl's case-set seal says the
+           # bundle is "anchored under key ..., not the holder's", the page check "not anchored under the given
+           # holder checkpoint key".
+           if grep -qE "not the holder's|not anchored under the given holder checkpoint key" "$WORK/case-set.json"; then
+             fail "the page was not built: the bundle is not anchored under --holder-checkpoint-key $HOLDER_KEY. The daily runs' judgments and Closes are kept in the case books; rerun with the holder's checkpoint key and nothing is judged again"
+           fi
+           fail "run_case_set.py built no report (its output above says why)"; }
     cat "$WORK/case-set.json"
     [[ -s "$WORK/case-set/report.html" ]] || fail "run_case_set.py handed over no page"
     mkdir -p "$(dirname "$OUT")"

@@ -101,11 +101,7 @@ elif argv[:3] == ["book", "case", "list"]:
     # A profile with no case shelf: the verb answers an empty list, as capsulectl does.
     print(json.dumps({"cases": [{"case": c} for c in filter(None, os.environ.get("STUB_CASE_BOOKS", "").split(","))]}))
 elif argv[:2] == ["profile", "show"]:
-    signing = {"File": "/seeds/checkpoint.seed"} if os.environ.get("STUB_SIGNER") else {"Env": "CHECKPOINT_SEED"}
-    print(json.dumps({"Checkpoint": {"Signing": signing,
-                                     "TrustedKeys": os.environ.get("STUB_TRUSTED", "cd" * 32).split(",")}}))
-elif argv[:2] == ["key", "show-public"]:
-    print(json.dumps({"public_key": os.environ["STUB_SIGNER"]}))
+    print(json.dumps({"Checkpoint": {"TrustedKeys": os.environ.get("STUB_TRUSTED", "cd" * 32).split(",")}}))
 elif argv[:3] == ["cll", "checkpoint", "create"]:
     print("{}")
 elif argv[:1] == ["disclose"]:
@@ -134,6 +130,12 @@ argv = sys.argv[1:]
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps({"script": "run_case_set", "JEV_JUDGE_BACKEND": os.environ.get("JEV_JUDGE_BACKEND"),
                         "argv": argv}) + "\n")
+if os.environ.get("STUB_CASE_SET_ANCHOR") == "check":
+    print(json.dumps({"evidence_unavailable": "the bundle is not anchored under the given holder checkpoint key (x)"}))
+    sys.exit(2)
+if os.environ.get("STUB_CASE_SET_ANCHOR") == "seal":
+    print(json.dumps({"evidence_unavailable": "case set: the bundle is anchored under key \"cd\", not the holder's ab"}))
+    sys.exit(2)
 out = pathlib.Path(argv[argv.index("--out") + 1])
 out.mkdir(parents=True, exist_ok=True)
 (out / "report.html").write_text("<html>case set</html>")
@@ -217,48 +219,26 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertIn("do not apply to a report over case books", proc.stderr + proc.stdout)
         proc = self.run_report("--date", "2026-10-01", env_extra=dict(books, STUB_TRUSTED=f"{'cd' * 32},{'ef' * 32}"))
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("trusts more than one", proc.stderr + proc.stdout)
+        self.assertIn("does not trust exactly one checkpoint key: give --holder-checkpoint-key", proc.stderr + proc.stdout)
         # Both refused before a day is judged: a judge is never paid for a report that cannot be built.
         self.assertFalse(self.log.exists() and self.calls("run_daily"), "refused only after judging")
         self.assertFalse(self.log.exists() and self.calls("run_case_set"))
-        # A signer given by environment variable and two trusted keys: even a trusted key is refused, since
-        # which one signs is unknown here.
-        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ef" * 32,
+        # An explicit key is passed on as given; the page check, not report.sh, says whether it is the anchor's.
+        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "AB" * 32,
                                env_extra=dict(books, STUB_TRUSTED=f"{'cd' * 32},{'ef' * 32}"))
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("trusts more than one", proc.stderr + proc.stdout)
-        # One trusted key: a key that is not it (a typo) is refused, before judging too.
-        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ab" * 32, env_extra=books)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("is not the one checkpoint key profile p trusts", proc.stderr + proc.stdout)
-        self.assertFalse(self.log.exists() and self.calls("run_daily"), "refused only after judging")
-        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "cd" * 32, env_extra=books)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         (call,) = self.calls("run_case_set")
-        self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "cd" * 32)
+        self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "AB" * 32)
 
-    def test_the_holder_key_is_the_profiles_checkpoint_signer(self):
-        books = {"STUB_CASE_BOOKS": "urn:a", "STUB_TRUSTED": f"{'cd' * 32},{'ef' * 32}", "STUB_SIGNER": "cd" * 32}
-        # A key the profile trusts but does not sign with is refused before a day is judged.
-        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ef" * 32, env_extra=books)
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("is not the key profile p signs its checkpoints with", proc.stderr + proc.stdout)
-        self.assertFalse(self.log.exists() and self.calls("run_daily"), "refused only after judging")
-        # Not given: the signer's key, though the profile trusts two.
-        proc = self.run_report("--date", "2026-10-01", env_extra=books)
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        (call,) = self.calls("run_case_set")
-        self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "cd" * 32)
-
-    def test_a_holder_key_in_uppercase_is_passed_on_in_lowercase(self):
-        # capsulectl reads a configured key in either case; the page's check compares lowercase exactly.
-        books = {"STUB_CASE_BOOKS": "urn:a", "STUB_TRUSTED": "CD" * 32}
-        proc = self.run_report("--date", "2026-10-01", env_extra=books)
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "Cd" * 32, env_extra=books)
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        keys = [c["argv"][c["argv"].index("--holder-checkpoint-key") + 1] for c in self.calls("run_case_set")]
-        self.assertEqual(keys, ["cd" * 32, "cd" * 32])
+    def test_a_key_that_is_not_the_anchor_says_the_judgments_are_kept(self):
+        for where in ("seal", "check"):  # capsulectl's case-set seal, or the page check
+            proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ab" * 32,
+                                   env_extra={"STUB_CASE_BOOKS": "urn:a", "STUB_CASE_SET_ANCHOR": where})
+            self.assertNotEqual(proc.returncode, 0, where)
+            out = proc.stderr + proc.stdout
+            self.assertIn("not anchored under --holder-checkpoint-key", out, where)
+            self.assertIn("judgments and Closes are kept", out, where)
+            self.assertIn("nothing is judged again", out, where)
 
     def test_a_shelf_that_cannot_be_read_stops_before_any_judging(self):
         proc = self.run_report("--date", "2026-10-01", env_extra={"STUB_CASE_LIST_FAILS": "1"})

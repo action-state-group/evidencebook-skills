@@ -221,13 +221,28 @@ profile range
 mkdir -p "$work/range-import"
 tau2_pass "$CTL" range "$RESULTS" "$work/range-import" --tasks "$(tau2_tasks "$RESULTS" 2)" --replay-from "$first" --replay-step-days 2
 tau2_publish "$CTL" range "$work/range-import"
+# First with a key that is not the holder's: the daily runs judge both days, and capsulectl refuses the key at the
+# case set.
+# Nothing judged is lost: the run with the right key below judges nothing.
+wrong_key=$(python3 -c 'print("ab" * 32)')
+if scripts/report.sh --spec "$SPEC" --profile range --date "$first" --to "$day" --capsulectl "$CTL" --judge-cmd "$JUDGE" \
+  --judge-model-id "${MODEL% (mock backend*}" --judge-backend mock --work "$work/range-wrong" --seal --out "$work/range-wrong.html" \
+  --holder-checkpoint-key "$wrong_key" >"$work/range-wrong.log" 2>&1; then
+  fail "report.sh built a page under a key that is not the holder's"
+fi
+grep -q 'judgments and Closes are kept in the case books' "$work/range-wrong.log" \
+  || { cat "$work/range-wrong.log"; fail "report.sh did not say the judgments are kept after capsulectl refused the key"; }
+for d in "$first" "$day"; do
+  jq -e --argjson n "$CRITERIA" '.reports_new == $n' "$work/range-wrong/last-run/runs/day-$d/run.json" >/dev/null \
+    || fail "the wrong-key run's daily run for $d did not judge its case"
+done
 scripts/report.sh --spec "$SPEC" --profile range --date "$first" --to "$day" --capsulectl "$CTL" --judge-cmd "$JUDGE" \
   --judge-model-id "${MODEL% (mock backend*}" --judge-backend mock --work "$work/range-runs" --seal --out "$work/range.html" \
   >"$work/range.log" 2>&1 || { cat "$work/range.log"; fail "report.sh did not build the page over two populated days"; }
 range_dir=$work/range-runs/last-run
 for d in "$first" "$day"; do
-  jq -e --argjson n "$CRITERIA" '.cases == 1 and .reports_new == $n' "$range_dir/runs/day-$d/run.json" >/dev/null \
-    || fail "report.sh's daily run for $d did not judge its one case: $(jq -c . "$range_dir/runs/day-$d/run.json")"
+  jq -e '.cases == 1 and .reports_new == 0' "$range_dir/runs/day-$d/run.json" >/dev/null \
+    || fail "report.sh's rerun with the right key judged $d's case again: $(jq -c . "$range_dir/runs/day-$d/run.json")"
 done
 jq -e '.cases == 0 and .reports == []' "$range_dir/runs/day-$prev/run.json" >/dev/null || fail "the empty day $prev found a case"
 jq -e --arg a "$first" --arg b "$day" '.reports_new == 0 and .cases == 2 and .selection.period == [$a, $b]' \
@@ -240,7 +255,7 @@ assert n == 2, f"{n} case bundles, not 2"
 PYEOF
 "$CTL" book report check --profile range --page "$work/range.html" >"$work/range-check.json" \
   || fail "the range page does not check against the book: $(cat "$work/range-check.json")"
-printf 'report.sh over %s to %s: one case judged on each populated day, none on %s; the page cites both and checks\n' "$first" "$day" "$prev"
+printf 'report.sh over %s to %s: a wrong key refused by capsulectl at the case set, the rerun judging nothing; one case on each populated day, none on %s; the page cites both and checks\n' "$first" "$day" "$prev"
 
 # ---------------------------------------------------------------------------
 # The compiled airline-support-outcomes pack, on a second profile.
