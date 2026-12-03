@@ -812,3 +812,26 @@ def test_the_released_script_shows_the_real_ruled_against_deal_of_a_received_car
     assert "Outcome counts not shown" not in held
     assert "Outcome counts not shown: this history includes sample deals." in drawn["older"] and "11 deals" not in drawn["older"]
     assert "11 deals , 1 not met" in drawn["without"] and "sample deals" not in drawn["without"]
+
+
+def test_a_history_page_body_has_no_margin_so_no_white_frame_shows_around_the_paper(monkeypatch, tmp_path):
+    """The browser's default 8 px body margin left a white frame around the view's paper (Ethan, PR 792 hand run);
+    capsule-viewer's own page template resets it, and so does the demo's page shell. Read back in headless Chrome."""
+    import re
+    import subprocess
+    monkeypatch.delenv("ARD_VIEWER_MAIN", raising=False)
+    monkeypatch.setenv("ARD_DEMO_DIR", str(tmp_path / "none"))
+    shell = pages.history_page(view([deal(1)]), "History")
+    assert "<style>body{margin:0}</style></head>" in shell
+    probe = "<script>document.body.setAttribute('data-margin',getComputedStyle(document.body).margin)</script></body>"
+    page = tmp_path / "m.html"
+    page.write_text(shell.replace("</body>", probe), encoding="utf-8")
+    chrome = next((c for c in (os.environ.get("CHROME", ""), "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                               *(shutil.which(n) or "" for n in ("google-chrome", "google-chrome-stable", "chromium")))
+                   if c and os.path.exists(c)), None)
+    if chrome is None:
+        pytest.fail("NOT RUN: no Chrome to draw the History page (set CHROME)")
+    dom = subprocess.run([chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic",
+                          f"--user-data-dir={tmp_path / 'profile'}", "--dump-dom", page.as_uri()],
+                         capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL).stdout
+    assert re.search(r'data-margin="0px"', dom), dom[:300]

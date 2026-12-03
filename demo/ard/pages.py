@@ -426,12 +426,13 @@ def _script_json(value: dict) -> str:
 
 
 def history_page(view_input: dict, title: str) -> str:
-    """A self-contained page: capsule-viewer's History view drawn by its own script, and nothing above it."""
+    """A self-contained page: capsule-viewer's History view drawn by its own script, and nothing above it. The body has no
+    margin, as in capsule-viewer's own page template, so the view's paper reaches the window's edges (no white frame)."""
     return (
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'\">"
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        f"<title>{html.escape(title)}</title></head><body>"
+        f"<title>{html.escape(title)}</title><style>body{{margin:0}}</style></head><body>"
         "<div id=\"history\"></div>"
         "<noscript>This page draws its History with capsule-viewer's script; allow scripts for this file.</noscript>"
         f"<script>{viewer_script()}</script>"
