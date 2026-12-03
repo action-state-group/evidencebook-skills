@@ -349,6 +349,10 @@ def _bundle_disclosures(bundle):
     disclosures = bundle.get("disclosures")
     if disclosures is not None and not isinstance(disclosures, dict):
         raise BadInput("bundle.disclosures must be a mapping")
+    for cid, entry in (disclosures or {}).items():
+        # an entry maps payload member -> value; partly_withheld() reads its keys
+        if not isinstance(entry, dict):
+            raise BadInput(f"bundle.disclosures[{cid!r}] must be a mapping, got {type(entry).__name__}")
     return disclosures or {}
 
 

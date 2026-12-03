@@ -85,9 +85,10 @@ An `out_of_scope` answer is a claim of its own (evidence-result-v0 section 4.2) 
 pack's contract grants it (`out_of_scope_allowed`, scripts/evidence_contract.py
 `grants_out_of_scope`), and every claim of such a row carries that flag; when every selected
 row comes back `out_of_scope`, the Result holds those claims and the run exits 0 like any
-other. Over a whole bundle that does not carry all its payloads (`payloads_mode` other than
-`all`, with a record the judge could not read), an `out_of_scope` answer is recorded
-`not_evaluable` instead: the situation may have arisen in a record the judge did not see.
+other. When a judged record (the `--capsule-id` target, or every record of a whole-bundle
+run) commits to a payload member the bundle does not carry, suppressed or withheld, an
+`out_of_scope` answer is recorded `not_evaluable` instead: the situation may have arisen in
+what the judge did not see (`partly_withheld` in scripts/judge_bundle.py).
 
 ## Failure behaviour
 

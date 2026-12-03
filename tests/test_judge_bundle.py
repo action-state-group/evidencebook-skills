@@ -1269,6 +1269,16 @@ class MalformedInputIsBadInputNotATraceback(unittest.TestCase):
         self.assertNotIn("Traceback", proc.stderr)
         self.assertEqual(proc.stdout, "")
 
+    def test_a_disclosure_entry_that_is_not_a_mapping_is_bad_input(self):
+        bundle = disclosed_bundle(FACTS)
+        bundle["records"][0]["model_attestation"] = {"compute_attestation": {"agent_input_digest": "a" * 64}}
+        bundle["disclosures"][CAPSULE_ID] = 1
+        proc = self._cli(bundle, compiled_pack())
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("disclosures", proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(proc.stdout, "")
+
     def test_a_clause_without_a_tier_or_with_a_malformed_tier_switch_is_bad_input(self):
         for what, edit in (("tier", lambda c: c.pop("tier")),
                            ("tier_switch", lambda c: c.update(tier_switch={"flag": "x"})),
