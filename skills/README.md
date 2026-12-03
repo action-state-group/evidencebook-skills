@@ -97,8 +97,10 @@ python3 scripts/run_weekly.py --profile NAME --spec COMPILED.json --date YYYY-MM
 `everyday-rules` does not run through these skills: it compiles to `packs/everyday-rules/compiled/`
 and is judged with `scripts/judge_bundle.py`.
 
-A case belongs to the UTC day of its first source row, whenever it was imported: the run for that
-day judges it, and only that day's week samples it. A run closes the previous day, since `book
+A case belongs to the UTC day of its first source row (the earliest source time among the rows
+imported into its book), whenever it was imported: the run for that day judges it, and only that
+day's week samples it. The cron never judges a ticket imported after its day's run: run
+`run_daily.py --date <its day>`, or `report.sh` over the range, to judge it. A run closes the previous day, since `book
 close` refuses a day that has not ended. Each Close covers what its case book committed that day,
 so the reports a run seals on D+1 for day D's cases are covered by the Close for D+1, and a ticket
 imported long after its day is in the Close for its import day. The weekly run writes the blind packets to a

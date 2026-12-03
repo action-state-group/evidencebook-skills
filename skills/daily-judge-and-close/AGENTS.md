@@ -23,11 +23,12 @@ clause runs through the deterministic checker `run_daily.py` registers for its i
 the airline pack's `within_fare_rules` does in `tests/fresh_env_outcomes.sh`; a recomputed clause with no
 registered checker stops the run.
 
-**The day rule.** A case belongs to the UTC day of its first source row (the day `book case set seal
---from/--to` selects it by), whenever it was imported. The run for day D judges the cases of D, and each
-report says `period: day:D`. A ticket imported weeks after its day is judged by the run for its own day
-(a backfill runs the day, as `report.sh` does over its range), not by the cron's run for the day it was
-imported. A Close covers what its book committed in its period, by commit time.
+**The day rule.** A case belongs to the UTC day of its first source row, whenever it was imported. Its
+first source row is the earliest of the rows imported into its book, by the time the source system gives
+it (for a support ticket, its conversation's first message); `book case set seal --from/--to` selects by
+the same day. The run for day D judges the cases of D, and each report says `period: day:D`. The cron
+never judges a ticket imported after its day's run: run `run_daily.py --date <its day>` (or `report.sh`
+over the range) to judge it. A Close covers what its book committed in its period, by commit time.
 
 ## Verbs this skill may call, and nothing else
 

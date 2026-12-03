@@ -31,8 +31,9 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
 - `book case set seal --cases all --payloads none` / `get` / `verify --capsule FILE` — resolve
   and authenticate the week's judged `clause-report/v1` records before sampling from them:
   the reports in the case books of the week's days (a case belongs to the UTC day of its first
-  source row, the daily skill's day rule, so a ticket imported weeks later is sampled in the week
-  it happened, never in the week it was imported) that name a `judge_pin_digest`; a recomputed
+  source row, the earliest source time among the rows imported into its book: the daily skill's day
+  rule. A ticket imported weeks later belongs to the week it happened in, never the week it was
+  imported, and is in that week's frame only once the daily run for its day has judged it) that name a `judge_pin_digest`; a recomputed
   report has no judge to calibrate, so it is skipped unverified and only counted in the run's
   log as `frame_unjudged_skipped`.
 - Draw the sample per the contract's `sample_policy` (`weekly: N`, `stratify_by`),
@@ -81,7 +82,9 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   as the daily skill: unilateral when no peer bundle is held. A store split by month takes a week
   Close only inside one window, so `capsulectl` refuses a week that straddles two months or ended
   before the store's first window; the run reports that refusal verbatim as `evidence unavailable`
-  (exit 2) after the ratings and summaries are sealed.
+  (exit 2) after the ratings and summaries are sealed. Setting the profile up with one
+  book (`book window init --period none`, then `store init`), so every week can close, is #842; it
+  waits on evidencebook#1276 (fix in evidencebook#1280).
 
 ## `calibration-summary/v1` is k-of-n only
 
