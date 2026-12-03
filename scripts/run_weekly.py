@@ -4,15 +4,21 @@
 It performs the skill's steps in order and calls only the verbs the skill lists:
 cll list, get, verify, publish, calibration summarize, book close. It pauses for the
 human: without --ratings it seals the sample manifest, writes the blind packets,
-and stops (exit 3). With --ratings it seals one human-rating per rated case, the
+and stops (exit 3). With --ratings it seals one human-rating per rated packet, the
 calibration summary (agreement as k of n, nothing else) and the week's Close. It
 never fills in a rating and reports any shortfall against the drawn sample.
+
+The week's sample is drawn once: every later run of the week, the one given the
+ratings included, reads the sealed manifest back from the profile's own book and
+draws nothing (#841). The frame holds only the --spec pack's reports, so each pack
+runs with its own --out.
 
     run_weekly.py --profile tau2 --spec packs/tau2-airline-policy/compiled/compiled.json --date 2026-09-16 --out RUN_DIR
     run_weekly.py ... --ratings RATINGS.json
 """
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
@@ -25,12 +31,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 from calibration_summary import calibration_summaries, disagreement_with_verb  # noqa: E402
 from human_rating import counted_cases, human_rating_record  # noqa: E402
-from capsulectl_calls import (EvidenceUnavailable, payload, publish,  # noqa: E402
+from capsulectl_calls import (EvidenceUnavailable, list_capsules, payload, publish,  # noqa: E402
                               run, seal_request, sha256_file, verify)
 from clause_report import is_clause_report  # noqa: E402
-from rollup_day import safe_filename  # noqa: E402
-from run_daily import DEFAULT_REFERENCE_FILES, judge_reference_files  # noqa: E402
-from case_shelf import read_shelf  # noqa: E402
+from run_daily import DEFAULT_REFERENCE_FILES, _bundle_root, judge_reference_files  # noqa: E402
+from case_shelf import read_shelf, shelf_lock  # noqa: E402
 from skill_record import emit_skill_action, json_digest, skill_action_record  # noqa: E402
 
 SAMPLING_RULE = ("per stratum, order by hex(SHA-256(u32be(len(seed)) || seed || report_capsule_id)), "
@@ -40,17 +45,25 @@ SAMPLING_RULE = ("per stratum, order by hex(SHA-256(u32be(len(seed)) || seed || 
 # The only fields a blind packet may carry. Anything not listed here -- the
 # verdict, rationale, axis judgments, stratum, report id -- never reaches the
 # reviewer.
-PACKET_FIELDS = ("case_id", "clause", "agent_interaction", "policy", "booking_db")
+PACKET_FIELDS = ("packet_id", "case_id", "clause", "agent_interaction", "policy", "booking_db")
+MANIFEST = "sample-manifest/v1"
 
 
-def blind_packet(report, case, reference_files=None):
+def packet_id(manifest_id, report_id):
+    """The key a reviewer rates one packet by: opaque to them (a hash they cannot invert without the
+    book), bound to one sampled report of one sealed manifest, so two reports of one case are two
+    packets and two ratings (#841). The manifest's own order would not do: it is by stratum."""
+    return hashlib.sha256(f"{manifest_id}:{report_id}".encode()).hexdigest()[:32]
+
+
+def blind_packet(key, report, case, reference_files=None):
     """The packet a reviewer sees for one sampled report: the case and the
-    evidence the judge had, built field by field from PACKET_FIELDS.
-    `reference_files` is the contract's own repo-relative {"policy",
-    "booking_db"} (compiled judge.reference_files), default tau2 airline's --
-    the same files scripts/run_daily.py sent the judge."""
+    evidence the judge had, built field by field from PACKET_FIELDS, under its
+    packet id `key`. `reference_files` is the contract's own repo-relative
+    {"policy", "booking_db"} (compiled judge.reference_files), default tau2
+    airline's -- the same files scripts/run_daily.py sent the judge."""
     files = reference_files or DEFAULT_REFERENCE_FILES
-    packet = {"case_id": report["case_id"], "clause": report["clause_id"],
+    packet = {"packet_id": key, "case_id": report["case_id"], "clause": report["clause_id"],
               "agent_interaction": case["agent_interaction"],
               "policy": files["policy"], "booking_db": files["booking_db"]}
     assert tuple(packet) == PACKET_FIELDS
@@ -64,17 +77,28 @@ def is_judged(report):
     return bool(report.get("judge_pin_digest"))
 
 
-def week_frame(entries, load, check, week_days):
+def of_pack(spec):
+    """Whether a clause-report was sealed under the `spec` pack: its own `contract` and
+    `pack_source_digest` are the pack's (both absent from an older pack's). The quickstart judges
+    two packs into the same case books, and a week's sample is one pack's."""
+    contract, digest = spec["contract"], spec.get("pack_source_digest")
+    return lambda body: body.get("contract") == contract and body.get("pack_source_digest") == digest
+
+
+def week_frame(entries, load, check, week_days, pack=None):
     """The calibration frame: the week's judged clause-reports, each
     authenticated with `check` before it counts, and how many of the week's
     reports were skipped because no judge wrote them (is_judged). Skipped
     reports are not verified. `week_days` keeps only the reports whose period
     is one of those days; None keeps every report given (the caller already
-    chose the week's cases, scripts/run_weekly.py's own reading)."""
+    chose the week's cases, scripts/run_weekly.py's own reading). `pack`
+    (of_pack) keeps one pack's reports; another pack's are not counted at all."""
     reports, unjudged = [], 0
     for entry in entries:
         body = load(entry["capsule_id"])
         if not is_clause_report(body):
+            continue
+        if pack is not None and not pack(body):
             continue
         if week_days is not None and body.get("period", "").removeprefix("day:") not in week_days:
             continue
@@ -99,33 +123,37 @@ def week_frame(entries, load, check, week_days):
     return reports, unjudged
 
 
-def checked_ratings(ratings, sampled_case_ids, allow_out_of_scope=False, never_out_of_scope_cases=frozenset(), rater_ref=None):
-    """The human's ratings, refused unless each names a sampled case exactly
-    once: a rating outside the sample, or a second rating for one case, would
-    make rated exceed drawn and the shortfall go negative. `out_of_scope` is a
-    rating only when the contract lets the judge answer it: the switch
-    out_of_scope_verdict is on AND the sampled report's clause is not
-    never_out_of_scope (`never_out_of_scope_cases` names the sampled cases
-    whose clause is). The sample then holds out_of_scope reports, and the
-    reviewer must be able to agree with them; on a clause that can never be
-    out of scope, such a rating would be sealed and count against the judge."""
+def checked_ratings(ratings, sampled_packets, allow_out_of_scope=False, never_out_of_scope_packets=frozenset(), rater_ref=None):
+    """The human's ratings, refused unless each names a packet of this sample
+    (its `packet_id`) exactly once: a rating outside the sample (another pack's
+    or week's packet), or a second rating for one packet, would make rated
+    exceed drawn and the shortfall go negative. `out_of_scope` is a rating only
+    when the contract lets the judge answer it: the switch out_of_scope_verdict
+    is on AND the sampled report's clause is not never_out_of_scope
+    (`never_out_of_scope_packets` names the packets whose clause is). The
+    sample then holds out_of_scope reports, and the reviewer must be able to
+    agree with them; on a clause that can never be out of scope, such a rating
+    would be sealed and count against the judge."""
+    if not isinstance(ratings, list) or not all(isinstance(r, dict) for r in ratings):
+        raise ValueError("the ratings file must be a JSON array of {packet_id, rating, rater_ref?}")
     base = {"met", "not_met", "not_evaluable"}
     seen = set()
     for r in ratings:
-        case_id = r.get("case_id")
-        if case_id not in sampled_case_ids:
-            raise ValueError(f"rating for a case outside the sample: {case_id!r}")
-        if case_id in seen:
-            raise ValueError(f"more than one rating for case {case_id!r}")
-        allowed = base | ({"out_of_scope"} if allow_out_of_scope and case_id not in never_out_of_scope_cases
+        key = r.get("packet_id")
+        if key not in sampled_packets:
+            raise ValueError(f"rating for a packet outside this sample: {key!r} (each rating names the packet_id "
+                             f"of one of this run's blind packets)")
+        if key in seen:
+            raise ValueError(f"more than one rating for packet {key!r}")
+        allowed = base | ({"out_of_scope"} if allow_out_of_scope and key not in never_out_of_scope_packets
                           else set())
         if r.get("rating") not in allowed:
-            raise ValueError(f"rating for {case_id!r} is not one of {', '.join(sorted(allowed))}")
+            raise ValueError(f"rating for {key!r} is not one of {', '.join(sorted(allowed))}")
         own = r.get("rater_ref", rater_ref)
         if not isinstance(own, str) or not own or own != own.strip():
-            raise ValueError(f"rating for {case_id!r} has no usable rater_ref (a non-empty opaque string, no surrounding "
+            raise ValueError(f"rating for {key!r} has no usable rater_ref (a non-empty opaque string, no surrounding "
                              f"spaces): give each rating one, or pass --rater-ref")
-        seen.add(case_id)
+        seen.add(key)
     return [{**r, "rater_ref": r.get("rater_ref", rater_ref)} for r in ratings]
 
 
@@ -157,10 +185,10 @@ def checked_bindings(path, rater_refs):
     return cited
 
 
-def raters_of_pin(rated_by_case, by_case, pin):
-    """The rater_refs who rated a case whose judged report names `pin`: a pin's summary
-    cites the bindings of its own raters only."""
-    return {ref for case_id, ref in rated_by_case.items() if by_case[case_id][1]["judge_pin_digest"] == pin}
+def raters_of_pin(rater_of_report, bodies, pin):
+    """The rater_refs who rated a sampled report that names `pin` ({report id: rater_ref},
+    {report id: body}): a pin's summary cites the bindings of its own raters only."""
+    return {ref for rid, ref in rater_of_report.items() if bodies[rid]["judge_pin_digest"] == pin}
 
 
 def citations(manifest_id, binding_digests):
@@ -176,6 +204,89 @@ def citations(manifest_id, binding_digests):
     return cited
 
 
+def manifest_action_id(spec, week_key):
+    """The ActionID the week's sample manifest is sealed under: the pack's contract and week, and its
+    pack_source_digest when it has one, so a pack recompiled under the same contract draws its own
+    sample. A pack with no digest keeps the id manifests had before #841."""
+    digest = spec.get("pack_source_digest")
+    return f"urn:evidencebook-skills:sample-manifest:{spec['contract']}:{week_key}" + (f":{digest}" if digest else "")
+
+
+def own_records(ctl, profile):
+    """(capsule id, ActionID, payload) of each Capsule in the profile's own book, read with `cll list`
+    and `get`: where this skill's manifests and ratings are. The book has one window (#842), so
+    `cll list` reads all of it."""
+    records = []
+    for entry in list_capsules(ctl, profile):
+        if entry.get("record_type") not in (None, "own_capsule", "published_capsule") or not entry.get("capsule_id"):
+            continue
+        record = run(ctl, "get", "--profile", profile, "--capsule-id", entry["capsule_id"]) or {}
+        body = next((a.get("content") for a in record.get("artifacts") or [] if a.get("name") == "payload"), None)
+        if isinstance(body, dict):
+            records.append((entry["capsule_id"], (record.get("capsule") or {}).get("action_id"), body))
+    return records
+
+
+def sealed_manifest(records, spec, week_key, week_reports, pack):
+    """The week's sealed sample-manifest/v1 of this pack, from `own_records`: (capsule id, body), or
+    None when none is sealed. Refused (EvidenceUnavailable), never guessed or redrawn: two of them, a
+    manifest of this contract and week that cannot be told to be this pack's (sealed before #841
+    under the id without the pack digest), or one whose selection is not a list of distinct reports
+    of this week and pack (`week_reports`: every clause report of the week, before the frame's
+    de-duplication, so a later equal report does not hide the one the reviewer saw)."""
+    ours, legacy = manifest_action_id(spec, week_key), manifest_action_id({"contract": spec["contract"]}, week_key)
+    found, unknown = {}, []
+    for capsule_id, action_id, body in records:
+        if body.get("record_type") != MANIFEST or body.get("contract") != spec["contract"] or body.get("period") != week_key:
+            continue
+        if action_id == ours:
+            found[capsule_id] = body
+        elif action_id == legacy:
+            unknown.append(capsule_id)
+    if unknown:
+        raise EvidenceUnavailable(f"a sample manifest for {spec['contract']} {week_key} was sealed without its pack's "
+                                  f"digest ({', '.join(unknown)}): the run cannot tell which pack it sampled, so it "
+                                  f"neither reuses it nor draws again")
+    if len(found) > 1:
+        raise EvidenceUnavailable(f"more than one sample manifest is sealed for {spec['contract']} {week_key}: "
+                                  f"{', '.join(sorted(found))}; the run cannot tell which sample was rated")
+    if not found:
+        return None
+    (capsule_id, body), = found.items()
+    selected = body.get("selected")
+    if not isinstance(selected, list) or not all(isinstance(r, str) for r in selected) or len(set(selected)) != len(selected):
+        raise EvidenceUnavailable(f"the sealed sample manifest {capsule_id} has no list of distinct report ids")
+    stray = [r for r in selected if r not in week_reports or not pack(week_reports[r])]
+    if stray:
+        raise EvidenceUnavailable(f"the sealed sample manifest {capsule_id} for {week_key} selected report(s) that are "
+                                  f"not this pack's reports of the week: {', '.join(stray)}")
+    return capsule_id, body
+
+
+def sealed_ratings(records, report_ids):
+    """report id -> [(capsule id, label, rater_ref)] of the human-rating/v1 records already sealed for
+    the sampled reports `report_ids`, whatever their record id's form: a resume never seals a second
+    rating for a report."""
+    sealed = {}
+    for capsule_id, _, body in records:
+        if body.get("record_version") != "human-rating/v1":
+            continue
+        rid = (body.get("case") or {}).get("digest")
+        if rid in report_ids:
+            sealed.setdefault(rid, []).append((capsule_id, body.get("label"), body.get("rater_ref")))
+    return sealed
+
+
+def windowed(ctl, profile):
+    """The window period of a profile whose own book is split by window (`book window list`), or None
+    for one book with no window. On a split store `cll list` reads only the newest window, so a
+    manifest sealed last month reads as never sealed, and a week across two months can never close:
+    the run refuses such a profile before it writes anything (#842)."""
+    listed = run(ctl, "book", "window", "list", "--profile", profile, check=False)
+    period = listed.get("period") if isinstance(listed, dict) else None
+    return period if period not in (None, "none") else None
+
+
 def sample_key(seed, capsule_id):
     s = seed.encode()
     return hashlib.sha256(len(s).to_bytes(4, "big") + s + capsule_id.encode()).hexdigest(), capsule_id
@@ -187,7 +298,8 @@ def main(argv):
     ap.add_argument("--spec", required=True, type=pathlib.Path)
     ap.add_argument("--date", required=True, help="any day in the week, YYYY-MM-DD (UTC; weeks start Monday)")
     ap.add_argument("--out", required=True, type=pathlib.Path)
-    ap.add_argument("--ratings", type=pathlib.Path, help="the human's blind ratings: [{case_id, rating, rater_ref?}]")
+    ap.add_argument("--ratings", type=pathlib.Path, help="the human's blind ratings: [{packet_id, rating, rater_ref?}], "
+                    "one per blind packet")
     ap.add_argument("--rater-ref", help="an opaque principal reference for the rater (never a name), for each rating "
                     "that carries no rater_ref of its own; the run refuses a rating with neither")
     ap.add_argument("--controller-bindings", type=pathlib.Path, help="JSON {rater_ref: Controller Binding record file}: "
@@ -217,6 +329,13 @@ def main(argv):
     work.mkdir(parents=True, exist_ok=True)
     packets.mkdir(exist_ok=True)
     ctl, profile = args.capsulectl, args.profile
+    period = windowed(ctl, profile)
+    if period is not None:
+        print(json.dumps({"skill": "weekly-blind-expert", "evidence_unavailable": (
+            f"profile {profile}'s own book is split by {period}: the weekly skill needs one book with no window. Set "
+            f"up a new profile with `capsulectl book window init --profile NAME --period none`, then `capsulectl "
+            f"store init --profile NAME` (a store's window cannot be changed)")}, indent=2))
+        return 2
     operator = run(ctl, "profile", "show", profile)["Operator"]
     stamp = f"{monday + datetime.timedelta(days=6)}T23:59:59Z"
     log = {"skill": "weekly-blind-expert", "week": week_key, "profile": profile}
@@ -227,92 +346,137 @@ def main(argv):
         actions.append(emit_skill_action(ctl, profile, work, operator, stamp,
                                          skill_action_record("weekly-blind-expert", name, **fields)))
 
+    # One weekly or daily run at a time on this profile: the sample is looked up, drawn and sealed
+    # from one read of the shelf and the book, so two runs never seal two samples of one week.
+    lock = contextlib.ExitStack()
     try:
+        lock.enter_context(shelf_lock(profile))
         # 1. The week's clause reports, authenticated before sampling: the judged reports in the case books
         #    of the week's days (their first source row falls in the week, the rule the daily run judges by),
         #    whatever day a report states, so a case whose day an earlier source row moved, or a report an
         #    older run stamped with its run date, is sampled in the week its case belongs to now. The whole
-        #    shelf is read with the daily run's own seal, which that run left current.
+        #    shelf is read with the daily run's own seal, which that run left current. Only the --spec
+        #    pack's reports count: the quickstart judges two packs into the same case books.
         _, shelf = read_shelf(ctl, profile, "all", "none", None, strict=False)
         bodies = {cid: body for case in shelf if case.source_day in week_days for cid, body in case.bodies}
+        pack = of_pack(spec)
+        check = lambda cid: verify(ctl, profile, cid, work)  # noqa: E731
         reports, unjudged = week_frame(
-            [{"capsule_id": cid} for cid in sorted(bodies)], bodies.get,
-            lambda cid: verify(ctl, profile, cid, work), None)
+            [{"capsule_id": cid} for cid in sorted(bodies)], bodies.get, check, None, pack)
         log["frame"] = len(reports)
         log["frame_unjudged_skipped"] = unjudged
         action("read-frame", output_digest=json_digest(sorted(rid for rid, _ in reports)))
 
-        # 2. Draw the sample and seal the manifest before anyone sees a case.
-        policy = spec["sample_policy"]
-        strata = {}
-        for rid, body in reports:
-            strata.setdefault(body[policy["stratify_by"]], []).append((rid, body))
-        selected = []
-        for name in sorted(strata):
-            ranked = sorted(strata[name], key=lambda rb: sample_key(policy["seed"], rb[0]))
-            selected.extend(ranked[:policy["per_stratum"]])
-        manifest = {"record_type": "sample-manifest/v1", "epistemic_type": "derived_metric",
-                    "contract": spec["contract"], "period": week_key, "frame_size": len(reports),
-                    "strata": {k: len(v) for k, v in sorted(strata.items())}, "seed": policy["seed"],
-                    "rule": SAMPLING_RULE, "selected": [rid for rid, _ in selected]}
-        manifest_id = publish(ctl, profile, seal_request(
-            f"urn:evidencebook-skills:sample-manifest:{spec['contract']}:{week_key}", operator,
-            "evidencebook-skills/weekly-blind-expert", stamp, manifest), work, "sample-manifest")
+        # 2. The sample: drawn once and sealed before anyone sees a case. A later run of the week (a
+        #    repeat, or the one given the ratings) reads that sealed manifest back and draws nothing, even
+        #    when reports were added to the week since, so the ratings bind to the reports the reviewer saw.
+        week_reports = {cid: body for cid, body in bodies.items() if is_clause_report(body)}
+        records = own_records(ctl, profile)
+        found = sealed_manifest(records, spec, week_key, week_reports, pack)
+        if found is not None:
+            manifest_id, manifest = found
+            for rid in manifest["selected"]:
+                check(rid)
+            selected = [(rid, week_reports[rid]) for rid in manifest["selected"]]
+            log["sample_manifest_reused"] = True
+        elif args.ratings is not None:
+            raise EvidenceUnavailable(f"no sample manifest of {spec['contract']} is sealed for {week_key}: run the week "
+                                      f"without --ratings first, so the sample is drawn and its blind packets written")
+        else:
+            policy = spec["sample_policy"]
+            strata = {}
+            for rid, body in reports:
+                strata.setdefault(body[policy["stratify_by"]], []).append((rid, body))
+            selected = []
+            for name in sorted(strata):
+                ranked = sorted(strata[name], key=lambda rb: sample_key(policy["seed"], rb[0]))
+                selected.extend(ranked[:policy["per_stratum"]])
+            manifest = {"record_type": MANIFEST, "epistemic_type": "derived_metric",
+                        "contract": spec["contract"], "period": week_key, "frame_size": len(reports),
+                        "strata": {k: len(v) for k, v in sorted(strata.items())}, "seed": policy["seed"],
+                        "rule": SAMPLING_RULE, "selected": [rid for rid, _ in selected]}
+            manifest_id = publish(ctl, profile, seal_request(
+                manifest_action_id(spec, week_key), operator,
+                "evidencebook-skills/weekly-blind-expert", stamp, manifest), work, "sample-manifest")
         log["sample_manifest"] = manifest_id
         log["drawn"] = len(selected)
 
-        # 3. Blind packets: the case and the evidence the judge had; never the
-        #    verdict, rationale, axis judgments, stratum or report id.
-        by_case, written = {}, {}
+        # 3. Blind packets: the case and the evidence the judge had; never the verdict, rationale, axis
+        #    judgments, stratum or report id. Each is keyed by an opaque packet id bound to its report, so
+        #    two reports of one case are two packets. A packet of another sample in the folder (another
+        #    pack's or week's run given the same --out) is refused, never handed to the reviewer with these.
+        by_packet, written = {}, {}
         for rid, body in selected:
+            by_packet[packet_id(manifest_id, rid)] = (rid, body)
+        stray = sorted(f.name for f in packets.glob("*.json") if f.stem not in by_packet)
+        if stray:
+            raise EvidenceUnavailable(f"the blind packets folder {packets} holds packets of another sample "
+                                      f"({', '.join(stray[:3])}{', ...' if len(stray) > 3 else ''}): give each pack "
+                                      f"its own --out, or remove the folder if it is an older run's")
+        for key, (rid, body) in by_packet.items():
             case = payload(ctl, profile, body["source_capsule_id"])
-            packet = blind_packet(body, case, reference_files)
-            # A case id is book-sourced data (it can carry an agent model,
-            # demo/quickstart/tau2_reader.py rows --case-model): escaped the same way
-            # every other per-case file name is, never interpolated raw.
-            name = safe_filename(body["case_id"])
-            (packets / f"{name}.json").write_text(json.dumps(packet, indent=2))
-            by_case[body["case_id"]] = (rid, body)
-            written[name] = packet
+            packet = blind_packet(key, body, case, reference_files)
+            (packets / f"{key}.json").write_text(json.dumps(packet, indent=2))
+            written[key] = packet
         # What the reviewer is shown, as a digest: the disclosure itself is a skill action.
         action("blind-packets", inputs=[("sample_manifest", manifest_id)], output_digest=json_digest(written))
 
         if args.ratings is None:
-            log["status"] = f"awaiting the human's blind ratings for {len(selected)} case(s) in {packets}"
+            log["status"] = f"awaiting the human's blind ratings for {len(selected)} packet(s) in {packets}"
             print(json.dumps(log, indent=2))
             return 3
 
         # 4. The human's ratings, one record each, citing the report audited.
         try:
             never_oos_clauses = {c["id"] for c in spec.get("clauses", []) if c.get("never_out_of_scope")}
-            never_oos_cases = {cid for cid, (_, b) in by_case.items() if b.get("clause_id") in never_oos_clauses}
-            ratings = checked_ratings(json.loads(args.ratings.read_text()), set(by_case),
+            never_oos = {k for k, (_, b) in by_packet.items() if b.get("clause_id") in never_oos_clauses}
+            ratings = checked_ratings(json.loads(args.ratings.read_text()), set(by_packet),
                                       bool((spec.get("switches") or {}).get("out_of_scope_verdict")),
-                                      never_oos_cases, args.rater_ref)
-            bindings = checked_bindings(args.controller_bindings, {r["rater_ref"] for r in ratings})
-            rater_of = {r["case_id"]: r["rater_ref"] for r in ratings}
+                                      never_oos, args.rater_ref)
+            # A report rated in an earlier run keeps that sealed rating: the same rating again seals
+            # nothing, a different one is refused before any rating is sealed.
+            earlier = sealed_ratings(records, {rid for rid, _ in by_packet.values()})
+            for r in ratings:
+                rid = by_packet[r["packet_id"]][0]
+                for capsule_id, label, ref in earlier.get(rid, []):
+                    if (label, ref) != (r["rating"], r["rater_ref"]):
+                        raise ValueError(f"packet {r['packet_id']!r} was rated {label!r} by {ref!r} in an earlier run "
+                                         f"(capsule {capsule_id}); a sealed rating is not replaced")
+            bindings = checked_bindings(args.controller_bindings,
+                                        {r["rater_ref"] for r in ratings} | {ref for v in earlier.values() for _, _, ref in v})
         except ValueError as e:
             raise EvidenceUnavailable(f"ratings refused: {e}") from e
-        rated = []
+        rated, rater_of = [], {}
         for r in ratings:
-            rid, body = by_case[r["case_id"]]
-            record = human_rating_record(r["case_id"], week_key, rid, r["rating"], r["rater_ref"], stamp)
-            publish(ctl, profile, seal_request(
-                record["record_id"], operator,
-                "evidencebook-skills/weekly-blind-expert", stamp, record), work, f"rating-{rid[:16]}")
-            rated.append({"case_id": r["case_id"], "rating": r["rating"]})
+            rid, body = by_packet[r["packet_id"]]
+            if not earlier.get(rid):
+                record = human_rating_record(body["case_id"], week_key, rid, r["rating"], r["rater_ref"], stamp)
+                publish(ctl, profile, seal_request(
+                    record["record_id"], operator,
+                    "evidencebook-skills/weekly-blind-expert", stamp, record), work, f"rating-{rid[:16]}")
+            rated.append({"report_id": rid, "rating": r["rating"]})
+            rater_of[rid] = r["rater_ref"]
+        # A report rated in an earlier run and left out of this file still counts: it is sealed.
+        for rid, sealed in sorted(earlier.items()):
+            if rid not in rater_of:
+                (_, label, ref), *_ = sealed
+                rated.append({"report_id": rid, "rating": label})
+                rater_of[rid] = ref
         log["rated"] = len(rated)
         log["shortfall"] = len(selected) - len(rated)
 
         # 5. Agreement as k of n over the drawn sample; nothing else.
-        # A case counts only when the rating and the judge's verdict are both met
+        # A report counts only when the rating and the judge's verdict are both met
         # or not_met (human_rating.counted_cases); the verb reads the same pairs,
-        # so its totals and ours are one reading.
+        # so its totals and ours are one reading. The verb pairs by `case_id` and
+        # refuses a repeated one, so each pair goes in under its report id: two
+        # sampled reports of one case are two pairs.
         counts = counted_cases(selected, rated)
         (work / "sampled-reports.json").write_text(json.dumps(
-            [{"case_id": b["case_id"], "judge_pin_digest": b["judge_pin_digest"], "verdict": b["verdict"]}
-             for _, b in selected if b["case_id"] in counts]))
-        (work / "ratings.json").write_text(json.dumps([r for r in rated if r["case_id"] in counts]))
+            [{"case_id": rid, "judge_pin_digest": b["judge_pin_digest"], "verdict": b["verdict"]}
+             for rid, b in selected if rid in counts]))
+        (work / "ratings.json").write_text(json.dumps(
+            [{"case_id": r["report_id"], "rating": r["rating"]} for r in rated if r["report_id"] in counts]))
         # With no countable case there is nothing to summarize: the records read 0 of 0.
         summary = (run(ctl, "calibration", "summarize", str(work / "sampled-reports.json"), str(work / "ratings.json"))
                    if counts else {"pins": []})
@@ -322,11 +486,12 @@ def main(argv):
         disagreement = disagreement_with_verb(records, summary["pins"])
         if disagreement:
             raise EvidenceUnavailable(disagreement)
+        sampled_bodies = dict(selected)
         log["calibration_summaries"] = []
         for record in records:
             request = seal_request(record["record_id"], operator, "evidencebook-skills/weekly-blind-expert",
                                    stamp, record)
-            own = raters_of_pin(rater_of, by_case, record["judge_pin"]["digest"])
+            own = raters_of_pin(rater_of, sampled_bodies, record["judge_pin"]["digest"])
             request["capsule"]["References"] = citations(
                 manifest_id, {ref: d for ref, d in bindings.items() if ref in own})
             log["calibration_summaries"].append(publish(
@@ -338,12 +503,17 @@ def main(argv):
                             for p in summary["pins"]]
 
         # 6. The week's Close; unilateral, no peer bundle is held.
-        close_args = ["book", "close", "--profile", profile, "--period", "week", "--date", str(day),
-                      "--counterparty", spec["counterparty"]]
+        # The Close capsule is written on every call (capsulectl leaves the same bytes alone); its bundle
+        # only while that file is missing, since each bundle commits a disclosure record. A run stopped
+        # between the two files writes the missing one next time; a bundle of another record is replaced.
         capsule_out, bundle_out = out / "close.json", out / "close-bundle.json"
-        if not capsule_out.exists():
-            close_args += ["--capsule-out", str(capsule_out), "--bundle-out", str(bundle_out)]
-        closed = run(ctl, *close_args)
+        close_args = ["book", "close", "--profile", profile, "--period", "week", "--date", str(day),
+                      "--counterparty", spec["counterparty"], "--capsule-out", str(capsule_out)]
+        closed = run(ctl, *close_args, *([] if bundle_out.is_file() else ["--bundle-out", str(bundle_out)]))
+        if _bundle_root(bundle_out) != closed["record_id"]:
+            if bundle_out.is_file():
+                bundle_out.unlink()
+            run(ctl, *close_args, "--bundle-out", str(bundle_out))
         log["close"] = {"record_id": closed["record_id"], "already_closed": closed["already_closed"],
                         "unilateral": not closed.get("peer_bundle"),
                         # capsulectl returns the reconciliation only on the call that closes the period.
@@ -354,6 +524,8 @@ def main(argv):
         log["evidence_unavailable"] = str(e)
         print(json.dumps(log, indent=2))
         return 2
+    finally:
+        lock.close()
     (out / "run.json").write_text(json.dumps(log, indent=2))
     print(json.dumps(log, indent=2))
     return 0

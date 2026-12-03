@@ -220,7 +220,7 @@ shape (sources, grouping, metrics, threshold/forall claims), and
 mesh-llm's own export format) for two worked examples. `--profile` names an
 already set-up profile; neither command seals source records into it. This repo's
 own tau2 demo data goes onto a profile's shelf as case books (`profile create`,
-`store init`, `demo/quickstart/tau2_reader.py rows`, `capsulectl book backfill run
+`book window init --period none`, `store init`, `demo/quickstart/tau2_reader.py rows`, `capsulectl book backfill run
 --case-books`, `tau2_reader.py cases --pass`, `capsulectl book case publish`:
 `tests/tau2_book.sh` has the steps).
 

@@ -174,19 +174,25 @@ $ capsulectl profile create --name tau2 --type jsonl --jsonl-path ./store \
     --namespace tau2 --log-id tau2-airline --log book --operator tau2-demo \
     --signing-key-file producer.seed --trusted-key "$(jq -r .public_key producer.json)" \
     --checkpoint-signing-key-file checkpoint.seed --checkpoint-trusted-key "$(jq -r .public_key checkpoint.json)"
+$ capsulectl book window init --profile tau2 --period none
+{"notice":"no window: one book for this store's whole history, fixed for this store","period":"none","profile":"tau2","spec_version":"capsule-cli-result/v1","voice":"silent"}
 $ capsulectl store init --profile tau2
-capsulectl: window: month (calendar months, UTC), closes 7 days after it ends, fixed for this store
 {"log_id":"tau2-airline","spec_version":"capsule-cli-result/v1","status":"initialized","voice":"silent"}
 ```
 
 `profile create` prints the profile it saved as one JSON line
-(`"status":"saved"`); `store init` prints the two lines shown.
+(`"status":"saved"`); the other two commands print the lines shown.
 
-`store init` fixes the store's window at its default, one calendar month
-(UTC). The window belongs to the profile's own store. The conversations in
-the next step do not go there: each goes to a case book of its own on the
-profile's **case shelf** (`book/cases.db` under the store), an ordinary shelf
-that is not windowed.
+`book window init --period none` gives the profile's own store one book for
+its whole history, with no window, and the choice is fixed for the store.
+Run it before `store init`, which then creates the store's files. Without it,
+`store init` splits the store by calendar month, and the weekly blind sample
+(`skills/weekly-blind-expert`), which seals its records and closes each week
+in this store, could not close a week that spans two months. Run that weekly
+skill once per pack, each with its own `--out`. The conversations in the next
+step do not go to the profile's own store: each goes to a case book of its
+own on the profile's **case shelf** (`book/cases.db` under the store), an
+ordinary shelf that is not windowed.
 
 ## 7. Backfill the 50 tau2 conversations, one case book each
 
