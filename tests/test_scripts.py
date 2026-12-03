@@ -160,6 +160,14 @@ class ReferenceSnapshot(unittest.TestCase):
         self.assertEqual((again, same), (paths, digests))
         self.assertEqual(pathlib.Path(paths["policy"]).read_bytes(), b"policy A")
         self.assertEqual(digests["policy"], hashlib.sha256(b"policy A").hexdigest())
+        # Another run (another process: a cache of its own) snapshots into a folder of its own.
+        import run_case_set
+        saved = dict(run_case_set._SNAPSHOTS)
+        run_case_set._SNAPSHOTS.clear()
+        self.addCleanup(run_case_set._SNAPSHOTS.update, saved)
+        other, _ = reference_snapshot(files, tmp / "work")
+        self.assertNotEqual(pathlib.Path(other["policy"]).parent, pathlib.Path(paths["policy"]).parent)
+        self.assertEqual(pathlib.Path(paths["policy"]).read_bytes(), b"policy A", "the first run's copy is untouched")
         with self.assertRaisesRegex(EvidenceUnavailable, "cannot read the policy reference file"):
             reference_snapshot({"policy": str(tmp / "gone.md"), "booking_db": files["booking_db"]}, tmp / "w2")
 

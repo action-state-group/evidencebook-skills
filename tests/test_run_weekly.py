@@ -622,6 +622,38 @@ class BlindPacketMaterials(WeeklyRun):
         self.assertEqual(done["rated"], len(keys))
         self.assertFalse(self.folder().exists(), "the run given the ratings makes no folder")
 
+    def test_an_empty_week_leaves_no_shared_file_of_an_earlier_export(self):
+        self.folder().mkdir(parents=True)
+        (self.folder() / "materials").mkdir()
+        (self.folder() / "materials" / "rubric.json").write_text("verdict: not_met")
+        state = self.shelf()
+        state["books"] = {}
+        self.state.write_text(json.dumps(state))
+        paused = self.weekly("outcomes")
+        self.assertEqual(paused["drawn"], 0)
+        self.assertEqual(self.directory(), {})
+        self.assertEqual([p.name for p in (self.tmp / "weekly" / WEEK.replace(":", "-") / "work").iterdir()
+                          if p.name.startswith("blind-packets")], [], "no staging folder is left")
+
+    def test_a_folder_that_is_a_dangling_link_is_refused_before_the_seal(self):
+        self.daily("outcomes", OCT)
+        self.folder().parent.mkdir(parents=True)
+        self.folder().symlink_to(self.tmp / "nowhere")
+        refused = self.weekly("outcomes", code=2)
+        self.assertIn("is not a folder", refused["evidence_unavailable"])
+        self.assertEqual(self.own("sample-manifest/v1"), [])
+
+    def test_a_failed_blind_packets_record_does_not_let_ratings_seal(self):
+        self.daily("outcomes", OCT)
+        keys = list(self.packets(self.weekly("outcomes")))
+        state = self.shelf()
+        for record in state["profile_book"]:
+            if record.get("body", {}).get("action") == "blind-packets":
+                record["body"].update(outcome="failed", exit_code=1)
+        self.state.write_text(json.dumps(state))
+        refused = self.resume("outcomes", [{"packet_id": k, "rating": "met"} for k in keys], code=2)
+        self.assertIn("no blind packets were recorded", refused["evidence_unavailable"])
+
     def test_an_empty_week_of_a_suppressing_pack_is_refused_too(self):
         state = self.shelf()
         state["books"] = {}

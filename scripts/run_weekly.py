@@ -26,6 +26,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 # The repo this script lives in. A spec's own depth no longer says where the root is: it sits at
@@ -200,9 +201,9 @@ def refuse_strays(folder, keys):
     folder: a packet of another sample (another pack's or week's run given the same --out), or any other
     file, would be handed to the reviewer with these and is not in the disclosure record. A folder that is
     not there yet holds nothing."""
-    if not folder.exists():
+    if not folder.is_symlink() and not folder.exists():
         return
-    if not folder.is_dir() or folder.is_symlink():
+    if folder.is_symlink() or not folder.is_dir():
         raise EvidenceUnavailable(f"the blind packets folder {folder} is not a folder")
     stray = sorted(f.name for f in folder.iterdir()
                    if not (f.suffix == ".json" and f.stem in keys and f.is_file() and not f.is_symlink())
@@ -213,21 +214,36 @@ def refuse_strays(folder, keys):
                                   f"each pack its own --out, or remove the folder if it is an older run's")
 
 
-def write_packets(folder, packets, materials):
-    """Write the packets directory: the MATERIALS folder afresh (staged beside it and swapped in, so no file
-    of an earlier export stays and a failed write leaves the earlier one), then each packet."""
-    folder.mkdir(exist_ok=True)
-    shared, staged = folder / MATERIALS, folder / f".{MATERIALS}.staged"
-    if staged.exists():
-        shutil.rmtree(staged)
-    staged.mkdir()
-    for name, data in materials.items():
-        (staged / name).write_bytes(data)
-    if shared.exists():
-        shutil.rmtree(shared)
-    staged.rename(shared)
-    for key, packet in packets.items():
-        (folder / f"{key}.json").write_bytes(packet_bytes(packet))
+def write_packets(folder, packets, materials, work):
+    """Write the packets directory as one swap: the whole export (each packet and the MATERIALS folder) is
+    written in a private folder under the run's `work` directory, never in the shared one, then the shared
+    folder's earlier contents are moved aside and the new ones moved in, so a failed write leaves the earlier
+    export as it was and nothing half-written in the folder the reviewer is given. An empty export leaves the
+    folder empty: no shared file of an earlier export stays beside no packet."""
+    staged = pathlib.Path(tempfile.mkdtemp(prefix="blind-packets-", dir=work))
+    old = pathlib.Path(tempfile.mkdtemp(prefix="blind-packets-old-", dir=work))
+    try:
+        if materials:
+            (staged / MATERIALS).mkdir()
+            for name, data in materials.items():
+                (staged / MATERIALS / name).write_bytes(data)
+        for key, packet in packets.items():
+            (staged / f"{key}.json").write_bytes(packet_bytes(packet))
+        folder.mkdir(exist_ok=True)
+        for entry in list(folder.iterdir()):  # only this sample's packets and MATERIALS: refuse_strays ran
+            entry.rename(old / entry.name)
+        try:
+            for entry in list(staged.iterdir()):
+                entry.rename(folder / entry.name)
+        except OSError:
+            for entry in list(folder.iterdir()):  # put the earlier export back as it was
+                entry.rename(staged / entry.name)
+            for entry in list(old.iterdir()):
+                entry.rename(folder / entry.name)
+            raise
+    finally:
+        shutil.rmtree(staged, ignore_errors=True)
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def is_judged(report):
@@ -467,9 +483,9 @@ def sealed_summaries(records, contract, week_key, pins):
 
 def exported_actions(records, manifest_id):
     """The capsule ids, from `own_records`, of the blind-packets skill actions sealed for the sample manifest
-    `manifest_id`: the record that its packets were written."""
+    `manifest_id` that succeeded and commit to what was written: the record that its packets were written."""
     return sorted(c for c, _, b in records if b.get("record_type") == SKILL_ACTION and b.get("skill") == "weekly-blind-expert"
-                  and b.get("action") == "blind-packets"
+                  and b.get("action") == "blind-packets" and b.get("outcome") == "ok" and b.get("output_digest")
                   and {"role": "sample_manifest", "digest": manifest_id} in (b.get("inputs") or []))
 
 
@@ -655,10 +671,7 @@ def main(argv):
                 export = exportable(selected)
             cases, materials = export
             written = {key: blind_packet(key, body, cases[rid], spec) for key, (rid, body) in by_packet.items()}
-            if written:
-                write_packets(packets, written, materials)
-            else:
-                packets.mkdir(exist_ok=True)
+            write_packets(packets, written, materials, work)
             # What the reviewer is shown, every published file by digest: the disclosure itself is a skill action.
             action("blind-packets", inputs=[("sample_manifest", manifest_id)],
                    output_digest=json_digest(directory_digest(written, materials)))
