@@ -59,8 +59,8 @@ from judge_pin import DEFAULT_JUDGE_TIMEOUT, describe_judge, pin_input as build_
 from result_v0 import CASE_SEPARATOR, _digest_ref, report_title, resolve_contract_ref  # noqa: E402
 from rollup import (RollupError, all_criteria_from_clauses, informational_from_clauses,  # noqa: E402
                     never_out_of_scope_from_clauses)
-from rollup_day import (clause_tiers, day_document, group_reports, report_determinations,  # noqa: E402
-                        require_pin_for_judged_clauses)
+from rollup_day import (clause_tiers, day_document, granted_out_of_scope, group_reports,  # noqa: E402
+                        report_determinations, report_gate_records, require_pin_for_judged_clauses)
 from clause_report import is_clause_report  # noqa: E402
 from run_daily import build_report, case_answers, judge_reference_files  # noqa: E402
 
@@ -284,7 +284,11 @@ def build_document(spec, args, final, records, bodies, pin, pin_input):
         f"day:{args.date}", by_case, args.generated_at, all_criteria, resolve_contract_ref(spec),
         clause_tiers(spec), bool((spec.get("switches") or {}).get("out_of_scope_verdict")),
         never_out_of_scope_from_clauses(spec["clauses"]), report_determinations(bodies), conflicts or None,
-        informational_from_clauses(spec["clauses"]))
+        informational_from_clauses(spec["clauses"]),
+        # The contract's out_of_scope grants and the gate records, as rollup_day passes them (#798):
+        # an out_of_scope verdict the contract grants is a claim, an ungranted one is refused.
+        out_of_scope_allowed=granted_out_of_scope(spec),
+        gate_records=report_gate_records(bodies, {c["id"] for c in spec["clauses"] if c.get("applies_if")}))
     if document is None:
         raise EvidenceUnavailable(f"no case rolls up: {json.dumps(skipped)}")
     document["view"]["title"] = args.title or report_title(spec, args.period_label)

@@ -136,7 +136,9 @@ if req.get("describe") is True:
 with open(os.environ["JUDGE_COUNT"], "a") as f:
     f.write(json.dumps(sorted(c["id"] for c in req["clauses"])) + "\n")
 ans = {"verdict": os.environ.get("JUDGE_VERDICT", "met"), "rationale": "test judge"}
-json.dump({"answers": {c["id"]: ans for c in req["clauses"]}}, sys.stdout)
+oos = set(filter(None, os.environ.get("JUDGE_OOS", "").split(",")))  # these clauses answer out_of_scope
+json.dump({"answers": {c["id"]: ({"verdict": "out_of_scope", "rationale": "test judge"} if c["id"] in oos else ans)
+                       for c in req["clauses"]}}, sys.stdout)
 '''
 
 
@@ -336,6 +338,20 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(code, 0, log)
         st = self.load()
         self.assertEqual(nodes["population"]["params"]["through_seq"], st["plans"][1]["nodes"][0]["params"]["through_seq"])
+
+    def test_an_out_of_scope_verdict_the_contract_grants_rolls_up_as_a_claim(self):
+        # #798: result_v0 refuses an ungranted out_of_scope verdict, so the run must pass the contract's grants
+        # as rollup_day does. A judged airline clause that is not never_out_of_scope is granted.
+        spec = json.loads(AIRLINE.read_text())
+        granted = [c["id"] for c in spec["clauses"]
+                   if c.get("tier") == "judged" and not c.get("never_out_of_scope")][:1]
+        self.assertTrue(granted, "the airline pack has a granted judged clause")
+        os.environ["JUDGE_OOS"] = granted[0]
+        self.addCleanup(os.environ.pop, "JUDGE_OOS", None)
+        code, log = self.run_case_set("oos")
+        self.assertEqual(code, 0, log)
+        claims = self.load()["results"][-1]["claims"]
+        self.assertTrue(any(c.get("verdict") == "out_of_scope" for c in claims), "the granted verdict is a claim")
 
     def test_a_judge_pin_switched_and_back_keeps_the_calendar_to_the_current_verdicts(self):
         self.assertEqual(self.run_case_set("a")[0], 0)
