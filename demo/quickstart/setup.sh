@@ -25,11 +25,11 @@ CONTINUED=0
 
 say() { printf '%s\n' "$*"; }
 # repo_id <url>: github.com/<owner>/<name> for the HTTPS and SSH spellings of a GitHub repository, so they compare
-# equal; any other URL stays as it is (a stand-in repository in the tests)
+# equal; any other URL stays as written behind "url:", so no path can read as a GitHub repository (a stand-in in the tests)
 repo_id() {
   local re='^(https://github\.com/|ssh://git@github\.com/|git@github\.com:)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?$'
-  if [[ $1 =~ $re ]]; then printf 'github.com/%s/%s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]%.git}"
-  else printf '%s\n' "$1"; fi
+  if [[ $1 =~ $re ]]; then printf 'github:%s/%s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]%.git}"
+  else printf 'url:%s\n' "$1"; fi
 }
 stop() {
   printf 'Set-up stopped: %s\n' "$*" >&2
@@ -74,6 +74,7 @@ checkout_step() {
   if [[ $want =~ ^[0-9a-f]{40}$ ]]; then
     git -C "$SKILLS" cat-file -e "$want^{commit}" 2>/dev/null || git -C "$SKILLS" fetch -q origin "$want" 2>/dev/null \
       || stop "could not get commit $want from $REPO_URL: it has no such commit, or the network is down."
+    [ "$(git -C "$SKILLS" cat-file -t "$want")" = commit ] || stop "QUICKSTART_REF=$want is not a commit (a tag's id is not taken)."
     target=$want
   else
     git check-ref-format --branch "$want" >/dev/null 2>&1 && [ "${want#-}" = "$want" ] \

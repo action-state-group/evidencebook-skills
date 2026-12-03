@@ -213,6 +213,11 @@ class SetUp(unittest.TestCase):
                 self.assert_stopped(self.run_setup(QUICKSTART_REF=ref), "neither a full commit id nor a branch name")
         # a tag is not a branch: it is looked up as refs/heads/v-tag, which origin does not have
         self.assert_stopped(self.run_setup(QUICKSTART_REF="v-tag"), "could not get branch v-tag")
+        # an annotated tag's own id is not a commit id
+        git("tag", "-a", "-m", "t", "v-annotated", self.first, cwd=self.src)
+        git("push", "-q", str(self.origin), "v-annotated", cwd=self.src)
+        tag_id = git("rev-parse", "v-annotated", cwd=self.src)
+        self.assert_stopped(self.run_setup(QUICKSTART_REF=tag_id), "is not a commit")
         # a short commit id reads as a branch name, which origin does not have
         self.assert_stopped(self.run_setup(QUICKSTART_REF=self.first[:7]), f"could not get branch {self.first[:7]}")
 
@@ -275,7 +280,8 @@ class SetUp(unittest.TestCase):
         git("clone", "-q", str(self.origin), str(self.checkout))
         url = "https://github.com/action-state-group/evidencebook-skills"
         for bad in ("https://example.org/x@github.com:action-state-group/evidencebook-skills",
-                    "https://example.org/action-state-group/evidencebook-skills"):
+                    "https://example.org/action-state-group/evidencebook-skills",
+                    "github.com/action-state-group/evidencebook-skills"):  # a local path, not GitHub
             with self.subTest(origin=bad):
                 git("remote", "set-url", "origin", bad, cwd=self.checkout)
                 self.assert_stopped(self.run_setup(QUICKSTART_REPO_URL=url), "not " + url)
