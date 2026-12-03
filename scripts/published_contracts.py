@@ -61,6 +61,15 @@ def _dates(ref, root):
     return {}
 
 
+def is_published(ref, root=None):
+    """Whether a contract is published under `ref` (`<id>@<version>`): its file exists."""
+    id_, sep, version = (ref or "").partition("@")
+    try:
+        return bool(sep and id_) and published_path(id_, version, root).exists()
+    except PublishedContractError:
+        return False
+
+
 def requirement_dates(ref, root=None):
     """{requirement id: clause.effective_from} of the published contract `ref` (`<id>@<version>`),
     for every requirement whose clause is dated, whatever its profile: what a Result citing `ref`

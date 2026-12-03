@@ -67,7 +67,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from rollup import CASE_SEPARATOR, RollupError, all_required_met, refuse_unknown_verdicts  # noqa: E402
 from day_record import merge_day_records  # noqa: E402
-from published_contracts import PublishedContractError, requirement_dates  # noqa: E402
+from published_contracts import PublishedContractError, is_published, requirement_dates  # noqa: E402
 from subject_history import merge_subject_history  # noqa: E402
 
 _VERDICTS = ("met", "not_met", "not_evaluable")
@@ -709,12 +709,13 @@ def merge_result_v0_documents(docs, title, generated_at):
     if mixed:
         raise RollupError(f"documents disagree on applies_from for requirement(s) {mixed!r}: "
                           "rebuild the older document(s) from their reports")
-    published = {ref: contract_dates(ref) for ref in contract_refs}
-    stale = sorted(req for (ref, req), seen in dates.items() if req in published[ref]
-                   and seen != {published[ref][req]})
+    # Where the contract is published here, every claim carries exactly the date it gives the
+    # requirement, or none where it gives none: a Result built before its claims copied the date
+    # would count a requirement not yet in force as in force, and an invented date the reverse.
+    published = {ref: contract_dates(ref) for ref in contract_refs if is_published(ref)}
+    stale = sorted(req for (ref, req), seen in dates.items()
+                   if ref in published and seen != {published[ref].get(req)})
     if stale:
-        # A Result built before its claims copied the date (or from another date) would count a
-        # requirement not yet in force as in force (section 4.3).
         raise RollupError(f"claims of requirement(s) {stale!r} do not carry the date the published contract gives "
                           "them (applies_from): rebuild the older document(s) from their reports")
     excluded_not_applicable = sum(d["aggregate"]["coverage"]["excluded_not_applicable"] for d in docs)

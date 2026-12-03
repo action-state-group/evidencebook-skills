@@ -15,9 +15,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "scripts" / "studio"))
 
+import jsonschema  # noqa: E402
+
 import published_contracts as pc  # noqa: E402
 
 EU = "eu-ai-act-obligations"
+SCHEMA = jsonschema.Draft202012Validator(json.loads((ROOT / "tests" / "fixtures" / "evidence-result-v0.json").read_text()))
 
 
 class RealContracts(unittest.TestCase):
@@ -86,6 +89,12 @@ class AFolderOfContracts(unittest.TestCase):
                                "clause": {"instrument": "i", "article": "1", "effective_from": ""}}])
         self.assertEqual(pc.requirement_dates("z@1", self.root), {"a": ""})
 
+    def test_is_published(self):
+        self.write("x", "1", [])
+        self.assertTrue(pc.is_published("x@1", self.root))
+        for ref in ("x@2", "x", "@1", None, "a b@1", "x@1@2"):
+            self.assertFalse(pc.is_published(ref, self.root), ref)
+
     def test_a_file_that_holds_another_contract_is_refused(self):
         self.write("x", "2", [], as_version="3")
         with self.assertRaisesRegex(pc.PublishedContractError, "holds x@3, not x@2"):
@@ -127,12 +136,13 @@ class ProducersCopyTheDate(unittest.TestCase):
                  **({"clause": {"instrument": "t", "article": "1", "effective_from": date}} if i == dated else {}))
             for i in ids]}))
 
-    def assert_later(self, doc, ref, dated, later):
+    def assert_later(self, doc, ref, dated, date, later):
+        SCHEMA.validate(doc)
         claims = [c for c in doc["claims"] if c["requirement_ref"] == dated]
         self.assertTrue(claims)
         for c in doc["claims"]:
             self.assertEqual(c["contract_ref"], ref)
-            self.assertEqual("applies_from" in c, c["requirement_ref"] == dated, c["id"])
+            self.assertEqual(c.get("applies_from"), date if c["requirement_ref"] == dated else None, c["id"])
         in_buckets = {i for ids in doc["aggregate"]["buckets"].values() for i in ids}
         for c in claims:
             self.assertEqual(c["id"] in in_buckets, not later, c["id"])
@@ -144,11 +154,11 @@ class ProducersCopyTheDate(unittest.TestCase):
                 "sources": [{"name": "conversations", "kind": "case"}],
                 "claims": [{"id": "has_activity", "kind": "forall", "source": "conversations",
                             "assert": "tool_call_count > 0"}]}
-        rows = {"conversations": [{"day": "2026-09-23", "__capsule_id": "c1", "tool_call_count": 2}]}
+        rows = {"conversations": [{"day": "2026-09-23", "__capsule_id": "c1" * 32, "tool_call_count": 2}]}
         self.publish("test-spec@1", ["has_activity"], "has_activity", "2026-09-26")
         for generated_at, later in (("2026-09-25T00:00:00Z", True), ("2026-09-26T00:00:00Z", False)):
             docs, _ = report_spec.build_documents(spec, rows, generated_at)
-            self.assert_later(docs["2026-09-23"], "test-spec@1", "has_activity", later)
+            self.assert_later(docs["2026-09-23"], "test-spec@1", "has_activity", "2026-09-26", later)
 
     def test_a_deal_terms_pack(self):
         import terms
@@ -158,7 +168,7 @@ class ProducersCopyTheDate(unittest.TestCase):
         ids = [r["id"] for r in source["rows"]]
         self.publish(ref, ids, ids[0], "2026-11-05")
         for generated_at, later in (("2026-11-04T12:00:00Z", True), ("2026-11-05T00:00:00Z", False)):
-            self.assert_later(terms.build_result(source, deals, generated_at, False), ref, ids[0], later)
+            self.assert_later(terms.build_result(source, deals, generated_at, False), ref, ids[0], "2026-11-05", later)
 
     def test_the_terms_pack_report(self):
         spec = importlib.util.spec_from_file_location("terms_pack_evaluator",
@@ -171,7 +181,8 @@ class ProducersCopyTheDate(unittest.TestCase):
         inputs = {"response": "b" * 64, "derivation": evaluator.canonical_digest(pack), "anchor": "a" * 64,
                   "proven": True, "records": []}
         for generated_at, later in (("2026-11-23T00:00:00Z", True), ("2026-11-24T00:00:00Z", False)):
-            self.assert_later(evaluator.evaluate(pack, inputs, generated_at), pack["contract_ref"], ids[0], later)
+            self.assert_later(evaluator.evaluate(pack, inputs, generated_at), pack["contract_ref"], ids[0], "2026-11-24",
+                              later)
 
 
 if __name__ == "__main__":
