@@ -70,11 +70,13 @@ def sha256_file(path):
 
 
 def case_books(capsulectl, profile):
-    """The case books on a profile's case shelf (`book case list`), [] when it has none. A capsulectl
-    without the book plugin's `book case` verbs answers with an error, read as no shelf: such a
-    profile's records are all in its own book."""
-    listed = run(capsulectl, "book", "case", "list", "--profile", profile, check=False)
-    return (listed or {}).get("cases") or [] if isinstance(listed, dict) else []
+    """The case books on a profile's case shelf (`book case list`), [] when it has none (the verb's own
+    `{"cases": []}`). Any error, such as a store that cannot be opened, raises EvidenceUnavailable: it is
+    never read as an empty shelf, which would let a run report a day with no cases."""
+    listed = run(capsulectl, "book", "case", "list", "--profile", profile)
+    if not isinstance(listed, dict) or not isinstance(listed.get("cases"), list):
+        raise EvidenceUnavailable(f"capsulectl book case list: no cases array in its answer {listed!r}")
+    return listed["cases"]
 
 
 def list_capsules(capsulectl, profile):

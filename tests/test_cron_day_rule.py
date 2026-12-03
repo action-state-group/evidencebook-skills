@@ -24,8 +24,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from case_shelf import judge_pin_digest, read_shelf  # noqa: E402
 SPEC = ROOT / "packs" / "tau2-airline-policy" / "compiled" / "compiled.json"
 JUDGE = f"{sys.executable} {ROOT / 'tests' / 'stub_judge.py'}"
 
@@ -70,8 +73,8 @@ class DayRule(unittest.TestCase):
     def shelf(self):
         return json.loads(self.state.read_text())
 
-    def run_script(self, script, now, *args, code=0):
-        env = dict(os.environ, FAKE_SHELF=str(self.state), FAKE_NOW=now)
+    def run_script(self, script, now, *args, code=0, fail=""):
+        env = dict(os.environ, FAKE_SHELF=str(self.state), FAKE_NOW=now, FAKE_FAIL=fail)
         proc = subprocess.run([sys.executable, str(ROOT / "scripts" / script), "--profile", "p", "--spec", str(SPEC),
                                "--capsulectl", self.ctl, "--out", str(self.tmp / "runs"), *args],
                               capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
@@ -181,6 +184,109 @@ class DayRule(unittest.TestCase):
             self.assertEqual((after["record_id"], after["window"]), (before["record_id"], before["window"]))
             self.assertTrue(after["already_closed"])
             self.assertTrue(pathlib.Path(after["bundle"]).exists())
+
+
+    def test_a_bundle_file_of_another_close_is_replaced_not_handed_over(self):
+        first = self.daily(IMPORTED, f"{NEXT}T01:00:00Z")
+        a, b = first["closes"]
+        pathlib.Path(b["bundle"]).write_text(pathlib.Path(a["bundle"]).read_text())
+        again = self.daily(IMPORTED, f"{NEXT}T02:00:00Z")
+        for close in again["closes"]:
+            self.assertEqual(json.loads(pathlib.Path(close["bundle"]).read_text())["root"], close["record_id"])
+
+    def test_a_shelf_over_the_case_set_limit_says_it_must_change(self):
+        run = self.run_script("run_daily.py", f"{NEXT}T01:00:00Z", "--judge-cmd", JUDGE, "--judge-model-id",
+                              "stub-judge/0", "--date", IMPORTED, code=2, fail="seal-size")
+        self.assertIn("cannot run on this profile until the shelf is changed", run["evidence_unavailable"])
+        self.assertIn("nothing was judged or closed", run["evidence_unavailable"])
+        self.assertEqual(self.reports_of(self.current), [])
+
+    def test_a_case_that_outgrows_its_record_at_the_closing_seal_completes_the_day_and_says_so(self):
+        run = self.run_script("run_daily.py", f"{NEXT}T01:00:00Z", "--judge-cmd", JUDGE, "--judge-model-id",
+                              "stub-judge/0", "--date", IMPORTED, fail="closing-seal-case-size")
+        self.assertEqual(run["reports_new"], 1)
+        self.assertEqual(len(run["closes"]), 2)
+        self.assertIn("This run's reports and Closes are sealed", run["shelf_over_limit"])
+        self.assertIn("cannot run on this profile until the shelf is changed", run["shelf_over_limit"])
+        # The next run is refused at its first seal, saying the same.
+        again = self.run_script("run_daily.py", f"{NEXT}T02:00:00Z", "--judge-cmd", JUDGE, "--judge-model-id",
+                                "stub-judge/0", "--date", IMPORTED, code=2, fail="closing-seal-case-size")
+        self.assertIn("cannot run on this profile until the shelf is changed", again["evidence_unavailable"])
+
+    def test_a_shelf_that_cannot_be_listed_stops_the_day(self):
+        run = self.run_script("run_daily.py", f"{NEXT}T01:00:00Z", "--judge-cmd", JUDGE, "--judge-model-id",
+                              "stub-judge/0", "--date", IMPORTED, code=2, fail="case-list")
+        self.assertIn("book", run["evidence_unavailable"])
+        self.assertNotIn("closes", run)
+        self.assertEqual(self.shelf()["seals"], 0)
+
+    def test_a_report_that_cannot_be_read_stops_the_week_instead_of_shrinking_it(self):
+        self.daily(HISTORICAL, f"{NEXT}T01:00:00Z")
+        (report,) = self.reports_of(self.historical)
+        run = self.run_script("run_weekly.py", f"{NEXT}T03:00:00Z", "--date", HISTORICAL, code=2,
+                              fail=f"get:{report['capsule_id']}")
+        self.assertIn("get failed", run["evidence_unavailable"])
+        self.assertFalse([r for r in self.shelf()["profile_book"]
+                          if r["body"].get("record_type") == "sample-manifest/v1"], "a sample was drawn")
+
+    def test_a_report_stamped_with_its_runs_date_is_read_on_its_cases_day(self):
+        # Before #833 run_case_set.py stamped a report with the run's --date. Readers place it on its case's
+        # day, so a re-run reuses it, and the rollup groups and reruns it on that day.
+        self.daily(HISTORICAL, f"{NEXT}T01:00:00Z")
+        state = self.shelf()
+        (stored,) = [r for r in state["books"][self.historical] if "evaluation-report" in r["action_id"]]
+        stored["body"]["period"] = f"day:{NEXT}"
+        self.state.write_text(json.dumps(state))
+        with mock.patch.dict(os.environ, FAKE_SHELF=str(self.state), FAKE_NOW=f"{NEXT}T02:00:00Z"):
+            _, shelf = read_shelf(self.ctl, "p", strict=False)
+        (case,) = [c for c in shelf if c.book_case == self.historical]
+        (report,) = [b for i, b in case.bodies if i == stored["capsule_id"]]
+        self.assertEqual(report["period"], f"day:{HISTORICAL}")
+        self.assertEqual(self.daily(HISTORICAL, f"{NEXT}T03:00:00Z")["reports_new"], 0)
+
+    def test_run_case_set_reuse_only_refuses_a_case_no_daily_run_judged(self):
+        self.daily(HISTORICAL, f"{NEXT}T01:00:00Z")
+        state = self.shelf()
+        late, records = ticket(3, HISTORICAL, NEXT)  # imported after the daily run for its day
+        state["books"][late] = records
+        self.state.write_text(json.dumps(state))
+        env = dict(os.environ, FAKE_SHELF=str(self.state), FAKE_NOW=f"{NEXT}T05:00:00Z")
+        proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_case_set.py"), "--profile", "p",
+                               "--spec", str(SPEC), "--capsulectl", self.ctl, "--out", str(self.tmp / "set"),
+                               "--date", HISTORICAL, "--generated-at", f"{HISTORICAL}T23:59:59Z",
+                               "--holder-checkpoint-key", "ab" * 32, "--from", HISTORICAL, "--to", HISTORICAL,
+                               "--judge-cmd", JUDGE, "--judge-model-id", "stub-judge/0", "--reuse-only"],
+                              capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn(f"--reuse-only judges nothing; run scripts/run_daily.py --date {HISTORICAL}", proc.stdout + proc.stderr)
+        self.assertEqual([r for r in self.shelf()["books"][late] if "evaluation-report" in r["action_id"]], [])
+
+
+class CaseList(unittest.TestCase):
+    def test_only_a_cases_array_is_a_shelf(self):
+        import capsulectl_calls
+        for answer in ({}, {"cases": None}, {"cases": {}}, None, []):
+            with mock.patch.object(capsulectl_calls, "run", lambda *a, answer=answer, **k: answer):
+                with self.assertRaises(capsulectl_calls.EvidenceUnavailable, msg=repr(answer)):
+                    capsulectl_calls.case_books("ctl", "p")
+        with mock.patch.object(capsulectl_calls, "run", lambda *a, **k: {"cases": []}):
+            self.assertEqual(capsulectl_calls.case_books("ctl", "p"), [])
+
+
+class JudgePinFile(unittest.TestCase):
+    def test_each_call_writes_its_own_pin_file_and_leaves_none(self):
+        work = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work, ignore_errors=True)
+        seen = []
+        def fake_run(ctl, *args):
+            seen.append(args[2])
+            return {"judge_pin_digest": hashlib.sha256(pathlib.Path(args[2]).read_bytes()).hexdigest()}
+        with mock.patch("case_shelf.run", fake_run):
+            a = judge_pin_digest("ctl", {"pack": "a"}, work)
+            b = judge_pin_digest("ctl", {"pack": "b"}, work)
+        self.assertNotEqual(a, b)
+        self.assertNotEqual(seen[0], seen[1])
+        self.assertEqual(list(work.iterdir()), [])
 
 
 class CloseFolders(unittest.TestCase):

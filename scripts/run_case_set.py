@@ -72,10 +72,10 @@ from rollup import (RollupError, all_criteria_from_clauses, informational_from_c
 from rollup_day import (clause_tiers, day_document, granted_out_of_scope, group_reports,  # noqa: E402
                         report_determinations, report_gate_records, require_pin_for_judged_clauses)
 from clause_report import is_clause_report  # noqa: E402
-from run_daily import build_report, case_answers, judge_reference_files  # noqa: E402
+from run_daily import build_report, case_answers, effective_tier, judge_reference_files  # noqa: E402
 # The shelf reader every script shares; its names stay importable from here.
 from case_shelf import (REPORT_ACTION, ShelfCase, _first_source_times, _utc_day, bundle_of,  # noqa: E402,F401
-                        case_day, committed_days, read_case, read_shelf, seal_set, shelf_lock)
+                        case_day, committed_days, judge_pin_digest, read_case, read_shelf, seal_set, shelf_lock)
 
 DEFAULT_JUDGE_CMD = f"python3 {REPO_ROOT / 'scripts' / 'judges' / 'jev_judge.py'}"
 DEVELOPER = "evidencebook-skills/run-case-set"
@@ -285,13 +285,13 @@ def effective_model_id(spec, args):
 
 def collect(ctl, args, spec, work):
     """Steps 1-3: read the shelf, judge what is not judged, seal the set. Returns
-    (final seal result, {report case id: case_bundle record id}, all report bodies, the judge pin, each
-    case's day, how many reports this run sealed)."""
+    (final seal result, {report case id: case_bundle record id}, all report bodies, the judge pin, its pin
+    input, each case's day, how many reports this run sealed). With --reuse-only a case that lacks a current
+    report is refused, naming its day, instead of judged."""
     switches = spec.get("switches") or {}
     judge_model_id = effective_model_id(spec, args)
     pin_input = build_pin_input(spec, REPO_ROOT, judge_model_id, describe_judge(args.judge_cmd, args.judge_timeout))
-    (work / "judge-pin.json").write_text(json.dumps(pin_input))
-    pin = run(ctl, "judge", "pin", str(work / "judge-pin.json"))["judge_pin_digest"]
+    pin = judge_pin_digest(ctl, pin_input, work)
     require_pin_for_judged_clauses(spec, pin)
     operator = run(ctl, "profile", "show", args.profile)["Operator"]
 
@@ -305,6 +305,15 @@ def collect(ctl, args, spec, work):
             raise EvidenceUnavailable(f"two case books are the same case {report_case_id!r}")
         book_case_of[report_case_id] = case.book_case
         days[report_case_id] = case.day
+        if args.reuse_only:
+            have = current_reports(case.bodies, spec["contract"], pin, spec.get("pack_source_digest"),
+                                   report_case_id, case.conv_id)
+            missing = [c["id"] for c in spec["clauses"]
+                       if c["id"] not in have and effective_tier(c, switches) in ("judged", "recomputed")]
+            if missing:
+                raise EvidenceUnavailable(
+                    f"case {case.book_case} (day {case.day}) has no current report for {', '.join(missing)}: "
+                    f"--reuse-only judges nothing; run scripts/run_daily.py --date {case.day} first")
         # Each report says the day its case belongs to (its first source row), never the run's --date, so the
         # daily run and this script seal the same report for a case (#833).
         new = judge_case(ctl, args.profile, case.book_case, case.conv_id, case.conv, case.bodies, spec, switches,
@@ -315,7 +324,7 @@ def collect(ctl, args, spec, work):
         sealed += len(new)
     final = seal_set(ctl, args.profile, args.cases, args.payloads, args.period)
     records = {cid: next(e["record"] for e in final["cases"] if e["case"] == book) for cid, book in book_case_of.items()}
-    return final, records, all_bodies, pin, days, sealed
+    return final, records, all_bodies, pin, pin_input, days, sealed
 
 
 def build_document(spec, args, final, records, bodies, pin, pin_input):
@@ -484,6 +493,9 @@ def main(argv):
     ap.add_argument("--to", dest="period_to", default=None, metavar="YYYY-MM-DD",
                     help="with --from: only the cases whose first source row is on or before this UTC date; the "
                          "report states the period and its calendar spans it")
+    ap.add_argument("--reuse-only", action="store_true",
+                    help="judge nothing: refuse a case with a clause no current report covers, naming the day whose "
+                         "scripts/run_daily.py run judges it (scripts/report.sh, after its daily runs)")
     ap.add_argument("--seal", action="store_true",
                     help="grade 2 (sealed and checked): `book report build --seal`, then `book report check` must "
                          "say the page matches with the evidence VALID before the page reaches --out")
@@ -526,9 +538,9 @@ def main(argv):
             return 0
         spec = json.loads(args.spec.read_text())
         with shelf_lock(args.profile):  # no other run judges these books between our read and our publish
-            final, records, bodies, pin, days, sealed = collect(args.capsulectl, args, spec, work)
+            final, records, bodies, pin, pin_input, days, sealed = collect(args.capsulectl, args, spec, work)
         log.update(case_set=final["set"], cases=len(records), judge_pin_digest=pin, reports_new=sealed)
-        document, skipped = build_document(spec, args, final, records, bodies, pin, json.loads((work / "judge-pin.json").read_text()))
+        document, skipped = build_document(spec, args, final, records, bodies, pin, pin_input)
         log["cases_skipped"] = skipped
         plan = calendar(args.capsulectl, args, spec, document, days, work, final["set"])
         log["calendar"] = "rows appended" if plan else "none (no calendar view declared, or no `book record append`)"

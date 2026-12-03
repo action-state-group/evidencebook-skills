@@ -18,8 +18,10 @@ profile whose case shelf holds one case book per support ticket (`book backfill 
 `book case publish --case` for each conversation). [`../../scripts/run_daily.py`](../../scripts/run_daily.py)
 performs exactly the steps below for one day; `tests/fresh_env.sh` and `tests/fresh_env_outcomes.sh` run it
 end to end on case books, and `tests/test_cron_day_rule.py` shows the day rule below with a ticket imported
-long after its day. Still pending: the `capsulectl-engine` plugin, so a contract with a
-`tier: recomputed` clause cannot run yet (the tau2 demo contract has none).
+long after its day. Still pending: the `capsulectl-engine` plugin. Until it exists, a `tier: recomputed`
+clause runs through the deterministic checker `run_daily.py` registers for its id (`RECOMPUTE_CHECKS`), as
+the airline pack's `within_fare_rules` does in `tests/fresh_env_outcomes.sh`; a recomputed clause with no
+registered checker stops the run.
 
 **The day rule.** A case belongs to the UTC day of its first source row (the day `book case set seal
 --from/--to` selects it by), whenever it was imported. The run for day D judges the cases of D, and each
@@ -29,10 +31,14 @@ imported. A Close covers what its book committed in its period, by commit time.
 
 ## Verbs this skill may call, and nothing else
 
+- `book case list` — whether the profile has a case shelf at all: an empty shelf is a day with no
+  cases, and an error stops the run (never read as an empty shelf).
 - `book case set seal --cases all --payloads none` then `get --capsule-id` — read the shelf: one
   `case_bundle` per case book (record headers only, the conversation withheld by digest), and each
   record's payload by its own id. The whole shelf is read once, before anything is judged, and the
-  day's cases are the books whose first source row is on the day. A book of the day with no
+  day's cases are the books whose first source row is on the day. A shelf whose case bundles
+  exceed what one case set holds (capsulectl's limit) is refused here, before anything is judged,
+  and stays refused until the shelf is changed: the run says so. A book of the day with no
   conversation Capsule yet (an import still running) is named in the run's log and not judged.
   The seal writes a new `case_bundle` only for a book that changed since its last one; the run
   seals the same selection once more at its end, so a re-run finds every bundle current. Re-running
@@ -42,10 +48,11 @@ imported. A Close covers what its book committed in its period, by commit time.
   id per slot (`rollup_day`, and the weekly frame).
 - `get` / `verify --capsule FILE` — resolve and authenticate each case before acting on
   it (`get --raw --output FILE`, then `verify`). Never act on an unverified record.
-- `plugin ls` then `capsulectl-engine fold run --clause ID --profile NAME` (plugin, not
-  built yet) — for every clause this contract marked `tier: recomputed`, run the
-  registered fold. No model runs for these clauses; the fold's own verdict
-  (`established`/`failed`/`not present`) is final.
+- No capsulectl verb, for now — for every clause this contract marked `tier: recomputed`, run
+  the deterministic checker `run_daily.py` registers for its id (`RECOMPUTE_CHECKS`); a clause
+  with none stops the run. No model runs for these clauses; the checker's verdict is final.
+  When the `capsulectl-engine` plugin exists, `plugin ls` then `capsulectl-engine fold run
+  --clause ID --profile NAME` takes this step's place.
 - `judge pin FILE` — resolve the pinned judge (model id, prompt digest, axes digest,
   sampling) before judging anything. A day's judgments all cite the same pin; a pin that
   changed mid-day is a compile-time error, not something this skill silently absorbs.

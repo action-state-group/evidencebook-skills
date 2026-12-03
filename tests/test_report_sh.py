@@ -93,11 +93,19 @@ elif argv[:3] == ["book", "record", "append"]:
             f.write(json.dumps(argv) + "\n")
         print(json.dumps({"record_id": f"r{n}", "seq": n, "book_id": "book-1", "already_recorded": False}))
 elif argv[:3] == ["book", "case", "list"]:
-    if not os.environ.get("STUB_CASE_BOOKS"):
-        sys.exit("unknown command")  # a profile with no case shelf, as a capsulectl without the verb answers
-    print(json.dumps({"cases": [{"case": c} for c in os.environ["STUB_CASE_BOOKS"].split(",")]}))
+    if os.environ.get("STUB_CASE_LIST_FAILS"):
+        sys.exit("store cannot be opened")
+    if os.environ.get("STUB_CASE_LIST_ANSWER"):
+        print(os.environ["STUB_CASE_LIST_ANSWER"])
+        sys.exit(0)
+    # A profile with no case shelf: the verb answers an empty list, as capsulectl does.
+    print(json.dumps({"cases": [{"case": c} for c in filter(None, os.environ.get("STUB_CASE_BOOKS", "").split(","))]}))
 elif argv[:2] == ["profile", "show"]:
-    print(json.dumps({"Checkpoint": {"TrustedKeys": os.environ.get("STUB_TRUSTED", "cd" * 32).split(",")}}))
+    signing = {"File": "/seeds/checkpoint.seed"} if os.environ.get("STUB_SIGNER") else {"Env": "CHECKPOINT_SEED"}
+    print(json.dumps({"Checkpoint": {"Signing": signing,
+                                     "TrustedKeys": os.environ.get("STUB_TRUSTED", "cd" * 32).split(",")}}))
+elif argv[:2] == ["key", "show-public"]:
+    print(json.dumps({"public_key": os.environ["STUB_SIGNER"]}))
 elif argv[:3] == ["cll", "checkpoint", "create"]:
     print("{}")
 elif argv[:1] == ["disclose"]:
@@ -197,6 +205,7 @@ class ReportShJudgedPath(unittest.TestCase):
                                  "--judge-backend": "mock", "--judge-model-id": "jev-1.13.0",
                                  "--period-label": "2026-10-01 to 2026-10-02", "--title": "T"})
         self.assertIn("--seal", argv)
+        self.assertIn("--reuse-only", argv)
         # Not given, so run_case_set.py's own default judge command, the one run_daily.py was given.
         self.assertNotIn("--judge-cmd", argv)
         self.assertEqual((self.tmp / "report.html").read_text(), "<html>case set</html>")
@@ -208,13 +217,49 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertIn("do not apply to a report over case books", proc.stderr + proc.stdout)
         proc = self.run_report("--date", "2026-10-01", env_extra=dict(books, STUB_TRUSTED=f"{'cd' * 32},{'ef' * 32}"))
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("--holder-checkpoint-key", proc.stderr + proc.stdout)
-        self.assertEqual(self.calls("run_case_set"), [])
-        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ab" * 32,
+        self.assertIn("trusts more than one", proc.stderr + proc.stdout)
+        # Both refused before a day is judged: a judge is never paid for a report that cannot be built.
+        self.assertFalse(self.log.exists() and self.calls("run_daily"), "refused only after judging")
+        self.assertFalse(self.log.exists() and self.calls("run_case_set"))
+        # A signer given by environment variable and two trusted keys: even a trusted key is refused, since
+        # which one signs is unknown here.
+        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ef" * 32,
                                env_extra=dict(books, STUB_TRUSTED=f"{'cd' * 32},{'ef' * 32}"))
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("trusts more than one", proc.stderr + proc.stdout)
+        # One trusted key: a key that is not it (a typo) is refused, before judging too.
+        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ab" * 32, env_extra=books)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("is not the one checkpoint key profile p trusts", proc.stderr + proc.stdout)
+        self.assertFalse(self.log.exists() and self.calls("run_daily"), "refused only after judging")
+        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "cd" * 32, env_extra=books)
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         (call,) = self.calls("run_case_set")
-        self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "ab" * 32)
+        self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "cd" * 32)
+
+    def test_the_holder_key_is_the_profiles_checkpoint_signer(self):
+        books = {"STUB_CASE_BOOKS": "urn:a", "STUB_TRUSTED": f"{'cd' * 32},{'ef' * 32}", "STUB_SIGNER": "cd" * 32}
+        # A key the profile trusts but does not sign with is refused before a day is judged.
+        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ef" * 32, env_extra=books)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("is not the key profile p signs its checkpoints with", proc.stderr + proc.stdout)
+        self.assertFalse(self.log.exists() and self.calls("run_daily"), "refused only after judging")
+        # Not given: the signer's key, though the profile trusts two.
+        proc = self.run_report("--date", "2026-10-01", env_extra=books)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        (call,) = self.calls("run_case_set")
+        self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "cd" * 32)
+
+    def test_a_shelf_that_cannot_be_read_stops_before_any_judging(self):
+        proc = self.run_report("--date", "2026-10-01", env_extra={"STUB_CASE_LIST_FAILS": "1"})
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("book case list failed", proc.stderr + proc.stdout)
+        self.assertFalse(self.log.exists() and self.calls("run_daily"), "a failed shelf read was taken for no shelf")
+        for answer in ("{}", '{"cases": null}', '{"cases": {}}'):
+            proc = self.run_report("--date", "2026-10-01", env_extra={"STUB_CASE_LIST_ANSWER": answer})
+            self.assertNotEqual(proc.returncode, 0, answer)
+            self.assertIn("book case list failed", proc.stderr + proc.stdout)
+            self.assertFalse(self.log.exists() and self.calls("run_daily"), answer)
 
     def test_a_two_day_book_reports_only_the_day_asked_for(self):
         proc = self.run_report("--date", "2026-10-02")

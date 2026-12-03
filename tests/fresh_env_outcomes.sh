@@ -179,19 +179,23 @@ for bundle in $(jq -r '.closes[].bundle' "$work/daily.json") "$work/case-bundles
 done
 printf '%s Close bundles and %s case bundles: graph_closure, interval_coverage, per_record_membership pass\n' "$CASES" "$CASES"
 
-step "report.sh's judged path over $day: it reads the judgments the daily run sealed, judges nothing, and seals the page"
+# The range starts a day earlier, a day no case falls on: an empty day inside a reported range.
+prev=$(python3 -c 'import datetime as d, sys; print(d.date.fromisoformat(sys.argv[1]) - d.timedelta(days=1))' "$day")
+step "report.sh's judged path over $prev to $day: it reads the judgments the daily run sealed, judges nothing, and seals the page"
 # The same judge command, backend and model id as the daily run, so the same pin: report.sh adds the mock
 # backend's note to the model id itself.
-scripts/report.sh --spec "$SPEC" --profile tau2 --date "$day" --capsulectl "$CTL" --judge-cmd "$JUDGE" \
+scripts/report.sh --spec "$SPEC" --profile tau2 --date "$prev" --to "$day" --capsulectl "$CTL" --judge-cmd "$JUDGE" \
   --judge-model-id "${MODEL% (mock backend*}" --judge-backend mock --work "$work/report-runs" --seal --out "$work/report.html" \
   >"$work/report.log" 2>&1 || { cat "$work/report.log"; fail "report.sh did not build the page"; }
 run_dir=$work/report-runs/last-run
 jq -e '.reports_new == 0' "$run_dir/runs/day-$day/run.json" >/dev/null || fail "report.sh's daily run judged again what the daily run had judged"
+jq -e '.cases == 0 and .reports == [] and .closes == []' "$run_dir/runs/day-$prev/run.json" >/dev/null \
+  || fail "report.sh's daily run for the empty day $prev found cases or Closes: $(jq -c . "$run_dir/runs/day-$prev/run.json")"
 diff <(jq -c '.reports | sort' "$work/daily.json") <(jq -c '.reports | sort' "$run_dir/runs/day-$day/run.json") >/dev/null \
   || fail "report.sh's daily run read other reports than the daily run sealed"
 # The Result: run_case_set.py over the day, citing each case through its case_bundle, under the daily run's pin.
-jq -e --argjson n "$CASES" --arg pin "$(jq -r .judge_pin_digest "$work/daily.json")" --arg day "$day" \
-  '.reports_new == 0 and .cases == $n and .judge_pin_digest == $pin and .selection.period == [$day, $day]' \
+jq -e --argjson n "$CASES" --arg pin "$(jq -r .judge_pin_digest "$work/daily.json")" --arg day "$day" --arg prev "$prev" \
+  '.reports_new == 0 and .cases == $n and .judge_pin_digest == $pin and .selection.period == [$prev, $day]' \
   "$run_dir/case-set.json" >/dev/null || fail "run_case_set.py did not report the day's $CASES cases under the daily run's pin with nothing judged: $(jq -c . "$run_dir/case-set.json")"
 # With nothing judged under the same pin, the Result rests on the reports the daily run sealed; it cites each
 # case through its case_bundle (which holds those reports), one per case.
@@ -204,7 +208,39 @@ print(f"the sealed Result cites {n} case bundles, one per case")
 PYEOF
 grep -q 'sealed and checked' "$work/report.log" || fail "the page was not checked against the book"
 [[ -s "$work/report.html" ]] || fail "no page handed over"
+# The page handed over at --out, checked against the seal the book holds.
+"$CTL" book report check --profile tau2 --page "$work/report.html" >"$work/report-check.json" \
+  || fail "the page report.sh handed over does not check against the book: $(cat "$work/report-check.json")"
 printf 'report.sh: page sealed and checked (%s bytes), judging nothing new\n' "$(wc -c <"$work/report.html" | tr -d ' ')"
+
+# Two populated days with an empty one between, in a profile of their own: report.sh judges each day in its daily
+# run, and the one Result cites the cases of both.
+first=$(python3 -c 'import datetime as d, sys; print(d.date.fromisoformat(sys.argv[1]) - d.timedelta(days=2))' "$day")
+step "report.sh over $first to $day, a ticket on $first and on $day and none on $prev"
+profile range
+mkdir -p "$work/range-import"
+tau2_pass "$CTL" range "$RESULTS" "$work/range-import" --tasks "$(tau2_tasks "$RESULTS" 2)" --replay-from "$first" --replay-step-days 2
+tau2_publish "$CTL" range "$work/range-import"
+scripts/report.sh --spec "$SPEC" --profile range --date "$first" --to "$day" --capsulectl "$CTL" --judge-cmd "$JUDGE" \
+  --judge-model-id "${MODEL% (mock backend*}" --judge-backend mock --work "$work/range-runs" --seal --out "$work/range.html" \
+  >"$work/range.log" 2>&1 || { cat "$work/range.log"; fail "report.sh did not build the page over two populated days"; }
+range_dir=$work/range-runs/last-run
+for d in "$first" "$day"; do
+  jq -e --argjson n "$CRITERIA" '.cases == 1 and .reports_new == $n' "$range_dir/runs/day-$d/run.json" >/dev/null \
+    || fail "report.sh's daily run for $d did not judge its one case: $(jq -c . "$range_dir/runs/day-$d/run.json")"
+done
+jq -e '.cases == 0 and .reports == []' "$range_dir/runs/day-$prev/run.json" >/dev/null || fail "the empty day $prev found a case"
+jq -e --arg a "$first" --arg b "$day" '.reports_new == 0 and .cases == 2 and .selection.period == [$a, $b]' \
+  "$range_dir/case-set.json" >/dev/null || fail "run_case_set.py did not report both days' cases with nothing judged: $(jq -c . "$range_dir/case-set.json")"
+python3 - "$range_dir/case-set/work/bundle.json" <<'PYEOF' || fail "the range page's bundle does not cite both cases' case_bundles"
+import json, sys
+bundle = json.load(open(sys.argv[1]))
+n = sum((d.get("agent_input") or {}).get("record_type") == "case_bundle" for d in bundle["disclosures"].values())
+assert n == 2, f"{n} case bundles, not 2"
+PYEOF
+"$CTL" book report check --profile range --page "$work/range.html" >"$work/range-check.json" \
+  || fail "the range page does not check against the book: $(cat "$work/range-check.json")"
+printf 'report.sh over %s to %s: one case judged on each populated day, none on %s; the page cites both and checks\n' "$first" "$day" "$prev"
 
 # ---------------------------------------------------------------------------
 # The compiled airline-support-outcomes pack, on a second profile.

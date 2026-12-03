@@ -22,8 +22,9 @@
 #   clock the test sets, in tests/test_cron_day_rule.py.
 # - store init splits a new store by month, and a week Close is taken only inside one window (evidencebook
 #   capsulectl/internal/book/window.go forPeriod). The week this test uses is the last one that has ended; when
-#   it lies inside the current month the weekly Close is sealed and verified, otherwise its refusal is checked
-#   word for word and the sealed path is reported NOT RUN for that date.
+#   it lies inside the current month the weekly Close is sealed and verified, otherwise the run's exit 2 and
+#   capsulectl's refusal (either wording, before and after evidencebook#1275) are checked and the sealed path is
+#   reported NOT RUN for that date.
 set -euo pipefail
 
 CTL=${CAPSULECTL:?set CAPSULECTL to a capsulectl that loads the capsulectl-book plugin}
@@ -196,8 +197,9 @@ if [[ "$week_in_month" == yes ]]; then
     || fail "the week lies in this month's window, yet its Close was not sealed (exit $resumed)"
   weekly_close=sealed
 else
-  # The refusal, word for word: the store's first window is this month's, so an earlier week has no window.
-  [[ "$resumed" -eq 2 ]] && jq -e '.evidence_unavailable | contains("is neither inside the current window")' "$work/weekly.json" >/dev/null \
+  # The refusal: the store's first window is this month's, so an earlier week has no window. Either of
+  # capsulectl's wordings: today's, or the one evidencebook#1275 gives a week across two month windows.
+  [[ "$resumed" -eq 2 ]] && jq -e '.evidence_unavailable | contains("is neither inside the current window") or contains("this store is split by month")' "$work/weekly.json" >/dev/null \
     || fail "the week lies outside this month's window, yet the run did not report capsulectl's refusal (exit $resumed)"
   printf 'weekly Close: refused as expected (%s); the sealed weekly Close is NOT RUN on this date\n' \
     "$(jq -r .evidence_unavailable "$work/weekly.json")"
@@ -221,7 +223,14 @@ for i, c in enumerate(sealed["cases"]):
         if "evidence_record_header" in r:
             print(r["capsule_id"])
 PYEOF
-"$CTL" cll list --profile tau2 --all --limit 1000 | jq -r '.entries[] | select(.record_type == "published_capsule") | .capsule_id' >>"$work/record-ids.txt"
+# The profile book's Capsules: what it published and what this profile sealed itself (the weekly run's
+# manifest, ratings, calibration summary and skill actions are own_capsule entries).
+"$CTL" cll list --profile tau2 --all --limit 1000 \
+  | jq -r '.entries[] | select(.record_type == "published_capsule" or .record_type == "own_capsule") | .capsule_id // empty' \
+  >"$work/profile-ids.txt"
+own=$("$CTL" cll list --profile tau2 --all --limit 1000 | jq '[.entries[] | select(.record_type == "own_capsule")] | length')
+[[ "$own" -gt 0 ]] || fail "the profile book lists no own_capsule entry, yet the weekly run sealed its manifest and ratings there"
+cat "$work/profile-ids.txt" >>"$work/record-ids.txt"
 verified=0
 while read -r id; do
   "$CTL" get --profile tau2 --capsule-id "$id" --raw --output "$work/verify-$id.json" >/dev/null || fail "capsule $id cannot be read"

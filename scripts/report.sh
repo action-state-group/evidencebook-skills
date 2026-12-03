@@ -9,12 +9,14 @@
 # JUDGED path: scripts/run_daily.py (one Jev call per clause per case, mock
 # backend by default) then scripts/rollup_day.py's all-required rollup. On a
 # profile with a case shelf (one case book per ticket) the daily runs are
-# followed by scripts/run_case_set.py over --date..--to instead, which reuses
-# their reports and builds and checks the page itself: a Result over case books
+# followed by scripts/run_case_set.py --reuse-only over --date..--to instead,
+# which reuses their reports and builds and checks the page itself: a Result over case books
 # cites each case through its case_bundle (evidencebook-skills#833). It does not
 # take --attach-input-originals, --wording or --receipts, and its Result carries
-# no calibration claims; --holder-checkpoint-key defaults to the profile's one
-# trusted checkpoint key.
+# no calibration claims; --holder-checkpoint-key defaults to the public key of the
+# profile's checkpoint signing key file, and a different one is refused. These are settled before the first daily run. A profile
+# with no case books gets no new judgment (#755): its report covers the clause
+# reports its own book already holds.
 # The day range is --date alone, --date to --to, or --period week|month|quarter: the
 # calendar-aligned UTC period containing --date (the ISO week Monday to Sunday, the
 # calendar month, the calendar quarter; never rolling). A period not yet ended covers its
@@ -349,6 +351,41 @@ except jev_judge.JudgeError as e:
         || fail "could not resolve the judge route for the sealed model id (its output above says why)"
     fi
   fi
+  # Which way the range is reported, settled before anything is judged or sealed, so a report that cannot be
+  # built is refused before a judge is paid. A store that cannot be read stops here, never read as no shelf.
+  CASE_BOOKS=$("$CAPSULECTL" book case list --profile "$PROFILE" | jq -e '.cases | if type == "array" then length else error("no cases array") end') \
+    || fail "capsulectl book case list failed for profile $PROFILE (its output above says why); nothing was judged"
+  if [[ "$CASE_BOOKS" -gt 0 ]]; then
+    [[ "$ATTACH_ORIGINALS" -eq 0 && -z "$WORDING" && "$RECEIPTS_GIVEN" -eq 0 ]] \
+      || fail "--attach-input-originals, --wording and --receipts do not apply to a report over case books (scripts/run_case_set.py builds it); nothing was judged"
+    # The key the profile signs its checkpoints with now, which the page's case set is anchored to: the
+    # public key of its checkpoint seed file. A signer given inline or by environment variable is not read
+    # (that would put the seed on disk); then the profile must trust exactly one checkpoint key, which is it.
+    CHECKPOINT=$("$CAPSULECTL" profile show "$PROFILE" | jq -c '.Checkpoint') \
+      || fail "capsulectl profile show failed for profile $PROFILE; nothing was judged"
+    SIGNER_FILE=$(jq -r '.Signing.File // empty' <<<"$CHECKPOINT")
+    if [[ -n "$SIGNER_FILE" ]]; then
+      ACTIVE_KEY=$("$CAPSULECTL" key show-public "$SIGNER_FILE" | jq -r '.public_key // empty') && [[ -n "$ACTIVE_KEY" ]] \
+        || fail "could not read the public key of profile $PROFILE's checkpoint signing key; nothing was judged"
+      if [[ -z "$HOLDER_KEY" ]]; then
+        HOLDER_KEY=$ACTIVE_KEY
+      else
+        [[ "$HOLDER_KEY" == "$ACTIVE_KEY" ]] \
+          || fail "--holder-checkpoint-key is not the key profile $PROFILE signs its checkpoints with ($ACTIVE_KEY); nothing was judged"
+      fi
+    else
+      # The signer cannot be read here; only a profile that trusts one checkpoint key says which key it is.
+      ONLY_KEY=$(jq -r '.TrustedKeys // [] | if length == 1 then .[0] else empty end' <<<"$CHECKPOINT")
+      [[ -n "$ONLY_KEY" ]] || fail "profile $PROFILE signs its checkpoints with a key given inline or by environment variable and trusts more than one, so which key the page is anchored to is unknown: give the profile a checkpoint signing key file (--checkpoint-signing-key-file); nothing was judged"
+      [[ -z "$HOLDER_KEY" || "$HOLDER_KEY" == "$ONLY_KEY" ]] \
+        || fail "--holder-checkpoint-key is not the one checkpoint key profile $PROFILE trusts ($ONLY_KEY); nothing was judged"
+      HOLDER_KEY=$ONLY_KEY
+    fi
+  else
+    # Since #755 every backfill writes case books and the daily run judges only those: a profile with none
+    # gets no new judgment, and the rollup below reports the clause reports its own book already holds.
+    printf 'note: profile %s has no case books; the daily runs judge nothing, and the report covers only the clause reports its own book already holds\n' "$PROFILE" >&2
+  fi
   for day in "${DATES[@]}"; do
     step "daily-judge-and-close: $day (JEV_JUDGE_BACKEND=$JEV_JUDGE_BACKEND)"
     python3 "$REPO/scripts/run_daily.py" --profile "$PROFILE" --spec "$SPEC" --capsulectl "$CAPSULECTL" \
@@ -357,18 +394,11 @@ except jev_judge.JudgeError as e:
   done
   # A profile with a case shelf (one case book per ticket, evidencebook#1209): a Result over case books cites
   # each case through its case_bundle, which only scripts/run_case_set.py builds, so it reports the range. It
-  # judges nothing the daily runs above judged (same pin: the same judge command, backend and model id, its
+  # judges nothing (--reuse-only: a case the daily runs above did not judge, such as one imported while they
+  # ran, is refused, naming its day), under the same pin (the same judge command, backend and model id, its
   # mock note added by run_case_set.py's effective_model_id as above), and builds and checks the page
   # (evidencebook-skills#833).
-  CASE_BOOKS=$("$CAPSULECTL" book case list --profile "$PROFILE" 2>/dev/null | jq '.cases | length' 2>/dev/null || echo 0)
-  if [[ "${CASE_BOOKS:-0}" -gt 0 ]]; then
-    [[ "$ATTACH_ORIGINALS" -eq 0 && -z "$WORDING" && "$RECEIPTS_GIVEN" -eq 0 ]] \
-      || fail "--attach-input-originals, --wording and --receipts do not apply to a report over case books (scripts/run_case_set.py builds it)"
-    if [[ -z "$HOLDER_KEY" ]]; then
-      # The profile's own trusted checkpoint key, configured when it was made, not read from any bundle.
-      HOLDER_KEY=$("$CAPSULECTL" profile show "$PROFILE" | jq -r 'if (.Checkpoint.TrustedKeys | length) == 1 then .Checkpoint.TrustedKeys[0] else empty end')
-      [[ -n "$HOLDER_KEY" ]] || fail "profile $PROFILE does not trust exactly one checkpoint key: give --holder-checkpoint-key"
-    fi
+  if [[ "$CASE_BOOKS" -gt 0 ]]; then
     CASE_SET_ARGS=(--judge-backend "$JUDGE_BACKEND" --judge-model-id "$JUDGE_MODEL_ID" --period-label "$PERIOD_LABEL")
     if [[ "$JUDGE_CMD_GIVEN" -eq 1 ]]; then CASE_SET_ARGS+=(--judge-cmd "$JUDGE_CMD"); fi
     if [[ -n "$CARD" ]]; then CASE_SET_ARGS+=(--card "$CARD"); fi
@@ -377,7 +407,7 @@ except jev_judge.JudgeError as e:
     step "run_case_set.py: the case books of ${DATES[0]} to $LAST_DATE, one Result citing each case_bundle"
     python3 "$REPO/scripts/run_case_set.py" --profile "$PROFILE" --spec "$SPEC" --capsulectl "$CAPSULECTL" \
       --from "${DATES[0]}" --to "$LAST_DATE" --date "$LAST_DATE" --generated-at "$GENERATED_AT" \
-      --holder-checkpoint-key "$HOLDER_KEY" --out "$WORK/case-set" "${CASE_SET_ARGS[@]}" >"$WORK/case-set.json" \
+      --holder-checkpoint-key "$HOLDER_KEY" --reuse-only --out "$WORK/case-set" "${CASE_SET_ARGS[@]}" >"$WORK/case-set.json" \
       || { cat "$WORK/case-set.json" >&2; fail "run_case_set.py built no report (its output above says why)"; }
     cat "$WORK/case-set.json"
     [[ -s "$WORK/case-set/report.html" ]] || fail "run_case_set.py handed over no page"

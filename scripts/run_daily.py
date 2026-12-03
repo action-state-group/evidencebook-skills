@@ -81,7 +81,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 from clause_report import CLAUSE_REPORT  # noqa: E402
 from capsulectl_calls import EvidenceUnavailable, case_id_of, run, verify  # noqa: E402
-from case_shelf import read_shelf, shelf_lock  # noqa: E402
+from case_shelf import judge_pin_digest, read_shelf, seal_set, shelf_lock  # noqa: E402
 from judge_pin import DEFAULT_JUDGE_TIMEOUT, describe_judge, pin_input as build_pin_input  # noqa: E402
 from recompute import RECOMPUTE_CHECKS, RECOMPUTE_PRECHECKS, applies_gate  # noqa: E402
 from result_v0 import legacy_ungranted  # noqa: E402
@@ -405,18 +405,47 @@ def close_dir(closes, book_case):
     return closes / f"{safe_filename(book_case)}-{hashlib.sha256(book_case.encode()).hexdigest()[:16]}"
 
 
+# capsulectl's refusals of a shelf that does not fit one case set (evidencebook
+# capsulectl/internal/book/caseset.go): the case bundles together exceed what a reader verifies
+# (tooManyCases), or one case's bundle exceeds what one case_bundle record holds, though headers only.
+SHELF_TOO_LARGE = ("too many cases:", "and one case_bundle record holds at most")
+
+
+def shelf_too_large(error):
+    return any(text in str(error) for text in SHELF_TOO_LARGE)
+SHELF_OVER_LIMIT = ("the daily skill reads the whole case shelf as one case set, headers only, so it cannot run on "
+                    "this profile until the shelf is changed to fit capsulectl's limits (a re-run of the same command "
+                    "is refused the same way)")
+
+
+def _bundle_root(path):
+    """The root record id a Close bundle file states, or None when there is no such readable file."""
+    try:
+        return json.loads(path.read_text()).get("root")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def close_case(ctl, profile, book_case, day, counterparty, folder):
     """`book close --case` for one case book and day. The Close is written as a capsule (close.json) on
     every call, which capsulectl leaves alone when it already holds those bytes; its bundle (bundle.json)
     only while that file is missing, since each bundle commits a disclosure record and a checkpoint. So a
-    run stopped between the two files writes the missing one on the next run, and a repeat writes nothing."""
+    run stopped between the two files writes the missing one on the next run, and a repeat writes nothing.
+    A bundle.json whose root is not this Close's record is replaced, never handed over as its bundle."""
     folder.mkdir(parents=True, exist_ok=True)
     capsule_out, bundle_out = folder / "close.json", folder / "bundle.json"
     args = ["book", "close", "--profile", profile, "--case", book_case, "--period", "day", "--date", str(day),
             "--counterparty", counterparty, "--capsule-out", str(capsule_out)]
-    if not bundle_out.exists():
-        args += ["--bundle-out", str(bundle_out)]
-    closed = run(ctl, *args)
+    closed = run(ctl, *args, *([] if bundle_out.is_file() else ["--bundle-out", str(bundle_out)]))
+    if _bundle_root(bundle_out) != closed["record_id"]:
+        # A bundle.json left by something else (not this Close's: its root is another record) is replaced by
+        # this Close's own, which `book close` writes on a repeat too.
+        if bundle_out.is_file():
+            bundle_out.unlink()
+        run(ctl, *args, "--bundle-out", str(bundle_out))
+        if _bundle_root(bundle_out) != closed["record_id"]:
+            raise EvidenceUnavailable(f"case {book_case}: the bundle capsulectl wrote for Close {closed['record_id']} "
+                                      "does not have it as its root")
     # capsulectl prints the window (from_seq..to_seq of the book; from > to holds no record) only on the
     # call that seals the Close, so it is kept beside the Close's files for a repeat to report.
     window_file = folder / "window.json"
@@ -467,8 +496,7 @@ def main(argv):
         # 1. Resolve the pinned judge before judging anything.
         pin_input = build_pin_input(spec, root, args.judge_model_id,
                                     describe_judge(args.judge_cmd, args.judge_timeout))
-        (work / "judge-pin.json").write_text(json.dumps(pin_input))
-        pin = run(ctl, "judge", "pin", str(work / "judge-pin.json"))["judge_pin_digest"]
+        pin = judge_pin_digest(ctl, pin_input, work)
         log["judge_pin_digest"] = pin
 
         with shelf_lock(profile):
@@ -476,7 +504,12 @@ def main(argv):
             #    the day's Closes need every book's commit days, and a shelf over the bundle size limit stops
             #    the run here, before a judge is paid. The day's cases are the books whose first source row is
             #    on the day (evidencebook's rule, the one `--from/--to` selects by).
-            _, shelf = read_shelf(ctl, profile, "all", "none", None, strict=False)
+            try:
+                _, shelf = read_shelf(ctl, profile, "all", "none", None, strict=False)
+            except EvidenceUnavailable as e:
+                if shelf_too_large(e):
+                    raise EvidenceUnavailable(f"{e}. {SHELF_OVER_LIMIT}; nothing was judged or closed") from e
+                raise
             cases = [c for c in shelf if c.source_day == str(day)]
             log["cases"] = sum(1 for c in cases if c.conv_id)
             # A book of the day with no conversation Capsule yet (still being imported), or one that cannot be
@@ -515,9 +548,17 @@ def main(argv):
             log["closes"] = [close_case(ctl, profile, book_case, day, spec["counterparty"],
                                         close_dir(out / "closes", book_case))
                              for book_case in closes_due(shelf, day)]
-            # The same seal once more: the books changed, so a re-run's read finds every case bundle and the
-            # case_set current and writes nothing.
-            read_shelf(ctl, profile, "all", "none", None, strict=False)
+            # The same seal once more (the seal alone; nothing is read back): the books changed, so a re-run's
+            # read finds every case bundle and the case_set current and writes nothing.
+            if shelf:
+                try:
+                    seal_set(ctl, profile, "all", "none", None)
+                except EvidenceUnavailable as e:
+                    if not shelf_too_large(e):
+                        raise
+                    # This run's reports and Closes are sealed; only the closing seal did not fit. The run is
+                    # done, and says the next one will be refused.
+                    log["shelf_over_limit"] = f"{e}. This run's reports and Closes are sealed. {SHELF_OVER_LIMIT}"
     except (KeyError, TypeError) as e:
         log["evidence_unavailable"] = f"malformed case, report or spec: missing or mistyped {e}"
         print(json.dumps(log, indent=2))

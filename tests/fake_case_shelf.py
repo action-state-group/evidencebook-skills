@@ -53,8 +53,22 @@ def main(argv):
         return out({"Operator": "op"})
     if argv[:2] == ["judge", "pin"]:
         return out({"judge_pin_digest": h(pathlib.Path(argv[2]).read_text())})
+    fail = os.environ.get("FAKE_FAIL", "")
+    if argv[:3] == ["book", "case", "list"] and fail == "case-list":
+        return refuse("store cannot be opened")
+    if argv[:1] == ["get"] and fail == f"get:{opts.get('--capsule-id')}":
+        return refuse("get failed")
     if argv[:3] == ["book", "case", "list"]:
         return out({"cases": [{"case": c, "records": len(b)} for c, b in sorted(st["books"].items())]})
+    if argv[:4] == ["book", "case", "set", "seal"] and fail == "closing-seal-case-size" and st["seals"] >= 1:
+        return refuse("invalid input or profile configuration: case urn:x: its bundle is 9.1 MiB, and one "
+                      "case_bundle record holds at most 8.0 MiB. Nothing was sealed: the case has too many records or "
+                      "too much text; carry headers only with --payloads none")
+    if argv[:4] == ["book", "case", "set", "seal"] and fail == "seal-size":
+        return refuse("invalid input or profile configuration: too many cases: 2 cases take 90 MiB (about 45 MiB "
+                      "each), and a reader verifies at most 64 MiB; at that size about 1 cases fit (the case bundles "
+                      "alone, inside the Result's bundle). Nothing was sealed: seal one person's cases with "
+                      "--cases person=<id>")
     if argv[:4] == ["book", "case", "set", "seal"]:
         cases = []
         for case, book in sorted(st["books"].items()):
@@ -122,7 +136,8 @@ def main(argv):
         def outputs(record_id):  # written on a repeat too, as closeOutputs does after either path
             for flag in ("--capsule-out", "--bundle-out"):
                 if flag in opts:
-                    pathlib.Path(opts[flag]).write_text(json.dumps({"close": record_id}))
+                    # A Close bundle's root is the Close's record id, as capsulectl's is.
+                    pathlib.Path(opts[flag]).write_text(json.dumps({"close": record_id, "root": record_id}))
 
         if key in st["closes"]:
             outputs(st["closes"][key]["record_id"])

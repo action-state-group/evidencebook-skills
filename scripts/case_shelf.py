@@ -16,9 +16,11 @@ import contextlib
 import datetime
 import fcntl
 import hashlib
+import json
 import os
 import pathlib
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from capsulectl_calls import EvidenceUnavailable, case_books, payload, run  # noqa: E402
@@ -43,6 +45,12 @@ def bundle_of(ctl, profile, record_id):
                               f"(sealed without its text, or its payload was purged)")
 
 
+class NotJudgeable(EvidenceUnavailable):
+    """A case book that was read but cannot be judged yet: it holds no conversation, or two, or its
+    conversation states no time (a book still being imported, or one an interrupted pass left so).
+    Any other failure (a `get` or a seal that fails) is not this: it stops the reading."""
+
+
 # Every clause report's ActionID starts with this (its pre-rename word is kept so the identity string does not change).
 REPORT_ACTION = "urn:evidencebook-skills:evaluation-report:"
 
@@ -65,7 +73,7 @@ def read_case(ctl, profile, book_case, bundle):
         elif isinstance(body.get("case"), dict):
             conversations.append((record["capsule_id"], body))
     if len(conversations) != 1:
-        raise EvidenceUnavailable(f"case {book_case}: its book holds {len(conversations)} conversation Capsules, "
+        raise NotJudgeable(f"case {book_case}: its book holds {len(conversations)} conversation Capsules, "
                                   "not one; it cannot be judged")
     conv_id, conv = conversations[0]
     day = case_day(bundle, conv_id)
@@ -114,7 +122,7 @@ def case_day(bundle, conv_id):
             day = _utc_day((record.get("provenance_mode") or {}).get("source_asserted_at") or record.get("timestamp"))
             if day:
                 return day
-    raise EvidenceUnavailable(f"conversation Capsule {conv_id} states no time, so its day on the calendar is unknown")
+    raise NotJudgeable(f"conversation Capsule {conv_id} states no time, so its day on the calendar is unknown")
 
 
 def committed_days(bundle, conv_id):
@@ -173,15 +181,35 @@ def read_shelf(ctl, profile, cases="all", payloads="none", period=None, strict=T
         first = source_day(bundle)
         try:
             conv_id, conv, bodies, day = read_case(ctl, profile, entry["case"], bundle)
-        except EvidenceUnavailable as e:
+        except NotJudgeable as e:
             if strict:
                 raise
             out.append(ShelfCase(entry["case"], entry["record"], None, None, [], first, first,
                                  committed_days(bundle, None), str(e)))
             continue
-        out.append(ShelfCase(entry["case"], entry["record"], conv_id, conv, bodies, first, day,
+        out.append(ShelfCase(entry["case"], entry["record"], conv_id, conv, _on_case_day(bodies, day), first, day,
                              committed_days(bundle, conv_id)))
     return sealed, out
+
+
+def judge_pin_digest(ctl, pin_input, work):
+    """`capsulectl judge pin` over this run's pin input, written to a folder of this call's own under
+    `work`: two runs sharing a work folder (two packs, one --out) never read each other's pin file."""
+    with tempfile.TemporaryDirectory(dir=work, prefix="judge-pin-") as folder:
+        path = pathlib.Path(folder) / "judge-pin.json"
+        path.write_text(json.dumps(pin_input))
+        return run(ctl, "judge", "pin", str(path))["judge_pin_digest"]
+
+
+def _on_case_day(bodies, day):
+    """The case's bodies with each clause report's `period` read as the case's own day. A report sealed
+    before #833 states the day its run was given (run_case_set.py's --date), not its case's day; the
+    stored Capsule keeps that, but every reader groups, deduplicates and reruns it by the case's day, the
+    day its replacement would state (a rollup's rerun command for a run date on which no case falls
+    would judge nothing). A report already on the case's day is the same object."""
+    want = f"day:{day}"
+    return [(i, dict(b, period=want) if is_clause_report(b) and day and b.get("period") != want else b)
+            for i, b in bodies]
 
 
 @contextlib.contextmanager

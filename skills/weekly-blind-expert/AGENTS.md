@@ -27,6 +27,7 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
 
 ## Verbs this skill may call, and nothing else
 
+- `book case list` — whether the profile has a case shelf at all; an error stops the run.
 - `book case set seal --cases all --payloads none` / `get` / `verify --capsule FILE` — resolve
   and authenticate the week's judged `clause-report/v1` records before sampling from them:
   the reports in the case books of the week's days (a case belongs to the UTC day of its first

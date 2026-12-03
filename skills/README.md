@@ -114,7 +114,10 @@ skills end to end on case books (in `scripts/check.sh` and fast.yml's `obligatio
 and `tests/test_cron_day_rule.py` shows the day rule with a ticket imported long after its day.
 
 Still pending: the `capsulectl-engine` plugin (`fold run --clause ID --profile NAME`) for
-`tier: recomputed` clauses, so a contract with such a clause cannot run the daily skill yet.
+`tier: recomputed` clauses. Until it exists the daily skill runs such a clause through the
+checker `scripts/run_daily.py` registers for its id (`RECOMPUTE_CHECKS`), as the airline pack's
+`within_fare_rules` does in `tests/fresh_env_outcomes.sh`; a recomputed clause with no
+registered checker stops the run.
 
 ## Record family — named here, not defined here
 
