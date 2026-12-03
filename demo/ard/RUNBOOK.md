@@ -168,7 +168,7 @@ Only 150 arrived. Dispute the delivery.
 Show my History card.
 ```
 
-**Expect:** 1 deal with "you fell short on 1", plus the operator's 10 sample deals, not counted (or "1 can still be disputed" before the ruling; with a slow witness the card counts only the stamped deals and says how many wait). The reply says the time the card is as of, and its dispute counts as the card prints them. Once Kestrel has kept Maya's dispute, the card's lines also show its "dispute received" time: the card's time is earlier than that, or the card counts the dispute. In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
+**Expect:** 1 deal with "you fell short on 1", plus the operator's 10 sample deals, not counted (or "1 can still be disputed" before the ruling; with a slow witness the card counts only the stamped deals and says how many wait). The reply says the time the card is as of, and its dispute counts as the card prints them. Once Kestrel has kept Maya's dispute, the card's lines also show its "dispute received" time beside the card's own; the card's counts say whether it includes the dispute. In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
 
 Then, in the same window:
 

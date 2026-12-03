@@ -450,3 +450,13 @@ def test_a_sellers_card_shows_only_its_latest_dispute_it_took(tmp_path, monkeypa
     lines = [line for line in out.splitlines() if "dispute received" in line]
     assert lines == [f"  {flow._clock(1_795_000_100)}  {flow.dispute_line('deal-bbbbbbbb00000000')}"], out
     assert "REFUSED" not in out, out
+
+
+def test_a_mark_is_written_whole(tmp_path, monkeypatch):  # Codex, PR round 5: no empty "rejected" mark is ever seen
+    import wire
+    agent = _Agent(tmp_path)
+    (tmp_path / "kestrel").mkdir()
+    seen = []
+    monkeypatch.setattr(wire, "write_atomic", lambda path, data: seen.append((path.name, data)))
+    agent._mark("deal-fedcba9876543210", "dispute", "rejected")
+    assert seen == [("deal-fedcba9876543210.dispute", b"rejected")]
