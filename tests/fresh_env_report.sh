@@ -203,4 +203,14 @@ request=$work/tickets/tau2/requests/task-$(jq -r '.conversations[0].task_id' "$w
   || fail "the ticket's own book did not take its Capsule"
 printf '%s: its Capsule is in its own book\n' "$ticket"
 
+step "the ticket's Capsule reads back through the profile and verifies (DEMO.md D1)"
+capsule=$(jq -r .capsule_id "$work/tickets/published.json")
+"$CTL" get --profile tickets --capsule-id "$capsule" --raw --output "$work/tickets/read-back.json" >/dev/null \
+  || fail "get --profile tickets does not resolve the case book's Capsule $capsule"
+"$CTL" verify --profile tickets --capsule "$work/tickets/read-back.json" >"$work/tickets/read-back-verify.json" \
+  || fail "verify refuses the case book's Capsule: $(cat "$work/tickets/read-back-verify.json")"
+[[ $(jq -r '[.capsule_identity, .producer_signature_and_trust] | join(",")' "$work/tickets/read-back-verify.json") == passed,passed ]] \
+  || fail "the read-back Capsule's identity or signature did not pass: $(cat "$work/tickets/read-back-verify.json")"
+printf '%s: read back by id through the profile, identity and signature pass\n' "$capsule"
+
 printf '\nFRESH-ENV-REPORT: PASS\n'

@@ -241,6 +241,10 @@ capsulectl book case list --profile airlinedemo | jq '.cases | length'
 Expected: `50` case books, each conversation carrying `provenance_mode: backfilled` and its own book's
 `import_batch`. Capsule IDs are content-addressed and include that `imported_at`, so they belong to this import.
 
+**The dates are moved.** tau2 recorded all fifty conversations on one day; the reader moves each by whole
+days onto last month, clock time kept. Each Capsule says so in `provenance.replay` and keeps the original
+time in `provenance.original_recorded_at`.
+
 ---
 
 ## Demo B · read one back — signed & verifiable  *(live)*
@@ -303,13 +307,14 @@ python3 "$EC/scripts/run_case_set.py" --profile airlinedemo --spec "packs/$PACK/
 # (the profile already holds the checkpoint key B1 gave it)
 # the profile's own log holds what B3 sealed there (the case set, the case bundles, the Result,
 # the page seal); B2's conversations are in the case books the case set commits to.
-# NO-WITNESS path: create is LOCAL only (no endpoint configured). B3 already cut one at this size.
+# NO-WITNESS path: create is LOCAL only (no endpoint configured). B3 already cut one at this size,
+# so this create returns B3's checkpoint again.
 capsulectl cll checkpoint create --profile airlinedemo
 # after B3, e.g.: {"checkpoint":534,"indexed_sequence":269,"statement":"<COSE>"}
 # `checkpoint` is the MMR size (2*n - popcount(n)) over the log's leaves, not the entry count.
 ```
 
-*Offline vs witnessed are alternative paths for a given MMR size — don't create the same size twice.*
+*To witness, the next slide appends one entry first, so its create is at a fresh size.*
 
 ---
 
@@ -326,7 +331,10 @@ capsulectl profile update --profile airlinedemo \
   --checkpoint-public-key 39bb654c9dc0afe1c0edef0deffaa69099b8518836c9ba26e0491535840f96b5
 
 # endpoint is now set; this must be the FIRST create at this MMR size: B3 already created
-# one at the current size, so append one entry (`cll append`) first
+# one at the current size, so append one entry first -- task 0's conversation Capsule from B2
+capsulectl get --profile airlinedemo --capsule-id "$(jq -r .capsule_id "$DEMO/tau2/published/task-0.json")" \
+  --raw --output "$DEMO/run/task-0.json"
+capsulectl cll append --profile airlinedemo --capsule "$DEMO/run/task-0.json"   # a Capsule enters a log once
 CP=$(capsulectl cll checkpoint create --profile airlinedemo)       # the ONLY create at this size
 SIZE=$(echo "$CP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["checkpoint"])')
 STMT=$(echo "$CP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["statement"])')   # reused next slide

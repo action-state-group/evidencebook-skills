@@ -1,6 +1,6 @@
 # Terms Packs quick start
 
-You have months of agent logs. This page turns them into evidence books, one per ticket,
+You have months of agent logs. This page turns them into case books, one per ticket,
 defines a Terms Pack, and gives you a report page anyone can
 open offline. Every step here is offline and free: no judge is called, so no
 API key is needed. For a judged report (a pinned judge, Jev, run live), use
@@ -24,7 +24,7 @@ evidencebook have published), and the page uses `main` of this repository,
 which has no release of its own. Every command was last run top to bottom
 on macOS (arm64) against the release named in the status line below.
 
-Status (last run by hand, evidencebook-skills#707, on its branch before merge): 2026-12-01, capsulectl v0.1.3 (capsule-cli 5db6adb, evidencebook af2a845), on macOS arm64, every command of this page typed in order; sections 2 and 4 again on 2026-12-03 (evidencebook-skills#755, on its branch before merge) with capsulectl built from capsule-cli 2929702 and evidencebook a5b2175. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status (last run by hand, evidencebook-skills#707, on its branch before merge): 2026-12-01, capsulectl v0.1.3 (capsule-cli 5db6adb, evidencebook af2a845), on macOS arm64, every command of this page typed in order; sections 2 and 4 again on 2026-12-03 (evidencebook-skills#755, on its branch before merge) in a fresh HOME on capsulectl v0.1.4 (commit f5304e2f) as `demo/quickstart/install_capsulectl.sh` installs it, where the judged airline pack over the same case books also gave a VALID sealed page, and on a capsulectl built from main (capsule-cli 2929702, evidencebook a5b2175) with the same output. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Install
 

@@ -33,7 +33,7 @@ cannot say which release or a checksum fails.
   export PATH="$VENV/bin:$PATH"
   ```
 
-  `EC` is this repo. `VENV` sits outside B1's `$DEMO`, which B1 must find absent.
+  `EC` is this repo. `VENV` sits outside B1's `$DEMO`, which must not exist yet.
 
   (The `capsule-engine` line of `requirements.txt` is the tests' optional extra and is left out: its pinned
   commit asks `capsule-emit` for an extra, `ledger-io`, that `capsule-emit` no longer has, which made pip warn.)
@@ -133,9 +133,13 @@ seals each into its ticket's book. The bound `payload` carries the real
 attribution), a `case` block, and `provenance`. Domain is read from the results
 file; the Capsule's operator/developer are fixed labels.
 
-Every tau2 run was recorded on one day, so the reader spreads the fifty over last
-month, a month that has ended: 0 to 3 a day, the same days for the same seed. Each
-case record says so in words and keeps the original time.
+Every tau2 run was recorded on one day, so the reader moves each of the fifty by whole
+days onto last month, a month that has ended: 0 to 3 a day, the same days for the same
+seed, clock time kept. These dates are not when the runs happened. Each conversation's
+bound payload says so: `provenance.replay` reads, for example, "Replay schedule:
+originally recorded 2025-06-05, moved 514 days onto 2026-11-01, clock time kept. The
+date is the replay schedule's, not when the run happened.", and
+`provenance.original_recorded_at` keeps the original time.
 
 ```sh
 TAU2=~/GitHub/tau2-bench
@@ -305,11 +309,13 @@ enrolled witness key (alongside the checkpoint signing/trusted keys from C1).
 
 A witness delivery is enqueued only by the **first `create` at a given MMR size
 after the endpoint is configured**. B3 and C1 already created a checkpoint offline at
-the log's current size, so to witness, target a *fresh* size: append one more entry
-(`cll append`) before this `create`. With the endpoint configured (C2) and a fresh
-size, deliver by MMR size:
+the log's current size, so to witness, target a *fresh* size: the first two lines below
+append one more entry, the conversation Capsule B2 sealed for task 0, to the profile's
+own log. With the endpoint configured (C2) and a fresh size, deliver by MMR size:
 
 ```sh
+capsulectl get --profile airlinedemo --capsule-id "$(jq -r .capsule_id "$DEMO/tau2/published/task-0.json")" --raw --output "$DEMO/run/task-0.json"
+capsulectl cll append --profile airlinedemo --capsule "$DEMO/run/task-0.json"
 CP=$(capsulectl cll checkpoint create --profile airlinedemo)
 SIZE=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['checkpoint'])")
 STMT=$(echo "$CP" | python3 -c "import sys,json;print(json.load(sys.stdin)['statement'])")
@@ -317,7 +323,9 @@ capsulectl cll checkpoint publish --profile airlinedemo --checkpoint "$SIZE"
 capsulectl cll checkpoint status  --profile airlinedemo --checkpoint "$SIZE"
 ```
 
-The `create` is the only one at this size, and `$STMT` is reused in C4. `status` answers
+A Capsule enters a log once: a second `cll append` of the same Capsule adds nothing and
+the size stays, so to witness again later, append another task's Capsule (`task-1.json`,
+and so on). The `create` is the only one at this size, and `$STMT` is reused in C4. `status` answers
 `{"state":"verified","receipt":{...}}` (`pending` or `failed` otherwise).
 
 `--checkpoint` is the MMR size (not the entry count). On `publish` the witness
