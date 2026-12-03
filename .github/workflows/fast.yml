@@ -227,12 +227,13 @@ jobs:
   obligations-report:
     # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh): tau2 conversations
     # spread over the last ended month go into case books, run_case_set.py judges that month's cases with the
-    # mock judge into one Result and page, and headless Chrome shows its finding rows; then
+    # mock judge into one Result and page, and headless Chrome shows its finding rows; both cron skills and
+    # report.sh's judged path end to end on case books (tests/fresh_env.sh, tests/fresh_env_outcomes.sh, #833); then
     # demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh). capsulectl and capsulectl-book
     # are built from capsule-cli's and evidencebook's current main (evidencebook-skills#513), so a change to the
     # case-book format shows here first.
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -269,6 +270,14 @@ jobs:
         run: |
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
             bash tests/fresh_env_obligations.sh
+      - name: both cron skills on case books (daily judge and Close, weekly blind sample and calibration)
+        run: |
+          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
+            bash tests/fresh_env.sh
+      - name: rubric v3.2 at 50 cases, the airline pack's paths and report.sh's judged path, on case books
+        run: |
+          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
+            bash tests/fresh_env_outcomes.sh
       - name: the outcome report guide as written, both packs (case books, run_case_set.py, issued pages)
         run: |
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
