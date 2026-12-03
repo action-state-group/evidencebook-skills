@@ -564,8 +564,8 @@ def human_regrades(ctl, args, spec, document, report_of, pin, days):
             "pairs": sorted(pairs, key=lambda p: (p["claim"], p["rating"])),
             "summaries": summaries, "unpaired_ratings": unpaired,
             "note": {"none": "No blind re-grade of this Result's judged reports is in the searched window.",
-                     "sampled_none_rated": "A weekly sample was drawn; no re-grade of this Result's judged reports is "
-                                           "in the searched window.",
+                     "sampled_none_rated": "A week's re-grades were summarized; none is of this Result's judged "
+                                           "reports in the searched window.",
                      "rated_awaiting_summary": "Re-grades of this Result's judged reports are in the searched window, "
                                                "but no calibration summary of their week carries them yet.",
                      "rated": "Each pair is a judged claim and a person's blind re-grade of the report it rests on."}[state]}

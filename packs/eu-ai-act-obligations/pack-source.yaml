@@ -1889,8 +1889,8 @@ quality_protocol:
     Blind human re-grades through skills/weekly-blind-expert: run_weekly.py
     draws per_stratum reports from each verdict stratum of this pack's judged
     reports; recomputed tests are not sampled, since no judge produced their
-    verdicts. Each report states the re-grades of its judged reports, or
-    that it has none.
+    verdicts. Each Result lists the blind re-grades of its judged reports
+    that it finds in the window it searched, or says it found none.
 
 sample_policy:
   per_stratum: 3
