@@ -383,7 +383,7 @@ def test_a_deal_whose_report_cannot_be_read_stays_none_and_is_logged(maya_page):
     assert any("deal-0000000000000002" in line and "countersign" in line for line in p.logged)
 
 
-def test_a_page_for_the_released_viewer_sends_none_of_the_members_it_refuses(maya_page):
+def test_a_page_for_the_released_viewer_is_sent_none_of_the_main_only_members(maya_page):
     _, got = maya_page({"deal-0000000000000001": STAMP, "deal-0000000000000002": STAMP})
     assert "disputes" not in got and set(got["holder"]) == {"name"}
     assert all("value_band" not in r and "other_side" not in r and "money" in r for r in got["rows"])

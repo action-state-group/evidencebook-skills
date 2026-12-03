@@ -18,13 +18,13 @@ and which were made in this run is said to the view with each row's ``sample`` m
 times come from the party's ``deal list --json``.
 
 The view's row input is used, not its card-page input (drawn from a signed card bundle), by agreement with the
-capsule-viewer lane on #681: the rows members ``sample``, ``result`` and ``both_sides_signed`` need the viewer commit that
-adds them (capsule-viewer main, picked up through ``setup.sh --main``).
+capsule-viewer lane on #681: both a release and a main set-up send the base row members (``sample``, ``result``,
+``both_sides_signed``).
 
 A deal's ``second_signature`` is capsulectl's own countersign stamp for it (the one the receipt says; #641), and a page
-made for capsule-viewer main also carries the owner page's raw members that only a main viewer is given (#627, capsule-viewer
-#692): the seller's site, the dispute counts, each row's value band and the other side's statement, and a named, timed
-check. They go only to a main viewer, so a release set-up keeps drawing as before; the demo passes them to no release script."""
+made for capsule-viewer main (``setup.sh --main``) also carries the owner page's extra raw members (#627, capsule-viewer
+#692): the seller's site, the dispute counts, each row's value band and counterparty, the other side's statement, and a
+named, timed check. The demo sends them only for a main viewer, so a release set-up keeps drawing as before."""
 from __future__ import annotations
 
 import hashlib
@@ -340,8 +340,8 @@ def history_input(deals: list[dict], *, name: str, built_at: str, witnessed: dic
     Sherlock2: Countersigned only from a record naming who countersigned; evidencebook-skills#641).
 
     ``v5`` is the optional members of the owner page that only a capsule-viewer built from main knows (#627, capsule-viewer
-    #692); a caller passes it only for a main viewer, and the model is then the vendored release's own (0.30.0). It carries ``site`` (a seller's own address; the page never infers a demo) and ``disputes``
-    (``{"open", "decided"}``). Raw values only, no words (capsule-viewer#696).
+    #692); the demo passes it only for a main viewer (``card_page``). It carries ``site`` (a seller's own address; the
+    page never infers a demo) and ``disputes`` (``{"open", "decided"}``). Raw values only, no words (capsule-viewer#696).
 
     ``deal_reports`` is capsulectl's own ``deal verify`` result per card entry's deal (:func:`_deal_reports`: True for VALID,
     False for any other verdict; a deal whose copy could not be read is absent). It makes the ``deal_report`` check: ``pass``
@@ -566,7 +566,7 @@ def _sealed_details(p: pt.Party, entries: list[dict], listing: list[dict], sampl
 
 
 def _v5(p: pt.Party, doc: dict, seller: bool) -> dict:
-    """The owner page's members only capsule-viewer main draws (see :func:`history_input`): a seller's demo site, which is
+    """The owner page's members the demo sends only to a main viewer (see :func:`history_input`): a seller's demo site, which is
     its ``.test`` publisher domain (discovery.py), and the dispute counts of the party's own card (``disputes`` received and
     raised: open is no ruling yet, decided is a ruling of any outcome)."""
     rec = doc["records"][0]
