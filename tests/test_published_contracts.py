@@ -54,12 +54,14 @@ class RealContracts(unittest.TestCase):
             self.assertEqual(pc.requirement_dates(ref), {}, ref)
 
     def test_a_wrong_version_of_a_dated_contract_is_refused_never_read_undated(self):
-        for ref in (f"{EU}@0.5.2", f"{EU}@v0.5.1", f"{EU}@0.5.1 ", f"{EU}@", f"{EU}@0.5@1", f"{EU}@@0.5.1"):
+        for ref in (f"{EU}@0.5.2", f"{EU}@v0.5.1"):
             with self.assertRaisesRegex(pc.PublishedContractError, "not published", msg=ref):
                 pc.requirement_dates(ref)
 
     def test_a_ref_that_is_not_id_at_version_is_refused(self):
-        for ref in ("eu-ai-act-obligations", "@0.5.1", "@"):
+        # The schema's contract_ref shape, whether or not any version of the id is published or dated.
+        for ref in ("eu-ai-act-obligations", "@0.5.1", "@", f"{EU}@0.5.1 ", f"{EU}@", f"{EU}@0.5@1", f"{EU}@@0.5.1",
+                    "not-published@1@2", "not published@1", "x@1\n"):
             with self.assertRaisesRegex(pc.PublishedContractError, "is not <id>@<version>", msg=ref):
                 pc.requirement_dates(ref)
 

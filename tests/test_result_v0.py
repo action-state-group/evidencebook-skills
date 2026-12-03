@@ -832,7 +832,7 @@ class MergeAppliesFrom(_Contracts):
         # A malformed ref, or an unpublished version of a dated contract, is refused before the
         # fallback below applies.
         id_ = ref.partition("@")[0]
-        for bad in (f"{id_}@1@2", f"{id_}@2"):
+        for bad in (f"{id_}@1@2", f"{id_}@2", "not-published@1@2"):
             for c in doc["claims"]:
                 c["contract_ref"] = bad
             with self.assertRaisesRegex(RollupError, "not published|<id>@<version>", msg=bad):

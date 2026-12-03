@@ -15,6 +15,8 @@ CONTRACTS_DIR = ROOT / "contracts"
 # Path segments of a published contract's file: no empty, dot or dot-dot
 # segment can escape contracts/.
 _SEGMENT = re.compile(r"\A(?!\.{1,2}\Z)[^/\\\s@]+\Z")
+# The contract_ref shape of the Evidence Result v0 schema (claims[].contract_ref).
+_REF = re.compile(r"\A[^@\s]+@[^@\s]+\Z")
 
 
 class PublishedContractError(ValueError):
@@ -37,9 +39,9 @@ def _dates_of(path):
 
 
 def _dates(ref, root):
-    id_, sep, version = ref.partition("@")  # an id never holds "@" (published_path)
-    if not sep or not id_:
+    if not isinstance(ref, str) or not _REF.match(ref):
         raise PublishedContractError(f"contract_ref {ref!r} is not <id>@<version>")
+    id_, _, version = ref.partition("@")
     try:
         path = published_path(id_, version, root)
     except PublishedContractError:
