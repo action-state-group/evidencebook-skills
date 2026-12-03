@@ -77,11 +77,11 @@ Fail-closed rules, never inferred:
                        in `records[]` but has no entry (or an empty one) in
                        `disclosures`. Every in-scope row: not_evaluable,
                        reason "payload withheld".
-  absence over a       (whole-bundle mode only, after the judge answered) the
-  partly withheld      bundle suppresses a field, or does not carry all its
-  bundle               payloads (payloads_mode other than "all") and some
-                       record's committed payload is not in it: an
-                       out_of_scope answer is recorded
+  absence over a       (after the judge answered) a judged record (the
+  partly withheld      --capsule-id target, or every record of a whole-bundle
+  bundle               run) commits to a payload member the bundle does not
+                       carry (partly_withheld()): an out_of_scope answer is
+                       recorded
                        not_evaluable with reason REASON_ABSENCE_WITHHELD, since
                        the situation may have arisen in a record the judge did
                        not see. Its sidecar still names the answer.
@@ -247,12 +247,13 @@ def check_pack(pack, where):
         if not isinstance(clause.get("check_id"), str) or not clause["check_id"]:
             raise BadInput(f"pack {where!r} carries a clause with no check_id: {clause['id']!r}")
         # select_clauses() reads the effective tier (run_daily.effective_tier)
-        if clause.get("tier") not in pack_compile.TIERS:
+        if not isinstance(clause.get("tier"), str) or clause["tier"] not in pack_compile.TIERS:
             raise BadInput(f"pack {where!r} clause {clause['id']!r} has tier {clause.get('tier')!r}, "
                            f"not one of {sorted(pack_compile.TIERS)}")
         switch = clause.get("tier_switch")
         if switch is not None and not (isinstance(switch, dict) and isinstance(switch.get("flag"), str)
-                                       and switch.get("tier_when_on") in pack_compile.TIERS):
+                                       and isinstance(switch.get("tier_when_on"), str)
+                                       and switch["tier_when_on"] in pack_compile.TIERS):
             raise BadInput(f"pack {where!r} clause {clause['id']!r} has a malformed tier_switch: {switch!r}")
     return pack
 
@@ -400,33 +401,39 @@ def allows_out_of_scope(pack):
 def _committed_members(record):
     """The payload members a record commits to: agent_input and agent_output, each
     where model_attestation.compute_attestation carries its digest (capsule-cli
-    cli/bundle.go committedEligibleMembers)."""
+    cli/bundle.go committedEligibleMembers); None when the record states no
+    compute_attestation, so what it commits to is unknown."""
     attestation = record.get("model_attestation")
     compute = attestation.get("compute_attestation") if isinstance(attestation, dict) else None
     if not isinstance(compute, dict):
-        return []
+        return None
     return [m for m in ("agent_input", "agent_output") if isinstance(compute.get(f"{m}_digest"), str)]
 
 
-def partly_withheld(bundle):
-    """True when some payload material the bundle's records commit to is not in it,
-    so an out_of_scope answer over the rest is not a claim that the situation never
-    arose: a suppressed field (completeness.suppressed_fields, which capsulectl
-    allows beside payloads_mode "all"), or, when payloads_mode is not "all", a
-    record with no payload the judge can read (disclosed_records() leaves it out)
-    or a committed member its disclosure entry lacks. Under "all" with nothing
-    suppressed, capsulectl refuses to emit a bundle missing a committed member, and
-    a record with no disclosure entry has no payload to withhold."""
+def partly_withheld(bundle, capsule_id=None):
+    """True when payload material the judged records commit to is not in the bundle,
+    so an out_of_scope answer over what the judge read is not a claim that the
+    situation never arose. The judged records are the --capsule-id target, or every
+    record of a whole-bundle run. A record withholds when a member it commits to
+    (_committed_members) is missing from its disclosure entry; a record stating no
+    commitments withholds when the bundle suppresses any field, or, when payloads_mode
+    is not "all", when it has no payload the judge can read. Under "all" with
+    nothing suppressed, capsulectl refuses to emit a bundle missing a committed
+    member, and a record with no disclosure entry has nothing to withhold."""
     completeness = completeness_of(bundle)
-    if completeness.get("suppressed_fields"):
-        return True
-    if completeness.get("payloads_mode") == "all":
-        return False
-    readable = disclosed_records(bundle)
-    for r in _bundle_records(bundle):
-        if not (isinstance(r, dict) and r.get("capsule_id") in readable):
-            return True
-        if any(m not in readable[r["capsule_id"]] for m in _committed_members(r)):
+    suppressed = bool(completeness.get("suppressed_fields"))
+    every_payload = completeness.get("payloads_mode") == "all"
+    disclosures = _bundle_disclosures(bundle)
+    records = [r for r in _bundle_records(bundle) if isinstance(r, dict)]
+    if capsule_id:
+        records = [r for r in records if r.get("capsule_id") == capsule_id]
+    for record in records:
+        entry = disclosures.get(record.get("capsule_id")) or {}
+        committed = _committed_members(record)
+        if committed is not None:
+            if any(m not in entry for m in committed):
+                return True
+        elif suppressed or (not every_payload and not entry):
             return True
     return False
 
@@ -583,9 +590,9 @@ def run_judged(pack, bundle, rule_ids, capsule_id, judge_model_id, generated_at,
     answers = dict(answers)
     # What the judge answered, for the sidecar, before an absence is set aside below.
     selection = judged_selection(clauses, {cid: answers[cid]["verdict"] for cid in selected_ids}, allow)
-    if actually_judged and not capsule_id and partly_withheld(bundle):
+    if actually_judged and partly_withheld(bundle, capsule_id):
         # out_of_scope says the situation did not arise in the evaluated subject (Result v0
-        # section 4.2); over a whole bundle with payloads withheld, the judge saw only part of it.
+        # section 4.2); with committed payloads withheld, the judge saw only part of it.
         for cid in selected_ids:
             if answers[cid]["verdict"] == "out_of_scope":
                 answers[cid] = {"verdict": "not_evaluable", "rationale": REASON_ABSENCE_WITHHELD}

@@ -499,6 +499,28 @@ class DisclosedBundleJudged(unittest.TestCase):
         bundle["disclosures"][CAPSULE_ID] = dict(FACTS, agent_output={"status": "done"})
         self.assertEqual(self._absence(bundle)[0], "out_of_scope")
 
+    def test_a_suppression_the_records_do_not_commit_to_hides_nothing(self):
+        # every record of the real deal bundle commits to agent_input only: suppressing
+        # agent_output leaves the evidence whole
+        bundle = real_deal_bundle()
+        bundle["completeness"]["suppressed_fields"] = ["agent_output"]
+        self.assertFalse(judge_bundle.partly_withheld(bundle))
+        bundle["completeness"]["suppressed_fields"] = ["agent_input"]
+        first = bundle["records"][0]["capsule_id"]
+        del bundle["disclosures"][first]["agent_input"]
+        self.assertTrue(judge_bundle.partly_withheld(bundle))
+
+    def test_a_narrowed_run_checks_its_target_record(self):
+        # --capsule-id: the target's output is visible, its committed input is not
+        bundle = disclosed_bundle({"agent_output": {"status": "done"}})
+        bundle["records"][0]["model_attestation"] = {"compute_attestation": {
+            "agent_input_digest": "a" * 64, "agent_output_digest": "b" * 64}}
+        bundle["completeness"]["suppressed_fields"] = ["agent_input"]
+        (claim,) = judged_claims(judge_bundle.run(compiled_pack(), bundle, ["9"], CAPSULE_ID, "jev-1.13.0",
+                                                  GENERATED_AT, backend=fixed_backend("out_of_scope")))
+        self.assertEqual((claim["verdict"], claim["x-rationale"]),
+                         ("not_evaluable", judge_bundle.REASON_ABSENCE_WITHHELD))
+
     def test_judged_claim_cites_the_bundle_record(self):
         pack = compiled_pack()
         document = judge_bundle.run(pack, disclosed_bundle(FACTS), ["9"], None, "jev-1.13.0",
@@ -1249,7 +1271,9 @@ class MalformedInputIsBadInputNotATraceback(unittest.TestCase):
 
     def test_a_clause_without_a_tier_or_with_a_malformed_tier_switch_is_bad_input(self):
         for what, edit in (("tier", lambda c: c.pop("tier")),
-                           ("tier_switch", lambda c: c.update(tier_switch={"flag": "x"}))):
+                           ("tier_switch", lambda c: c.update(tier_switch={"flag": "x"})),
+                           ("tier", lambda c: c.update(tier=["judged"])),
+                           ("tier_switch", lambda c: c.update(tier_switch={"flag": "x", "tier_when_on": {}}))):
             with self.subTest(what):
                 pack = compiled_pack()
                 edit(pack["clauses"][0])
