@@ -404,9 +404,8 @@ been delivered to the live witness for `tau2-airline-20260910`. The retail log
 `tau2-retail-20260909` was the live-executed example (C3 `state=verified`,
 countersigned at witness `tree_size=1063`); git history holds that pinned run.
 Because `publish` appends to a public, append-only log, only run it when you intend a
-permanent public record. If a checkpoint at the current MMR size already exists
-locally, append/observe a new entry before `create` so a fresh witness delivery is
-enqueued.
+permanent public record. A checkpoint already cut offline at the current MMR size
+needs no new entry: C3's `create` queues it for the witness.
 
 ---
 
