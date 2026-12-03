@@ -210,9 +210,10 @@ def _reveal_matches() -> bool:
     request that changed the workflow's ``"false"`` pin would otherwise make
     this scanner print terms. Today the workflow's scan step also discards
     this scanner's stdout and stderr, so a changed pin alone reaches no log;
-    this guard keeps the scanner itself safe for any Actions run whose output
-    is kept (a changed capture, another workflow or step). The only opt-in is
-    a local run.
+    this guard keeps the scanner itself safe for any run with
+    ``GITHUB_ACTIONS=true`` (which GitHub sets on every Actions run) whose
+    output is kept, such as a changed capture or another workflow or step.
+    The opt-in is meant for a local run only.
     """
     if os.environ.get("GITHUB_ACTIONS", "").strip().lower() == "true":
         return False
@@ -259,11 +260,11 @@ def scan(
 
 #: The one line a non-revealing failing run prints. It must not vary with the input.
 WITHHELD_VERDICT = (
-    "NEUTRALITY VIOLATION: reserved vocabulary present. Details are withheld, "
-    "always under GitHub Actions; to see where, run the trusted scanner locally "
-    "(this repository's main, or a pull request's base commit; never an "
-    "untrusted pull request's own copy) with the term list and "
-    "NEUTRALITY_REVEAL=1."
+    "NEUTRALITY VIOLATION: reserved vocabulary present. Details are withheld; to "
+    "see where, run the trusted scanner locally (this repository's main, or a "
+    "pull request's base commit; never an untrusted pull request's own copy) "
+    "with the term list and NEUTRALITY_REVEAL=1, which is refused when "
+    "GITHUB_ACTIONS=true."
 )
 
 
