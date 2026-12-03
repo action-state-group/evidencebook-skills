@@ -363,9 +363,13 @@ except jev_judge.JudgeError as e:
     # (that would put the seed on disk); then the profile must trust exactly one checkpoint key, which is it.
     CHECKPOINT=$("$CAPSULECTL" profile show "$PROFILE" | jq -c '.Checkpoint') \
       || fail "capsulectl profile show failed for profile $PROFILE; nothing was judged"
+    # Keys compared and passed on in lowercase hex: capsulectl reads a configured key in either case
+    # (capsule-cli cli/checkpoint.go, strings.EqualFold), the page's check compares the anchor's lowercase
+    # key id exactly (evidencebook report/caseset.go).
+    HOLDER_KEY=$(printf '%s' "$HOLDER_KEY" | tr '[:upper:]' '[:lower:]')
     SIGNER_FILE=$(jq -r '.Signing.File // empty' <<<"$CHECKPOINT")
     if [[ -n "$SIGNER_FILE" ]]; then
-      ACTIVE_KEY=$("$CAPSULECTL" key show-public "$SIGNER_FILE" | jq -r '.public_key // empty') && [[ -n "$ACTIVE_KEY" ]] \
+      ACTIVE_KEY=$("$CAPSULECTL" key show-public "$SIGNER_FILE" | jq -r '.public_key // empty | ascii_downcase') && [[ -n "$ACTIVE_KEY" ]] \
         || fail "could not read the public key of profile $PROFILE's checkpoint signing key; nothing was judged"
       if [[ -z "$HOLDER_KEY" ]]; then
         HOLDER_KEY=$ACTIVE_KEY
@@ -375,7 +379,7 @@ except jev_judge.JudgeError as e:
       fi
     else
       # The signer cannot be read here; only a profile that trusts one checkpoint key says which key it is.
-      ONLY_KEY=$(jq -r '.TrustedKeys // [] | if length == 1 then .[0] else empty end' <<<"$CHECKPOINT")
+      ONLY_KEY=$(jq -r '.TrustedKeys // [] | map(ascii_downcase) | unique | if length == 1 then .[0] else empty end' <<<"$CHECKPOINT")
       [[ -n "$ONLY_KEY" ]] || fail "profile $PROFILE signs its checkpoints with a key given inline or by environment variable and trusts more than one, so which key the page is anchored to is unknown: give the profile a checkpoint signing key file (--checkpoint-signing-key-file); nothing was judged"
       [[ -z "$HOLDER_KEY" || "$HOLDER_KEY" == "$ONLY_KEY" ]] \
         || fail "--holder-checkpoint-key is not the one checkpoint key profile $PROFILE trusts ($ONLY_KEY); nothing was judged"

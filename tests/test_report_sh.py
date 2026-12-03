@@ -250,6 +250,16 @@ class ReportShJudgedPath(unittest.TestCase):
         (call,) = self.calls("run_case_set")
         self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "cd" * 32)
 
+    def test_a_holder_key_in_uppercase_is_passed_on_in_lowercase(self):
+        # capsulectl reads a configured key in either case; the page's check compares lowercase exactly.
+        books = {"STUB_CASE_BOOKS": "urn:a", "STUB_TRUSTED": "CD" * 32}
+        proc = self.run_report("--date", "2026-10-01", env_extra=books)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "Cd" * 32, env_extra=books)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        keys = [c["argv"][c["argv"].index("--holder-checkpoint-key") + 1] for c in self.calls("run_case_set")]
+        self.assertEqual(keys, ["cd" * 32, "cd" * 32])
+
     def test_a_shelf_that_cannot_be_read_stops_before_any_judging(self):
         proc = self.run_report("--date", "2026-10-01", env_extra={"STUB_CASE_LIST_FAILS": "1"})
         self.assertNotEqual(proc.returncode, 0)
