@@ -23,6 +23,7 @@ the calibration by citation and does not pretend to decide it. The counts stay i
 summary record.
 """
 import datetime
+import json
 import re
 
 from result_v0 import _digest_ref
@@ -78,7 +79,8 @@ def calibration_records(capsule_bodies, summary_prefix, expected_pin=None):
         if body.get("record_version") == SUMMARY and body["record_id"].startswith(summary_prefix):
             pin = (body.get("judge_pin") or {}).get("digest")
             if expected_pin is None or pin == expected_pin:
-                newest[(week, pin)] = {"capsule_id": capsule_id, "week": week, "computed_at": body.get("computed_at", "")}
+                # json.dumps keys the pin as sealed, even a malformed (unhashable) one.
+                newest[(week, json.dumps(pin, sort_keys=True))] = {"capsule_id": capsule_id, "week": week, "computed_at": body.get("computed_at", "")}
         elif body.get("record_version") == RATING:
             case = (body.get("case") or {}).get("digest")
             if case:

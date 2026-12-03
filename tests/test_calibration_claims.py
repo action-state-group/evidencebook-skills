@@ -78,6 +78,12 @@ class Records(unittest.TestCase):
         got = calibration_records(bodies, SUMMARY_PREFIX)
         self.assertEqual([s["capsule_id"] for s in got["summaries"]], ["a-pin-a", "s-pin-b"])
 
+    def test_with_no_pin_named_a_malformed_pin_is_kept_without_failing(self):
+        bodies = [("s-valid", summary_body("week:2026-W41")),
+                  ("s-list-pin", {**summary_body("week:2026-W41"), "judge_pin": {"digest": ["aa"]}})]
+        got = calibration_records(bodies, SUMMARY_PREFIX)
+        self.assertEqual([s["capsule_id"] for s in got["summaries"]], ["s-list-pin", "s-valid"])
+
     def test_two_summaries_of_a_week_make_one_claim_citing_each_rating_once(self):
         records = calibration_records([("z-first", summary_body("week:2026-W41")),
                                        ("r1", rating_body("a", "week:2026-W41", "rep1")),
