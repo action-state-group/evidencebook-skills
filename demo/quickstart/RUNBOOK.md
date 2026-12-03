@@ -185,14 +185,21 @@ $ capsulectl store init --profile tau2
 
 `book window init --period none` gives the profile's own store one book for
 its whole history, with no window, and the choice is fixed for the store.
-Run it before `store init`, which then creates the store's files. Without it,
-`store init` splits the store by calendar month, and the weekly blind sample
-(`skills/weekly-blind-expert`), which seals its records and closes each week
-in this store, could not close a week that spans two months. Run that weekly
-skill once per pack, each with its own `--out`. The conversations in the next
-step do not go to the profile's own store: each goes to a case book of its
-own on the profile's **case shelf** (`book/cases.db` under the store), an
-ordinary shelf that is not windowed.
+Run it before `store init`, which then creates the store's files, on a store
+directory `store init` has not set up before (on one it has, `window init`
+refuses: the profile already has a book store). Without it, `store init` splits
+the store by calendar month, and the weekly blind check
+(`skills/weekly-blind-expert`), which seals its records and closes each week in
+this store, refuses a store split by window (on month windows a week across two
+months could never close). The conversations
+in the next step do not go to the profile's own store: each goes to a case book
+of its own on the profile's **case shelf** (`book/cases.db` under the store),
+an ordinary shelf that is not windowed.
+
+This guide does not run the weekly blind check. When you run it on this
+profile, run it once per pack, each with its own `--out`: steps 8 and 9 judge two
+packs into the same case books, and a run's packets directory holds one pack's
+sample (`skills/weekly-blind-expert` says why).
 
 ## 7. Backfill the 50 tau2 conversations, one case book each
 

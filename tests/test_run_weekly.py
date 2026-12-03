@@ -451,6 +451,7 @@ class Weekly(unittest.TestCase):
         self.assertIn("split by month", refused["evidence_unavailable"])
         self.assertIn("book window init --profile NAME --period none", refused["evidence_unavailable"])
         self.assertEqual(self.shelf(), before)
+        self.assertFalse((self.tmp / "weekly").exists(), "no folder is made either")
 
 
 if __name__ == "__main__":

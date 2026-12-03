@@ -22,7 +22,8 @@ Close) goes in the profile's own book. Set that profile up with one book and no 
 `book window init --profile NAME --period none` and then `store init --profile NAME`, so every
 ended week can close, including one that spans two months, and `cll list` reads the whole book.
 The quickstart judges more than one pack into the same case books: run this skill once per pack,
-each with its own `--out`.
+each with its own `--out`, because a packets directory holds one pack's sample for one week and the
+run refuses a directory that holds another's.
 [`../../scripts/run_weekly.py`](../../scripts/run_weekly.py) performs exactly the steps
 below for one week: without the human's ratings it seals the sample manifest, writes the
 blind packets and stops (exit 3); given them, it seals the ratings, the calibration summary
@@ -31,6 +32,8 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
 
 ## Verbs this skill may call, and nothing else
 
+- `book window list` — first, whether the profile's own book is split by window; the run refuses a
+  split one, and any other failure of the call, before it writes anything.
 - `cll list` / `get` — the profile's own book, for the week's sealed `sample-manifest/v1`.
 - `book case list` — whether the profile has a case shelf at all; an error stops the run.
 - `book case set seal --cases all --payloads none` / `get` / `verify --capsule FILE` — resolve
@@ -53,11 +56,15 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   manifest is what makes the sample unable to be cherry-picked or redrawn after the
   fact. Every later run of the week (`cll list` / `get` on the profile's own book) reads that sealed
   manifest and draws nothing, even when reports were added to the week since: the run given the
-  ratings refuses when no manifest of this pack and week is sealed, and any run refuses when more
-  than one is. A week paused before this rule (#841): its packets were named by case and its
-  ratings file by `case_id`, so run the week again without ratings into a new `--out` (a pack with
-  no `pack_source_digest` reuses its sealed manifest and writes the packets again, by `packet_id`);
-  a pack with a digest whose week was drawn before is refused, and that week stays unrated.
+  ratings refuses when no manifest of this pack and week is sealed. Two manifests of one pack and
+  week should never exist; if they do, the run names both capsule ids and stops: do not rate that
+  week, and report it in an issue on this repository with both ids. A week paused before this rule
+  (#841): its packets were named by case and its ratings file by `case_id`, so run the week again
+  without ratings into a new `--out` (a pack with no `pack_source_digest` reuses its sealed manifest
+  and writes the packets again, by `packet_id`). This hits only a week drawn before #841 for a pack
+  that has a `pack_source_digest`: its manifest cannot be told to be that pack's, so the run refuses
+  it, and there is no way to rate that week yet; open an issue on this repository naming the week
+  and the manifest's capsule id, and cite it where the week's result is reported.
 - For each sampled report, resolve the source interaction and the same
   independently-sourced desired-outcome materials the judge used (the audited axis
   rubric, the declared criteria or evidence procedure) — transcript-blind, as the

@@ -370,8 +370,6 @@ def main(argv):
     # the run directory holds the raw report capsules, verdicts included. A
     # reviewer is given the packets directory and nothing else.
     work, packets = out / "work", args.out / (week_key.replace(":", "-") + "-blind-packets")
-    work.mkdir(parents=True, exist_ok=True)
-    packets.mkdir(exist_ok=True)
     ctl, profile = args.capsulectl, args.profile
     try:
         period = windowed(ctl, profile)
@@ -384,6 +382,8 @@ def main(argv):
             f"up a new profile with `capsulectl book window init --profile NAME --period none`, then `capsulectl "
             f"store init --profile NAME` (a store's window cannot be changed)")}, indent=2))
         return 2
+    work.mkdir(parents=True, exist_ok=True)
+    packets.mkdir(exist_ok=True)
     operator = run(ctl, "profile", "show", profile)["Operator"]
     stamp = f"{monday + datetime.timedelta(days=6)}T23:59:59Z"
     log = {"skill": "weekly-blind-expert", "week": week_key, "profile": profile}
