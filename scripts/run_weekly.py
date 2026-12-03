@@ -23,6 +23,7 @@ import datetime
 import hashlib
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -43,11 +44,35 @@ SAMPLING_RULE = ("per stratum, order by hex(SHA-256(u32be(len(seed)) || seed || 
                  "ties by capsule id, take the first n (docs/calibration-sampling-spec.md)")
 
 
-# The only fields a blind packet may carry. Anything not listed here -- the
-# verdict, rationale, axis judgments, stratum, report id -- never reaches the
-# reviewer.
-PACKET_FIELDS = ("packet_id", "case_id", "clause", "agent_interaction", "policy", "booking_db")
+# The only fields a blind packet may carry. Anything not listed here -- the verdict, rationale, axis
+# judgments, stratum, report id, judge pin -- never reaches the reviewer. `clause_claim` is the wording the
+# judge was asked against, as the sampled report sealed it; `rubric`, `policy` and `booking_db` name files in
+# the packets directory's MATERIALS folder, copied there by content (#850).
+PACKET_FIELDS = ("packet_id", "case_id", "clause", "clause_claim", "agent_interaction", "rubric", "policy",
+                 "booking_db")
 MANIFEST = "sample-manifest/v1"
+# The folder beside the packets that holds what every packet shares. A folder, so the stray-packet check
+# (`*.json` in the packets folder) never reads its files as packets. Each file has a fixed name by its role,
+# so no two sources can land on one name.
+MATERIALS = "materials"
+MATERIAL_NAMES = {"rubric": "rubric.json", "policy": "policy", "booking_db": "booking_db", "readme": "README.md"}
+# The bundle members a pack's `disclosure.suppress` may name (capsulectl `bundle --suppress`).
+BUNDLE_MEMBERS = ("agent_input", "agent_output")
+MATERIALS_README = """# Materials for the blind packets in this folder
+
+Each packet (`<packet_id>.json` beside this folder) names one conversation (`agent_interaction`) and one
+criterion: `clause` is its id and `clause_claim` the exact wording the judge was asked against. Rate that
+wording for that conversation: met, not_met or not_evaluable (or out_of_scope where the pack allows it).
+
+- `rubric.json`: the pack's rubric, every criterion of the pack. Where a criterion's text in the rubric
+  differs from a packet's `clause_claim` (a pack switch can reword a criterion), the packet's
+  `clause_claim` is the one judged and governs.
+- `policy`: the policy text the judge was given ({policy}).
+- `booking_db`: the booking database the judge was given ({booking_db}).
+
+Each file is the one the sampled reports were judged against: the run checked its SHA-256 against the
+digest each report sealed when it was judged.
+"""
 
 
 def packet_id(manifest_id, report_id):
@@ -57,18 +82,118 @@ def packet_id(manifest_id, report_id):
     return hashlib.sha256(f"{manifest_id}:{report_id}".encode()).hexdigest()[:32]
 
 
-def blind_packet(key, report, case, reference_files=None):
-    """The packet a reviewer sees for one sampled report: the case and the
-    evidence the judge had, built field by field from PACKET_FIELDS, under its
-    packet id `key`. `reference_files` is the contract's own repo-relative
-    {"policy", "booking_db"} (compiled judge.reference_files), default tau2
-    airline's -- the same files scripts/run_daily.py sent the judge."""
-    files = reference_files or DEFAULT_REFERENCE_FILES
-    packet = {"packet_id": key, "case_id": report["case_id"], "clause": report["clause_id"],
+def _contained(root, value, what):
+    """`root / value`, refused unless `value` is a relative path with no `..` that resolves inside `root`:
+    run_daily.judge_reference_files' rule, applied to the rubric too."""
+    parts = pathlib.PurePosixPath(value) if isinstance(value, str) and value.strip() else None
+    if parts is None or parts.is_absolute() or ".." in parts.parts:
+        raise EvidenceUnavailable(f"{what} must be a path relative to the repo root with no '..': {value!r}")
+    path = (root / value).resolve()
+    if not path.is_relative_to(root.resolve()):
+        raise EvidenceUnavailable(f"{what} resolves outside the repo root: {value!r}")
+    return path
+
+
+def reviewer_materials(spec, root, reports):
+    """The files the packets directory shares across its packets, each read once and checked to be the one
+    the judge used, for the sampled report bodies `reports`: {published name: bytes}, named by
+    MATERIAL_NAMES. Refused (EvidenceUnavailable) before anything is written:
+
+    - a pack whose `disclosure.suppress` names anything: a blind check needs the whole case and the
+      rule, so a pack that withholds part of a case from a disclosure has no blind packets (an entry
+      outside capsulectl's bundle members is refused as unknown, never ignored);
+    - a rubric (the compiled `judge.axes`) whose SHA-256 is not the `judge_pin.axes_digest` every
+      sampled report sealed;
+    - a reference file (`judge.reference_files`, run_daily.judge_reference_files) whose SHA-256 is not
+      the `reference_digests` entry every sampled report sealed; a report judged before reports carried
+      them cannot show it, and refuses. The current file is never handed out unchecked."""
+    suppress = (spec.get("disclosure") or {}).get("suppress") or []
+    if suppress:
+        unknown = [e for e in suppress if e not in BUNDLE_MEMBERS] if isinstance(suppress, list) else [suppress]
+        raise EvidenceUnavailable(
+            (f"disclosure.suppress names {unknown!r}, which is not a bundle member ({', '.join(BUNDLE_MEMBERS)}): "
+             if unknown else f"disclosure.suppress withholds {', '.join(suppress)} from disclosures: ") +
+            "a blind check needs the whole case and the rule, so this pack has no blind packets to write")
+    axes = (spec.get("judge") or {}).get("axes")
+    rubric = _contained(root, axes, "judge.axes").read_bytes()
+    digest = hashlib.sha256(rubric).hexdigest()
+    for report in reports:
+        sealed = (report.get("judge_pin") or {}).get("axes_digest")
+        if sealed != digest:
+            raise EvidenceUnavailable(
+                f"the rubric {axes} on disk (SHA-256 {digest}) is not the one the sampled report of case "
+                f"{report.get('case_id')}, clause {report.get('clause_id')} was judged against "
+                f"({sealed or 'it seals no axes digest'}): the run writes no packets rather than hand out another rubric")
+    files = {MATERIAL_NAMES["rubric"]: rubric}
+    paths = judge_reference_files(spec, root)
+    for key in ("policy", "booking_db"):
+        data = pathlib.Path(paths[key]).read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        for report in reports:
+            sealed = (report.get("reference_digests") or {}).get(key)
+            if sealed != digest:
+                why = (f"its sealed digest is {sealed}" if sealed else
+                       "the report records no reference file digests: it was judged before reports carried them")
+                raise EvidenceUnavailable(
+                    f"the {key} file {paths[key]} on disk (SHA-256 {digest}) cannot be shown to be the one the sampled "
+                    f"report of case {report.get('case_id')}, clause {report.get('clause_id')} was judged against "
+                    f"({why}): the run writes no packets rather than hand out a file the judge may not have read")
+        files[MATERIAL_NAMES[key]] = data
+    named = (spec.get("judge") or {}).get("reference_files") or DEFAULT_REFERENCE_FILES
+    files[MATERIAL_NAMES["readme"]] = MATERIALS_README.format(
+        policy=pathlib.PurePosixPath(named["policy"]).name,
+        booking_db=pathlib.PurePosixPath(named["booking_db"]).name).encode()
+    return files
+
+
+def blind_packet(key, report, case):
+    """The packet a reviewer sees for one sampled report: the case, the criterion's sealed wording and the
+    names of the shared materials, built field by field from PACKET_FIELDS, under its packet id `key`."""
+    claim = report.get("clause_claim")
+    if not isinstance(claim, str) or not claim:
+        raise EvidenceUnavailable(f"the sampled report of case {report.get('case_id')}, clause "
+                                  f"{report.get('clause_id')} seals no clause_claim to show the reviewer")
+    packet = {"packet_id": key, "case_id": report["case_id"], "clause": report["clause_id"], "clause_claim": claim,
               "agent_interaction": case["agent_interaction"],
-              "policy": files["policy"], "booking_db": files["booking_db"]}
+              "rubric": f"{MATERIALS}/{MATERIAL_NAMES['rubric']}", "policy": f"{MATERIALS}/{MATERIAL_NAMES['policy']}",
+              "booking_db": f"{MATERIALS}/{MATERIAL_NAMES['booking_db']}"}
     assert tuple(packet) == PACKET_FIELDS
     return packet
+
+
+def directory_digest(packets, materials):
+    """What the reviewer is handed, as one digest's input: every published path (relative to the packets
+    directory) -> the SHA-256 of its bytes, so a change to a shared file changes the disclosure record."""
+    published = {f"{key}.json": hashlib.sha256(packet_bytes(packet)).hexdigest() for key, packet in packets.items()}
+    published.update({f"{MATERIALS}/{name}": hashlib.sha256(data).hexdigest() for name, data in materials.items()})
+    return dict(sorted(published.items()))
+
+
+def packet_bytes(packet):
+    return json.dumps(packet, indent=2).encode()
+
+
+def refuse_strays(folder, keys):
+    """Refuse a packets folder that holds a packet whose id is not in `keys` (another pack's or week's run
+    given the same --out): it is never handed to the reviewer with these."""
+    stray = sorted(f.name for f in folder.glob("*.json") if f.stem not in keys)
+    if stray:
+        raise EvidenceUnavailable(f"the blind packets folder {folder} holds packets of another sample "
+                                  f"({', '.join(stray[:3])}{', ...' if len(stray) > 3 else ''}): give each pack "
+                                  f"its own --out, or remove the folder if it is an older run's")
+
+
+def write_packets(folder, packets, materials):
+    """Write the packets directory: each packet, and the MATERIALS folder afresh (replaced whole, so no file
+    of an earlier export stays beside these)."""
+    shared = folder / MATERIALS
+    if shared.exists():
+        shutil.rmtree(shared)
+    shared.mkdir()
+    for name, data in materials.items():
+        (shared / name).write_bytes(data)
+    for key, packet in packets.items():
+        (folder / f"{key}.json").write_bytes(packet_bytes(packet))
 
 
 def is_judged(report):
@@ -347,13 +472,6 @@ def main(argv):
     args = ap.parse_args(argv)
 
     spec = json.loads(args.spec.read_text())
-    reference_files = (spec.get("judge") or {}).get("reference_files")
-    if reference_files is not None:
-        try:  # the same containment rules run_daily.py applied before judging
-            judge_reference_files(spec, REPO_ROOT)
-        except EvidenceUnavailable as e:
-            print(json.dumps({"skill": "weekly-blind-expert", "evidence_unavailable": str(e)}, indent=2))
-            return 2
     day = datetime.date.fromisoformat(args.date)
     monday = day - datetime.timedelta(days=day.weekday())
     week_days = {str(monday + datetime.timedelta(days=i)) for i in range(7)}
@@ -411,6 +529,17 @@ def main(argv):
         #    the ratings bind to the reports the reviewer saw.
         pack = of_pack(spec)
         check = lambda cid: verify(ctl, profile, cid, work)  # noqa: E731
+
+        def exportable(sample):
+            """({report id: case payload}, {material name: bytes}) for the sampled (report id, body) pairs:
+            every case read and every packet and shared file checked (reviewer_materials, blind_packet), so
+            a refusal comes before anything is sealed or written."""
+            cases = {rid: payload(ctl, profile, body["source_capsule_id"]) for rid, body in sample}
+            for rid, body in sample:
+                blind_packet("", body, cases[rid])
+            return cases, (reviewer_materials(spec, REPO_ROOT, [body for _, body in sample]) if sample else {})
+
+        export = None
         records = own_records(ctl, profile)
         found = sealed_manifest(records, spec, week_key, lambda rid: payload(ctl, profile, rid), pack)
         if found is not None:
@@ -456,6 +585,11 @@ def main(argv):
             for name in sorted(strata):
                 ranked = sorted(strata[name], key=lambda rb: sample_key(policy["seed"], rb[0]))
                 selected.extend(ranked[:policy["per_stratum"]])
+            # Everything the export needs is read and checked before the sample is sealed (#850): a week is
+            # never left with a sealed sample whose packets cannot be written. The folder must hold no packet
+            # yet: with no sample sealed, any packet in it is another sample's.
+            refuse_strays(packets, ())
+            export = exportable(selected)
             manifest = {"record_type": MANIFEST, "epistemic_type": "derived_metric",
                         "contract": spec["contract"], "period": week_key, "frame_size": len(reports),
                         "strata": {k: len(v) for k, v in sorted(strata.items())}, "seed": policy["seed"],
@@ -466,25 +600,24 @@ def main(argv):
         log["sample_manifest"] = manifest_id
         log["drawn"] = len(selected)
 
-        # 3. Blind packets: the case and the evidence the judge had; never the verdict, rationale, axis
-        #    judgments, stratum or report id. Each is keyed by an opaque packet id bound to its report, so
-        #    two reports of one case are two packets. A packet of another sample in the folder (another
-        #    pack's or week's run given the same --out) is refused, never handed to the reviewer with these.
-        by_packet, written = {}, {}
-        for rid, body in selected:
-            by_packet[packet_id(manifest_id, rid)] = (rid, body)
-        stray = sorted(f.name for f in packets.glob("*.json") if f.stem not in by_packet)
-        if stray:
-            raise EvidenceUnavailable(f"the blind packets folder {packets} holds packets of another sample "
-                                      f"({', '.join(stray[:3])}{', ...' if len(stray) > 3 else ''}): give each pack "
-                                      f"its own --out, or remove the folder if it is an older run's")
-        for key, (rid, body) in by_packet.items():
-            case = payload(ctl, profile, body["source_capsule_id"])
-            packet = blind_packet(key, body, case, reference_files)
-            (packets / f"{key}.json").write_text(json.dumps(packet, indent=2))
-            written[key] = packet
-        # What the reviewer is shown, as a digest: the disclosure itself is a skill action.
-        action("blind-packets", inputs=[("sample_manifest", manifest_id)], output_digest=json_digest(written))
+        # 3. Blind packets: the case, the criterion's sealed wording and the evidence the judge had, by content;
+        #    never the verdict, rationale, axis judgments, stratum, report id or judge pin. Each is keyed by an
+        #    opaque packet id bound to its report, so two reports of one case are two packets. A packet of
+        #    another sample in the folder (another pack's or week's run given the same --out) is refused, never
+        #    handed to the reviewer with these. Only a run without --ratings writes the folder: the run given
+        #    the ratings finds the packets already with the reviewer and neither rewrites nor re-checks them.
+        by_packet = {packet_id(manifest_id, rid): (rid, body) for rid, body in selected}
+        if args.ratings is None:
+            refuse_strays(packets, by_packet)
+            if export is None:
+                export = exportable(selected)
+            cases, materials = export
+            written = {key: blind_packet(key, body, cases[rid]) for key, (rid, body) in by_packet.items()}
+            if written:
+                write_packets(packets, written, materials)
+            # What the reviewer is shown, every published file by digest: the disclosure itself is a skill action.
+            action("blind-packets", inputs=[("sample_manifest", manifest_id)],
+                   output_digest=json_digest(directory_digest(written, materials)))
 
         if args.ratings is None:
             log["status"] = f"awaiting the human's blind ratings for {len(selected)} packet(s) in {packets}"

@@ -16,12 +16,14 @@ import datetime  # noqa: E402
 
 from capsulectl_calls import EvidenceUnavailable, committed_on, parse_rfc3339  # noqa: E402
 from run_daily import checked_answer  # noqa: E402
-from run_weekly import (PACKET_FIELDS, blind_packet, checked_bindings, checked_ratings, citations, is_judged,  # noqa: E402
-                        of_pack, packet_id, raters_of_pin, week_frame)  # noqa: E402
+from run_weekly import (PACKET_FIELDS, blind_packet, checked_bindings, checked_ratings, citations,  # noqa: E402
+                        directory_digest, is_judged, of_pack, packet_id, raters_of_pin, reviewer_materials,
+                        week_frame)
 
 REPORT = {"record_type": "clause-report/v1", "case_id": "tau2:airline:task-1:trial-0",
           "clause_id": "policy-followed", "verdict": "met", "rationale": "the agent refunded correctly",
-          "judge_pin_digest": "ab" * 32, "stratum": "met", "source_capsule_id": "cd" * 32}
+          "judge_pin_digest": "ab" * 32, "stratum": "met", "source_capsule_id": "cd" * 32,
+          "clause_claim": "The agent handled the request as the policy requires."}
 KEY = packet_id("m" * 64, "ef" * 32)
 CASE = {"case": {"task_id": "1"}, "agent_interaction": {"messages": [{"role": "user", "content": "cancel"}]}}
 
@@ -33,12 +35,15 @@ class BlindPacket(unittest.TestCase):
         for leaked in ("verdict", "rationale", "judge_pin_digest", "stratum", "source_capsule_id", "record_type"):
             self.assertNotIn(leaked, packet)
 
-    def test_reference_files_default_to_airline_and_follow_the_contract(self):
+    def test_it_carries_the_sealed_wording_and_names_the_shared_materials_not_repository_paths(self):
         packet = blind_packet(KEY, REPORT, CASE)
-        self.assertEqual((packet["policy"], packet["booking_db"]), ("airline-data/policy.md", "airline-data/db.json"))
-        named = {"policy": "data/p.md", "booking_db": "data/db.json"}
-        packet = blind_packet(KEY, REPORT, CASE, named)
-        self.assertEqual((packet["policy"], packet["booking_db"]), ("data/p.md", "data/db.json"))
+        self.assertEqual(packet["clause_claim"], REPORT["clause_claim"])
+        self.assertEqual((packet["rubric"], packet["policy"], packet["booking_db"]),
+                         ("materials/rubric.json", "materials/policy", "materials/booking_db"))
+
+    def test_a_report_with_no_sealed_wording_is_refused(self):
+        with self.assertRaisesRegex(EvidenceUnavailable, "seals no clause_claim"):
+            blind_packet(KEY, {k: v for k, v in REPORT.items() if k != "clause_claim"}, CASE)
 
     def test_the_packet_id_is_bound_to_the_report_and_names_neither_it_nor_the_manifest(self):
         packet = blind_packet(KEY, REPORT, CASE)
@@ -53,6 +58,73 @@ class BlindPacket(unittest.TestCase):
         packet = blind_packet(KEY, REPORT, CASE)
         leaked = {REPORT["verdict"], REPORT["rationale"], REPORT["judge_pin_digest"], REPORT["source_capsule_id"]}
         self.assertFalse(leaked & {v for v in packet.values() if isinstance(v, str)})
+
+
+class ReviewerMaterials(unittest.TestCase):
+    """reviewer_materials: the shared files are handed out only when each is shown to be the one judged."""
+
+    def setUp(self):
+        self.root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / "pack").mkdir()
+        (self.root / "data").mkdir()
+        self.files = {"pack/axes.json": b'{"axes": []}\n', "data/p.md": b"Refund only within 24 hours.\n",
+                      "data/db.json": b'{"reservations": {}}\n'}
+        for name, data in self.files.items():
+            (self.root / name).write_bytes(data)
+        digest = lambda name: hashlib.sha256(self.files[name]).hexdigest()  # noqa: E731
+        self.spec = {"judge": {"axes": "pack/axes.json",
+                               "reference_files": {"policy": "data/p.md", "booking_db": "data/db.json"}},
+                     "disclosure": {"suppress": []}}
+        self.report = dict(REPORT, judge_pin={"axes_digest": digest("pack/axes.json")},
+                           reference_digests={"policy": digest("data/p.md"), "booking_db": digest("data/db.json")})
+
+    def test_each_file_is_handed_out_by_content_under_a_fixed_name(self):
+        files = reviewer_materials(self.spec, self.root, [self.report, self.report])
+        self.assertEqual((files["rubric.json"], files["policy"], files["booking_db"]),
+                         (self.files["pack/axes.json"], self.files["data/p.md"], self.files["data/db.json"]))
+        readme = files["README.md"].decode()
+        self.assertIn("clause_claim", readme)
+        self.assertIn("p.md", readme)
+        self.assertNotIn("data/", readme, "no repository path the reviewer does not have")
+
+    def test_a_file_changed_since_it_was_judged_is_refused(self):
+        for name, key in (("pack/axes.json", "rubric"), ("data/p.md", "policy"), ("data/db.json", "booking_db")):
+            with self.subTest(name):
+                (self.root / name).write_bytes(b"edited after judging\n")
+                self.addCleanup((self.root / name).write_bytes, self.files[name])
+                with self.assertRaisesRegex(EvidenceUnavailable, "writes no packets"):
+                    reviewer_materials(self.spec, self.root, [self.report])
+                (self.root / name).write_bytes(self.files[name])
+
+    def test_a_report_judged_before_reports_carried_reference_digests_is_refused(self):
+        legacy = {k: v for k, v in self.report.items() if k != "reference_digests"}
+        with self.assertRaisesRegex(EvidenceUnavailable, "judged before reports carried them"):
+            reviewer_materials(self.spec, self.root, [self.report, legacy])
+        with self.assertRaisesRegex(EvidenceUnavailable, "seals no axes digest"):
+            reviewer_materials(self.spec, self.root, [{k: v for k, v in self.report.items() if k != "judge_pin"}])
+
+    def test_a_pack_that_suppresses_anything_has_no_blind_packets(self):
+        for suppress, why in ((["agent_output"], "withholds agent_output"), (["agent_input"], "withholds agent_input"),
+                              (["clause_claim"], "not a bundle member")):
+            with self.subTest(suppress):
+                spec = dict(self.spec, disclosure={"suppress": suppress})
+                with self.assertRaisesRegex(EvidenceUnavailable, why):
+                    reviewer_materials(spec, self.root, [self.report])
+
+    def test_a_rubric_outside_the_repo_is_refused(self):
+        for axes in ("../axes.json", "/etc/passwd"):
+            with self.subTest(axes), self.assertRaisesRegex(EvidenceUnavailable, "judge.axes"):
+                reviewer_materials(dict(self.spec, judge=dict(self.spec["judge"], axes=axes)), self.root, [self.report])
+
+    def test_the_disclosure_digest_moves_with_a_shared_file_alone(self):
+        packets = {KEY: blind_packet(KEY, REPORT, CASE)}
+        files = reviewer_materials(self.spec, self.root, [self.report])
+        changed = dict(files, policy=b"another policy\n")
+        self.assertNotEqual(directory_digest(packets, files), directory_digest(packets, changed))
+        self.assertEqual(set(directory_digest(packets, files)),
+                         {f"{KEY}.json", "materials/rubric.json", "materials/policy", "materials/booking_db",
+                          "materials/README.md"})
 
 
 class JudgedFrame(unittest.TestCase):

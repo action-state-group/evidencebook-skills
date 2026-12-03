@@ -72,7 +72,7 @@ import calibration_claims  # noqa: E402
 import report_spec  # noqa: E402
 from calibration_summary import URN as CALIBRATION_URN  # noqa: E402
 from capsulectl_calls import (EvidenceUnavailable, case_id_of, list_capsules, payload,  # noqa: E402
-                              provenance_mode_of, run, seal_request)
+                              provenance_mode_of, run, seal_request, sha256_file)
 from judge_pin import DEFAULT_JUDGE_TIMEOUT, describe_judge, pin_input as build_pin_input  # noqa: E402
 from result_v0 import CASE_SEPARATOR, _digest_ref, report_title, resolve_contract_ref  # noqa: E402
 from rollup import (RollupError, all_criteria_from_clauses, informational_from_clauses,  # noqa: E402
@@ -121,9 +121,11 @@ def judge_case(ctl, profile, book_case, conv_id, conv, bodies, spec, switches, p
         return []
     allow_oos = bool(switches.get("out_of_scope_verdict"))
     min_confidence = (spec.get("judge") or {}).get("min_confidence")
+    files = judge_reference_files(spec, root)
+    # The digest of each reference file as the judge is about to read it, sealed on the report (#850).
+    digests = {key: sha256_file(pathlib.Path(path)) for key, path in files.items()}
     answers, prechecked = case_answers(conv, dict(spec, clauses=todo), switches, root, judge_cmd, judge_model_id,
-                                       allow_oos, bool(spec.get("judge_batch")), min_confidence, timeout,
-                                       judge_reference_files(spec, root))
+                                       allow_oos, bool(spec.get("judge_batch")), min_confidence, timeout, files)
     stamp = f"{day}T23:59:59Z"
     new = []
     for clause in todo:
@@ -132,7 +134,7 @@ def judge_case(ctl, profile, book_case, conv_id, conv, bodies, spec, switches, p
         report = build_report(clause, switches, answers[clause["id"]], spec["contract"], report_case_id, conv_id,
                               pin, day, contract_ref=spec.get("contract_ref"), judge_pin=pin_input,
                               pack_source_digest=spec.get("pack_source_digest"),
-                              prechecked=clause["id"] in prechecked)
+                              prechecked=clause["id"] in prechecked, reference_digests=digests)
         capsule_id = publish_into_case(
             ctl, profile, book_case,
             seal_request(f"urn:evidencebook-skills:evaluation-report:{report_case_id}:{clause['id']}", operator,

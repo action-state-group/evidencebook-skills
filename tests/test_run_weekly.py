@@ -13,6 +13,7 @@ knows every verdict it rates. tests/fresh_env.sh runs the skill on the real caps
 
     python3 -m unittest tests.test_run_weekly
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -38,8 +39,12 @@ if request.get("describe") is True:
     json.dump({"instruction_template_digest": "f" * 64}, sys.stdout)
     sys.exit(0)
 table = json.loads(open(os.environ["VERDICTS"]).read())
-key = f"{request['case']['task_id']}|{request['clause']['id']}|{request['judge_model_id']}"
-json.dump({"verdict": table.get(key, "met"), "rationale": "fixture judge"}, sys.stdout)
+answer = lambda clause: {"verdict": table.get(f"{request['case']['task_id']}|{clause['id']}|{request['judge_model_id']}",
+                                             "met"), "rationale": "fixture judge rationale"}
+if "clauses" in request:  # a judge_batch pack: one call answers every clause of the case
+    json.dump({"answers": {c["id"]: answer(c) for c in request["clauses"]}}, sys.stdout)
+else:
+    json.dump(answer(request["clause"]), sys.stdout)
 '''
 
 
@@ -54,12 +59,19 @@ def pack(contract, digest, seed):
     return spec
 
 
+# The airline outcomes pack as compiled, with every clause drawn: a stratum of 20 takes every report of the
+# test's two tickets, so each of its 9 criteria, the switched `task_resolution.done_in_full` included, gets a
+# packet (#850).
+OUTCOMES = json.loads((ROOT / "packs" / "airline-support-outcomes" / "compiled" / "compiled.json").read_text())
+OUTCOMES["sample_policy"] = dict(OUTCOMES["sample_policy"], per_stratum=20)
 PACK_A = pack("pack-a/v1", "a" * 64, "seed-a")
 PACK_A_RECOMPILED = pack("pack-a/v1", "c" * 64, "seed-a")
 PACK_B = pack("pack-b/v1", "b" * 64, "seed-b")
 
 
-class Weekly(unittest.TestCase):
+class WeeklyRun(unittest.TestCase):
+    """The fixture and helpers every weekly test runs on."""
+
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -74,7 +86,8 @@ class Weekly(unittest.TestCase):
         self.verdicts = self.tmp / "verdicts.json"
         self.verdicts.write_text("{}")
         self.specs = {}
-        for name, spec in (("a", PACK_A), ("a2", PACK_A_RECOMPILED), ("b", PACK_B)):
+        for name, spec in (("a", PACK_A), ("a2", PACK_A_RECOMPILED), ("b", PACK_B), ("outcomes", OUTCOMES),
+                           ("suppressing", dict(PACK_A, disclosure={"suppress": ["agent_output"]}))):
             self.specs[name] = self.tmp / f"{name}.json"
             self.specs[name].write_text(json.dumps(spec))
 
@@ -103,6 +116,22 @@ class Weekly(unittest.TestCase):
         path = self.tmp / f"ratings-{len(list(self.tmp.glob('ratings-*')))}.json"
         path.write_text(json.dumps(ratings))
         return self.weekly(spec, "--ratings", str(path), "--rater-ref", "rater:1", out=out, code=code, **env)
+
+    def as_judged_before_850(self):
+        """Every clause report on the shelf as a run before #850 sealed it: no reference_digests."""
+        state = self.shelf()
+        for book in state["books"].values():
+            for record in book:
+                record.get("body", {}).pop("reference_digests", None)
+        self.state.write_text(json.dumps(state))
+
+    def folder(self, out="weekly"):
+        return self.tmp / out / f"{WEEK.replace(':', '-')}-blind-packets"
+
+    def directory(self, out="weekly"):
+        """path relative to the packets directory -> bytes, every file in it."""
+        root = self.folder(out)
+        return {str(f.relative_to(root)): f.read_bytes() for f in sorted(root.rglob("*")) if f.is_file()}
 
     def judge(self, table):
         self.verdicts.write_text(json.dumps(table))
@@ -134,6 +163,8 @@ class Weekly(unittest.TestCase):
         (rid,) = [rid for rid in manifest["body"]["selected"] if packet_id(run["sample_manifest"], rid) == key]
         return rid
 
+
+class Weekly(WeeklyRun):
     # -- the tests --------------------------------------------------------------------------------------------
 
     def test_a_week_across_two_months_holds_both_months_reports_and_closes(self):
@@ -452,6 +483,106 @@ class Weekly(unittest.TestCase):
         self.assertIn("book window init --profile NAME --period none", refused["evidence_unavailable"])
         self.assertEqual(self.shelf(), before)
         self.assertFalse((self.tmp / "weekly").exists(), "no folder is made either")
+
+
+class BlindPacketMaterials(WeeklyRun):
+    """#850: what a reviewer holding only the packets directory has, and when the run refuses to hand it out."""
+
+    def test_a_reviewer_with_only_the_packets_directory_has_the_wording_and_rubric_of_every_packet(self):
+        self.judge({"1|policy_compliance.within_fare_rules|judge/1": "not_met",
+                    "2|task_resolution.done_in_full|judge/1": "not_evaluable"})
+        self.daily("outcomes", OCT)
+        self.daily("outcomes", NOV)
+        paused = self.weekly("outcomes")
+        packets = self.packets(paused)
+        clauses = {c["id"]: c for c in OUTCOMES["clauses"]}
+        self.assertEqual({p["clause"] for p in packets.values()}, set(clauses), "every criterion has a packet")
+        self.assertEqual(len(packets), 2 * len(clauses))
+        files = self.directory()
+        reports = self.reports()
+        rubric = json.loads(files["materials/rubric.json"])
+        for key, packet in packets.items():
+            report = reports[self.report_of(paused, key)]
+            # The wording is the report's own sealed clause_claim: for done_in_full that is the switched
+            # wording the pack's switch turned on, not the clause's default claim.
+            self.assertEqual(packet["clause_claim"], report["clause_claim"])
+            for field in ("rubric", "policy", "booking_db"):
+                self.assertIn(packet[field], files, f"{field} is a file in the directory, not a repository path")
+            self.assertIn(packet["clause"], {a["id"] for a in rubric["axes"]})
+        switched = clauses["task_resolution.done_in_full"]
+        self.assertEqual({p["clause_claim"] for p in packets.values() if p["clause"] == switched["id"]},
+                         {switched["claim_switch"]["claim_when_on"]})
+        self.assertNotEqual(switched["claim_switch"]["claim_when_on"], switched["claim"])
+        # By content, the very files the judge was given.
+        self.assertEqual(files["materials/rubric.json"], (ROOT / OUTCOMES["judge"]["axes"]).read_bytes())
+        self.assertEqual(files["materials/policy"], (ROOT / "airline-data" / "policy.md").read_bytes())
+        self.assertEqual(files["materials/booking_db"], (ROOT / "airline-data" / "db.json").read_bytes())
+        self.assertIn(b"clause_claim", files["materials/README.md"])
+
+    def test_no_judge_output_is_anywhere_in_the_directory(self):
+        self.judge({"1|policy_compliance.within_fare_rules|judge/1": "not_met"})
+        self.daily("outcomes", OCT)
+        paused = self.weekly("outcomes")
+        reports = self.reports()
+        files = self.directory()
+        text = b"\n".join(files.values())
+        for rid, body in reports.items():
+            for value in (rid, body["judge_pin_digest"], body["rationale"], body["source_capsule_id"]):
+                self.assertNotIn(value.encode(), text)
+        self.assertNotIn(paused["sample_manifest"].encode(), text)
+        for name, data in files.items():
+            if name.endswith(".json") and not name.startswith("materials/"):
+                packet = json.loads(data)
+                for leaked in ("verdict", "rationale", "judge_pin", "judge_pin_digest", "stratum", "reference_digests",
+                               "source_capsule_id", "contract_ref", "epistemic_type"):
+                    self.assertNotIn(leaked, packet)
+
+    def test_a_week_judged_before_850_is_refused_before_its_sample_is_sealed(self):
+        self.daily("outcomes", OCT)
+        self.as_judged_before_850()
+        refused = self.weekly("outcomes", code=2)
+        self.assertIn("judged before reports carried them", refused["evidence_unavailable"])
+        self.assertEqual(self.own("sample-manifest/v1"), [], "no sample is sealed that could not be exported")
+        self.assertEqual(self.directory(), {})
+
+    def test_a_week_with_a_sealed_sample_whose_reports_cannot_be_shown_writes_nothing(self):
+        self.daily("outcomes", OCT)
+        paused = self.weekly("outcomes")
+        shutil.rmtree(self.folder())
+        self.as_judged_before_850()
+        refused = self.weekly("outcomes", code=2)
+        self.assertEqual(refused["sample_manifest"], paused["sample_manifest"])
+        self.assertIn("judged before reports carried them", refused["evidence_unavailable"])
+        self.assertEqual(self.directory(), {}, "no packet and no shared file is written")
+
+    def test_packets_already_out_are_left_as_they_are_while_their_ratings_seal(self):
+        self.daily("outcomes", OCT)
+        paused = self.weekly("outcomes")
+        handed_out = self.directory()
+        self.as_judged_before_850()  # a week paused before #850 resumes with its packets already out
+        done = self.resume("outcomes", [{"packet_id": k, "rating": "met"} for k in self.packets(paused)])
+        self.assertEqual(done["rated"], len(handed_out) - 4, "every packet rated (4 shared files)")
+        self.assertEqual(self.directory(), handed_out, "the run given the ratings rewrites nothing")
+        self.assertEqual(len(self.own("human-rating/v1")), done["rated"])
+
+    def test_a_pack_that_suppresses_part_of_a_case_has_no_blind_packets(self):
+        self.specs["suppressing"].write_text(json.dumps(dict(PACK_A, disclosure={"suppress": ["agent_output"]})))
+        self.daily("a", OCT)
+        refused = self.weekly("suppressing", code=2)
+        self.assertIn("withholds agent_output", refused["evidence_unavailable"])
+        self.assertEqual(self.own("sample-manifest/v1"), [])
+        self.assertEqual(self.directory(), {})
+
+    def test_the_disclosure_record_commits_to_every_published_file(self):
+        self.daily("outcomes", OCT)
+        self.weekly("outcomes")
+        (record,) = [r for r in self.shelf()["profile_book"]
+                     if r.get("body", {}).get("record_type") == "skill-action/v1"
+                     and r["body"].get("action") == "blind-packets"]
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from skill_record import json_digest
+        published = {name: hashlib.sha256(data).hexdigest() for name, data in self.directory().items()}
+        self.assertEqual(record["body"]["output_digest"], json_digest(dict(sorted(published.items()))))
 
 
 if __name__ == "__main__":
