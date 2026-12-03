@@ -90,7 +90,7 @@ class SetUp(unittest.TestCase):
         write_exe(self.bin / "python3", f'''\
             case "$1" in
               -c) case "$2" in *version_info*) [ ! -f "{self.t}/old-python" ] ;; *) exit 0 ;; esac; exit ;;
-              -m) [ "$2" = venv ] || exit 2; d=${{!#}}; mkdir -p "$d/bin"; echo "venv $d" >>"{self.log}"
+              -m) [ "$2" = venv ] || exit 2; d=${{!#}}; [ "$3" != --clear ] || rm -rf "$d"; mkdir -p "$d/bin"; echo "venv $d" >>"{self.log}"
                   : >"$d/bin/activate"
                   cat >"$d/bin/python" <<'PY'
             #!/bin/bash
@@ -159,7 +159,9 @@ class SetUp(unittest.TestCase):
     def test_a_venv_cut_short_is_made_again(self):
         venv = self.checkout / ".venv"
         for name, cut in (("python there, pip not", lambda: write_exe(venv / "bin" / "python", "exit 1\n")),
-                          ("activate missing", lambda: (venv / "bin" / "activate").unlink())):
+                          ("activate missing", lambda: (venv / "bin" / "activate").unlink()),
+                          ("activate a folder", lambda: ((venv / "bin" / "activate").unlink(),
+                                                         (venv / "bin" / "activate").mkdir()))):
             with self.subTest(cut=name):
                 self.assertEqual(self.run_setup().returncode, 0)
                 cut()
@@ -201,14 +203,28 @@ class SetUp(unittest.TestCase):
         self.assertIn(f"install_capsulectl {self.first[:7]}", self.logged())
 
     def test_an_unknown_ref_stops(self):
-        self.assert_stopped(self.run_setup(QUICKSTART_REF="no-such-branch"), "could not get no-such-branch")
+        self.assert_stopped(self.run_setup(QUICKSTART_REF="no-such-branch"), "could not get branch no-such-branch")
+
+    def test_a_ref_that_is_not_a_branch_or_a_full_commit_is_refused(self):
+        git("tag", "v-tag", self.first, cwd=self.src)
+        git("push", "-q", str(self.origin), "v-tag", cwd=self.src)
+        for ref in ("main:refs/heads/x", "--upload-pack=x"):
+            with self.subTest(ref=ref):
+                self.assert_stopped(self.run_setup(QUICKSTART_REF=ref), "neither a full commit id nor a branch name")
+        # a tag is not a branch: it is looked up as refs/heads/v-tag, which origin does not have
+        self.assert_stopped(self.run_setup(QUICKSTART_REF="v-tag"), "could not get branch v-tag")
+        # a short commit id reads as a branch name, which origin does not have
+        self.assert_stopped(self.run_setup(QUICKSTART_REF=self.first[:7]), f"could not get branch {self.first[:7]}")
 
     def test_a_branch_deleted_at_origin_is_not_taken_from_an_earlier_fetch(self):
         git("push", "-q", str(self.origin), f"{self.first}:refs/heads/try", cwd=self.src)
         self.assertEqual(self.run_setup(QUICKSTART_REF="try").returncode, 0)
         git("fetch", "-q", "origin", cwd=self.checkout)  # origin/try is now in the checkout
         git("push", "-q", str(self.origin), ":refs/heads/try", cwd=self.src)
-        self.assert_stopped(self.run_setup(QUICKSTART_REF="try"), "could not get try")
+        git("tag", "try", self.second, cwd=self.src)  # a tag of the same name is not taken for the branch
+        git("push", "-q", str(self.origin), "refs/tags/try", cwd=self.src)
+        self.assert_stopped(self.run_setup(QUICKSTART_REF="try"), "could not get branch try")
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.checkout), self.first)
 
     def test_python_older_than_3_10_stops_before_anything_is_done(self):
         (self.t / "old-python").write_text("")
@@ -254,6 +270,20 @@ class SetUp(unittest.TestCase):
         run = self.run_setup(QUICKSTART_DIR=str(other / "demo"))
         self.assert_stopped(run, "is there but is not a git checkout")
         self.assertEqual(git("rev-parse", "HEAD", cwd=other), self.second)
+
+    def test_an_origin_that_only_looks_like_this_repository_stops(self):
+        git("clone", "-q", str(self.origin), str(self.checkout))
+        url = "https://github.com/action-state-group/evidencebook-skills"
+        for bad in ("https://example.org/x@github.com:action-state-group/evidencebook-skills",
+                    "https://example.org/action-state-group/evidencebook-skills"):
+            with self.subTest(origin=bad):
+                git("remote", "set-url", "origin", bad, cwd=self.checkout)
+                self.assert_stopped(self.run_setup(QUICKSTART_REPO_URL=url), "not " + url)
+
+    def test_an_origin_with_several_urls_stops(self):
+        git("clone", "-q", str(self.origin), str(self.checkout))
+        git("config", "--add", "remote.origin.url", str(self.t / "elsewhere.git"), cwd=self.checkout)
+        self.assert_stopped(self.run_setup(), "several URLs for origin")
 
     def test_a_checkout_of_another_repository_stops(self):
         other = self.t / "other.git"
@@ -328,10 +358,13 @@ CAPSULECTL_TMPL = r'''
 P=$HOME/.local/lib/capsulectl/plugins
 case "$1 ${2:-}" in
   "--version "*) echo "capsulectl @V@ (commit @C@)" ;;
-  "book --version") if [ -x "$STUB/shadow" ]; then "$STUB/shadow"; else "$P/capsulectl-book" --version; fi ;;
+  "book --version") [ ! -f "$STUB/refuse-book" ] || exit 1
+                   if [ -x "$STUB/shadow" ]; then "$STUB/shadow"; else "$P/capsulectl-book" --version; fi ;;
   "plugin install") cp "$3" "$P/capsulectl-book"; chmod +x "$P/capsulectl-book"
                     echo "{\"version_check\":\"matches capsulectl @V@\"}" ;;
-  "plugin ls") if [ -x "$P/capsulectl-book" ]; then
+  "plugin ls") if [ -f "$STUB/refuse-book" ]; then
+                 echo "{\"plugins\":[],\"refused\":[{\"path\":\"$P/capsulectl-book\"}]}"
+               elif [ -x "$P/capsulectl-book" ]; then
                  v=$("$P/capsulectl-book" --version | awk '{print $2}')
                  path=$P/capsulectl-book; [ ! -x "$STUB/shadow" ] || path=$STUB/shadow
                  view='[]'; [ ! -d "$P/standard-history-module" ] || view='[{"id":"capsuleviewer.standard-history/v0"}]'
@@ -341,6 +374,7 @@ case "$1 ${2:-}" in
 esac
 '''
 BOOK_TMPL = r'''
+[ ! -f "$STUB/refuse-book" ] || touch "$STUB/book-ran"
 echo "capsulectl-book @V@ (commit @C@)"
 '''
 
@@ -429,6 +463,15 @@ class InstallSkip(unittest.TestCase):
         self.assertEqual(len(downloads), 2, downloads)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("does not load the book plugin just installed", run.stderr)
+
+    def test_a_launcher_capsulectl_refuses_is_never_run(self):
+        self.release("v0.1.4", "a" * 40, "b" * 40)
+        self.assertEqual(self.install()[0].returncode, 0)
+        (self.stub / "refuse-book").write_text("")
+        run, downloads = self.install()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(len(downloads), 2, downloads)
+        self.assertFalse((self.stub / "book-ran").exists(), "the refused launcher was run")
 
     def test_another_refused_plugin_is_named_and_does_not_stop_the_install(self):
         self.release("v0.1.4", "a" * 40, "b" * 40)

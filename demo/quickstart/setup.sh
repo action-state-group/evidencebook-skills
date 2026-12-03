@@ -24,13 +24,12 @@ PACKAGES=(pyyaml rfc8785 jsonschema jevals==0.1.4)  # what the runbook's scripts
 CONTINUED=0
 
 say() { printf '%s\n' "$*"; }
-# repo_id <url>: host/owner/name of a git URL, so the HTTPS and SSH spellings of one repository compare equal
+# repo_id <url>: github.com/<owner>/<name> for the HTTPS and SSH spellings of a GitHub repository, so they compare
+# equal; any other URL stays as it is (a stand-in repository in the tests)
 repo_id() {
-  local u=${1%/}
-  u=${u%.git}
-  u=${u#*://}
-  u=${u#*@}
-  printf '%s\n' "${u/://}"
+  local re='^(https://github\.com/|ssh://git@github\.com/|git@github\.com:)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?$'
+  if [[ $1 =~ $re ]]; then printf 'github.com/%s/%s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]%.git}"
+  else printf '%s\n' "$1"; fi
 }
 stop() {
   printf 'Set-up stopped: %s\n' "$*" >&2
@@ -62,19 +61,26 @@ checkout_step() {
   # the folder itself must be a checkout's top, not a folder inside some other checkout
   [ -e "$SKILLS/.git" ] && [ "$(cd "$SKILLS" && git rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$SKILLS" && pwd -P)" ] \
     || stop "$SKILLS is there but is not a git checkout. Move it aside, then run this again."
-  origin=$(git -C "$SKILLS" config --get remote.origin.url 2>/dev/null) || origin=""  # as written, not rewritten by insteadOf
+  # as written (not rewritten by insteadOf), and only one: git fetches from the first of several
+  origin=$(git -C "$SKILLS" config --get-all remote.origin.url 2>/dev/null) || origin=""
+  [ "$(printf '%s\n' "$origin" | grep -c .)" -le 1 ] || stop "$SKILLS has several URLs for origin. Move it aside, or set QUICKSTART_DIR to another folder, then run this again."
   [ "$(repo_id "$origin")" = "$(repo_id "$REPO_URL")" ] \
     || stop "$SKILLS is a checkout of ${origin:-no remote}, not $REPO_URL. Move it aside, or set QUICKSTART_DIR to another folder, then run this again."
   [ -z "$(git -C "$SKILLS" status --porcelain --untracked-files=no)" ] \
     || stop "$SKILLS has changes of its own, so it was not moved. Keep them elsewhere (git -C \"$SKILLS\" stash), then run this again."
   want=${QUICKSTART_REF:-main}
   # the ref is asked of origin now (a branch where it is today, or a commit such as a PR head), never taken from what an
-  # earlier fetch left behind; only a full commit id the checkout already has needs no network
-  if git -C "$SKILLS" fetch -q origin "$want" 2>/dev/null; then
-    target=$(git -C "$SKILLS" rev-parse -q --verify "FETCH_HEAD^{commit}") || stop "$REPO_URL has no commit $want."
-  elif [[ $want =~ ^[0-9a-f]{40}$ ]] && target=$(git -C "$SKILLS" rev-parse -q --verify "$want^{commit}" 2>/dev/null); then :
+  # earlier fetch left behind; a ref is a full commit id or a branch name, nothing else (no tag, no refspec)
+  if [[ $want =~ ^[0-9a-f]{40}$ ]]; then
+    git -C "$SKILLS" cat-file -e "$want^{commit}" 2>/dev/null || git -C "$SKILLS" fetch -q origin "$want" 2>/dev/null \
+      || stop "could not get commit $want from $REPO_URL: it has no such commit, or the network is down."
+    target=$want
   else
-    stop "could not get $want from $REPO_URL: it has no such branch or commit, or the network is down."
+    git check-ref-format --branch "$want" >/dev/null 2>&1 && [ "${want#-}" = "$want" ] \
+      || stop "QUICKSTART_REF=$want is neither a full commit id nor a branch name."
+    git -C "$SKILLS" fetch -q origin "refs/heads/$want" 2>/dev/null \
+      || stop "could not get branch $want from $REPO_URL: it has no such branch, or the network is down."
+    target=$(git -C "$SKILLS" rev-parse -q --verify "FETCH_HEAD^{commit}") || stop "could not read branch $want from $REPO_URL."
   fi
   head=$(git -C "$SKILLS" rev-parse HEAD)
   if [ "$head" = "$target" ]; then
@@ -92,7 +98,7 @@ capsulectl_step() {
     || stop "capsulectl was not installed (the lines above say why). Fix that, then run this again."
 }
 venv_ready() {
-  [ -x "$SKILLS/.venv/bin/python" ] && [ -r "$SKILLS/.venv/bin/activate" ] && "$SKILLS/.venv/bin/python" - "${PACKAGES[@]}" >/dev/null 2>&1 <<'PY'
+  [ -x "$SKILLS/.venv/bin/python" ] && [ -f "$SKILLS/.venv/bin/activate" ] && [ -r "$SKILLS/.venv/bin/activate" ] && "$SKILLS/.venv/bin/python" - "${PACKAGES[@]}" >/dev/null 2>&1 <<'PY'
 import sys
 from importlib.metadata import version
 for p in sys.argv[1:]:
@@ -106,7 +112,7 @@ venv_step() {
   say "The checkout's Python environment (.venv) ..."
   if venv_ready; then say "  already made"; return 0; fi
   # a venv cut short (python there, pip or activate not) is made again
-  { [ -r "$SKILLS/.venv/bin/activate" ] && "$SKILLS/.venv/bin/python" -m pip --version >/dev/null 2>&1; } \
+  { [ -f "$SKILLS/.venv/bin/activate" ] && [ -r "$SKILLS/.venv/bin/activate" ] && "$SKILLS/.venv/bin/python" -m pip --version >/dev/null 2>&1; } \
     || python3 -m venv --clear "$SKILLS/.venv" \
     || stop "the Python environment could not be made in $SKILLS/.venv."
   PIP_DISABLE_PIP_VERSION_CHECK=1 "$SKILLS/.venv/bin/python" -m pip install --quiet "${PACKAGES[@]}" \
