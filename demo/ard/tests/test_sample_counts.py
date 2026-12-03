@@ -291,10 +291,12 @@ def test_a_hosted_sellers_card_keeps_its_sample_note(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("made, want", [
     (0, "No deal has been made in this run yet."),
-    (1, "After the sample deals came the only deal made in this run (simulated payment, no money moved)."),
-    (2, "After the sample deals came 2 deals made in this run (simulated payment, no money moved).")])
+    (1, "That deal was made in this run (simulated payment, no money moved)."),
+    (2, "Those 2 deals were made in this run (simulated payment, no money moved).")])
 def test_a_sellers_note_under_a_count_that_names_the_samples_says_only_this_runs_deals(made, want):
+    """Sherlock2's words, PR 825 round 2."""
     assert screens.own_sample_note("kestrel", made, False, counted=True) == want
+    assert screens.own_sample_note("kestrel", 1, True, counted=True) == "That deal was made in this run on the real Lightning rail."
     assert screens.own_sample_note("kestrel", made, False).startswith("Your first 10 deals are sample history")  # as before
 
 

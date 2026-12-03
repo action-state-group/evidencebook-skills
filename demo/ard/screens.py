@@ -70,12 +70,13 @@ def own_sample_note(seller: str, made: int, real: bool, counted: bool = False) -
     operator's 15 sample deals, not counted)" said them twice, in two framings (PR 825's hand run, P3 2)."""
     n = SAMPLE_DEALS[seller]
     rail = "on the real Lightning rail" if real else "simulated payment, no money moved"
-    if counted:
+    if counted:  # Sherlock2's words (PR 825 round 2): the note says only where the real deals came from and how paid
+        how = "on the real Lightning rail" if real else "(simulated payment, no money moved)"
         if made <= 0:
             return "No deal has been made in this run yet."
         if made == 1:
-            return f"After the sample deals came the only deal made in this run ({rail})."
-        return f"After the sample deals came {made} deals made in this run ({rail})."
+            return f"That deal was made in this run {how}."
+        return f"Those {made} deals were made in this run {how}."
     line = f"Your first {n} deals are sample history the operator made before this run"
     if made <= 0:
         return line + "; no deal has been made in this run yet."
