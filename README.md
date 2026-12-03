@@ -120,37 +120,49 @@ the same way.
   The contract states each row's rule, not its presentation wording.
 - [`demo/`](demo/) — a self-contained demonstration, **not** compiler input. It holds
   `demo/DEMO.md` (end-to-end reproductions: an investigation over an existing
-  CLL, and a tau2 customer-service evaluation over a local SQLite CLL — compile →
-  backfill → run → aggregate — plus an offline CLL checkpoint and the witness
+  CLL, and a tau2 customer-service evaluation over case books in a local JSONL store — backfill →
+  author → compile → judge — plus an offline CLL checkpoint and the witness
   procedure), `demo/slides/`,
   and `demo/backfill/` (a general provenance-mode builder for a source export; tau2
   runs enter through `demo/quickstart/tau2_reader.py` and `capsulectl book backfill run`). The compiler ignores this folder when compiling.
 
 ## Report from records: one command to `report.html`
 
-`scripts/report.sh` is the single entry point for turning an already-set-up
-book into a rendered report — either a **judged** report (Jev against a
-compiled pack's rubric) or a **no-judge** report (every claim computed
-deterministically from the sealed records themselves, via a declarative
-`report-spec/v1` YAML, `scripts/report_spec.py`). `--spec`'s own content
-picks the path; nothing else to choose:
+Two commands turn records already in a book into a rendered report, either a
+**judged** report (Jev against a compiled pack's rubric) or a **no-judge**
+report (every claim computed deterministically from the sealed records
+themselves, via a declarative `report-spec/v1` YAML, `scripts/report_spec.py`).
+`--spec`'s own content picks the path; nothing else to choose:
+
+- `scripts/run_case_set.py` reports over the **case books** on a profile's shelf,
+  one book per ticket, as one Result. This is how tau2 runs enter
+  (`docs/quickstart.md`, section 2; `tests/tau2_book.sh` has the steps).
+- `scripts/report.sh` reports over **one producer's own book** of conversation
+  records, by the day they were appended.
 
 ```console
-# no judge -- a report-spec/v1 YAML, e.g. scripts/specs/tau2-airline-no-judge.yaml
-$ scripts/report.sh --spec scripts/specs/tau2-airline-no-judge.yaml \
-    --profile tau2 --date 2026-10-01 --out report.html --capsulectl capsulectl
+# case books, no judge -- a report-spec/v1 YAML, e.g. scripts/specs/tau2-airline-no-judge.yaml
+$ python3 scripts/run_case_set.py --profile tickets --spec scripts/specs/tau2-airline-no-judge.yaml \
+    --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" --holder-checkpoint-key HEX \
+    --out RUN_DIR --seal
 
-# judged -- a compiled pack contract, e.g. packs/airline-support-outcomes/compiled/compiled.json
+# case books, judged -- a compiled pack contract; --from/--to choose the cases of a UTC period
+$ python3 scripts/run_case_set.py --profile tickets --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+    --from 2026-11-01 --to 2026-11-30 \
+    --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" --holder-checkpoint-key HEX \
+    --out RUN_DIR --seal
+
+# one producer's book, judged -- e.g. packs/airline-support-outcomes/compiled/compiled.json
 $ scripts/report.sh --spec packs/airline-support-outcomes/compiled/compiled.json \
-    --profile tau2 --date 2026-10-01 --out report.html --capsulectl capsulectl
+    --profile BOOK --date 2026-10-01 --out report.html --capsulectl capsulectl
 
-# judged, EU AI Act obligations -- opens as the contract-report page, with transcripts
+# one producer's book, judged, EU AI Act obligations -- the contract-report page, with transcripts
 $ scripts/report.sh --spec packs/eu-ai-act-obligations/compiled/compiled.json \
-    --profile tau2 --date 2026-10-01 --out report.html --capsulectl capsulectl \
+    --profile BOOK --date 2026-10-01 --out report.html --capsulectl capsulectl \
     --attach-input-originals --title "EU AI Act obligations: airline support agent"
 ```
 
-Both converge on the same tail (`capsulectl book result build` → checkpoint →
+Every path converges on the same tail (`capsulectl book result build` → checkpoint →
 `disclose` → `book report build`). On the judged path the pack's compiled
 `presentation.json` block is wired onto the bundle
 (`scripts/wire_presentation.py`), with the empty `contract-report/v1` opt-in
@@ -197,9 +209,9 @@ records); they are validated, never inferred. Synthetic fixtures: `tests/fixture
 `spans` (`routed_action` and `incident_flag`, start and end) with `lane_totals`. `--day-spans` supplies the spans
 from the records the caller read; they are validated, never inferred. The multi-day merge joins the cases and
 spans and recounts the totals.
-`--attach-input-originals`
+`report.sh --attach-input-originals`
 carries each conversation's full transcript in the bundle (off by default: it
-discloses the raw conversations, not only digests). `--date`/`--to` take a day range; more than one
+discloses the raw conversations, not only digests). `report.sh --date`/`--to` take a day range; more than one
 day's `result-v0-*.json` is merged into one Result v0
 (`scripts/merge_results.py`) before the tail runs. See
 `scripts/report_spec.py`'s own module docstring for the full report-spec
@@ -207,13 +219,11 @@ shape (sources, grouping, metrics, threshold/forall claims), and
 `scripts/specs/tau2-airline-no-judge.yaml` /
 `scripts/specs/mesh-llm-settlement-draft.yaml` (a labelled DRAFT, pending
 mesh-llm's own export format) for two worked examples. `--profile` names an
-already set-up book (`tests/fresh_env_outcomes.sh` shows the steps that build one
-from this repo's own tau2 demo data: `profile create`, `store init`,
-`demo/quickstart/tau2_reader.py rows`, `capsulectl book backfill run`,
-`tau2_reader.py cases`, `seal`; `tests/tau2_book.sh` has the steps, and
-`tau2_reader.py rows --case-books` with `capsulectl book backfill run --case-books`
-puts each ticket in its own book: `docs/quickstart.md`, One book per ticket);
-`report.sh` only builds the report from it.
+already set-up profile; neither command seals source records into it. This repo's
+own tau2 demo data goes onto a profile's shelf as case books (`profile create`,
+`store init`, `demo/quickstart/tau2_reader.py rows`, `capsulectl book backfill run
+--case-books`, `tau2_reader.py cases --pass`, `capsulectl book case publish`:
+`tests/tau2_book.sh` has the steps).
 
 ## Boundaries
 
