@@ -261,14 +261,20 @@ jq -e --argjson n "$rated" '."x-human-regrades" | .unpaired_ratings == 0
   and ([.pairs[].rating] | unique | length) == $n and ([.pairs[].report] | unique | length) == $n' \
   ./eu-week/work/result-sealed.json >/dev/null || fail "eu week: the pairs are not one per sealed rating and sampled report"
 python3 - "$CTL" "$(jq -r .sample_manifest "$work/weekly-sample.json")" "$REPO/scripts" <<'PYEOF2' \
-  || fail "eu week: the paired reports are not the reports the sealed sample selected"
+  || fail "eu week: the pairs are not the sealed sample's reports, each with its own sealed rating"
 import json, sys
 sys.path.insert(0, sys.argv[3])
 from capsulectl_calls import payload
 selected = set(payload(sys.argv[1], "tau2", sys.argv[2])["selected"])
-paired = {p["report"] for p in json.load(open("eu-week/work/result-sealed.json"))["x-human-regrades"]["pairs"]}
+pairs = json.load(open("eu-week/work/result-sealed.json"))["x-human-regrades"]["pairs"]
+paired = {p["report"] for p in pairs}
 if paired != selected:
     sys.exit(f"paired {sorted(paired)}; selected {sorted(selected)}")
+# Each pair's rating is the sealed human-rating/v1 of that pair's report, not another one's.
+for p in pairs:
+    rating = payload(sys.argv[1], "tau2", p["rating"])
+    if rating.get("record_version") != "human-rating/v1" or rating["case"]["digest"] != p["report"]:
+        sys.exit(f"pair {p}: its rating capsule rates {rating.get('case')}")
 PYEOF2
 echo "eu week: x-human-regrades rated, $rated pairs"
 grep -q "Could not be checked Not evaluable against the agent on tau2 data" "$work/eu-week.txt" \

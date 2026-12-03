@@ -19,6 +19,11 @@ check; a command may print a JSON summary before them, which the step names
 without repeating it. If a line a step shows differs, or a command prints an
 error, stop at that step and note which one.
 
+Step 9 needs a second person: someone who can read an EU AI Act obligation
+against a support conversation and re-grades a sample of it without seeing
+the verdicts (step 9 says who qualifies and what they get). Arrange that
+before you start, and before a real judge run spends any quota.
+
 ## Versions
 
 Nothing on this page is pinned: step 1 asks GitHub for the latest `capsulectl`
@@ -28,7 +33,7 @@ and it takes the current `main` of this repository. If a step fails on a
 release newer than the one this page was last run on, say so in an issue on
 this repository instead of trying an older release by hand.
 
-Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 works as written and all four pages verify. Step 6's `book window init --period none` (#842) was run by hand on v0.1.4 the same day, with steps 1 to 3 and 6 to 9 on a fresh setup: it prints the lines shown. Step 9's weekly blind check, with a person's re-grades, has not yet been run by hand on a release. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 as they stood that day (the four reports, before step 9 gained the re-grades) works as written and all four pages verify. Step 6's `book window init --period none` (#842) was run by hand on v0.1.4 the same day, with steps 1 to 3 and 6 to 9 on a fresh setup: it prints the lines shown. Step 9's weekly blind check and its re-grades have not been run by hand on a release yet. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Set up, once
 
@@ -446,7 +451,10 @@ $ python3 scripts/run_weekly.py --profile tau2 \
 It exits with code 0. In its JSON, `"rated"` counts the ratings sealed,
 `"shortfall"` counts the packets nobody rated, and `"agreement"` gives, for the
 judge pin, `k` of `n`: of the re-graded requirements where both the person and
-the judge said met or not met, how many times they agreed. On the mock path the
+the judge said met or not met, how many times they agreed. An empty
+`"agreement": []` means no such requirement was in the sample (for example,
+every rating was `not_evaluable`); the run is still complete when `"rated"` is
+N and `"shortfall"` is 0. On the mock path the
 judge's verdicts are a hash of the request, so the agreement compares a person
 with a hash and says nothing about any judge. Neither the ratings nor the
 agreement is a finding that the agent complies with the EU AI Act. They record
