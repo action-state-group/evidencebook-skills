@@ -31,6 +31,7 @@ import pack_compile  # noqa: E402
 import judge_bundle  # noqa: E402
 import instrument_pin  # noqa: E402
 import jsonschema  # noqa: E402
+import published_contracts  # noqa: E402
 import result_v0  # noqa: E402
 
 # The AAC Evidence Result v0 schema this repository vendors (it has the fourth verdict).
@@ -951,6 +952,51 @@ class PackSwitch(unittest.TestCase):
 # evidence-result-v0's EvidenceResult properties (AAC schemas/evidence-result-v0.json,
 # additionalProperties: false): the only top-level keys a Result may carry.
 EVIDENCE_RESULT_TOP_LEVEL_KEYS = {"result_version", "generated_at", "claims", "aggregate", "view"}
+
+
+class DatedContract(unittest.TestCase):
+    """#799: a claim of a requirement the published contract dates carries the date as applies_from,
+    and is later before it (Result v0 section 4.3). The everyday-rules contract is not published, so
+    a dated one is published for this test in a folder of its own."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        patcher = mock.patch.object(published_contracts, "CONTRACTS_DIR", root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.pack = compiled_pack()
+        id_, _, version = self.pack["contract_ref"].rpartition("@")
+        self.dated = self.pack["clauses"][0]["id"]
+        path = published_contracts.published_path(id_, version, root)
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"id": id_, "version": version, "requirements": [
+            dict({"id": c["id"], "profile": "outcome"},
+                 **({"clause": {"instrument": "t", "article": "1", "effective_from": "2026-10-09"}}
+                    if c["id"] == self.dated else {})) for c in self.pack["clauses"]]}))
+
+    def test_the_dated_claim_carries_the_date_and_is_later_the_day_before(self):
+        for generated_at, later in (("2026-10-08T23:59:59Z", True), ("2026-10-09T00:00:00Z", False)):
+            document = judge_bundle.run(self.pack, disclosed_bundle(FACTS), None, None, "jev-1.13.0", generated_at,
+                                        backend=fixed_backend("met"))
+            RESULT_SCHEMA.validate(document)
+            (claim,) = [c for c in document["claims"] if c["requirement_ref"] == self.dated]
+            self.assertEqual((claim["applies_from"], claim["verdict"]), ("2026-10-09", "met"))
+            self.assertTrue(all("applies_from" not in c for c in document["claims"] if c is not claim))
+            buckets = [ids for ids in document["aggregate"]["buckets"].values() if claim["id"] in ids]
+            self.assertEqual(buckets, [] if later else [document["aggregate"]["buckets"]["met"]])
+            self.assertEqual(document["aggregate"]["coverage"].get("not_yet_in_force"), 1 if later else None)
+            self.assertEqual(document["aggregate"]["coverage"]["evaluated_population"],
+                             len(document["claims"]) - (1 if later else 0))
+
+    def test_a_bad_generated_at_is_refused_before_the_judge_is_asked(self):
+        calls = []
+        backend = jevals.MockBackend(fn=lambda qid, q, state: calls.append(qid) or "met")
+        with self.assertRaisesRegex(result_v0.RollupError, "generated_at"):
+            judge_bundle.run(self.pack, disclosed_bundle(FACTS), None, None, "jev-1.13.0", "2026-10-08T00:00:00",
+                             backend=backend)
+        self.assertEqual(calls, [])
 
 
 class ResultAddsNoTopLevelKey(unittest.TestCase):
