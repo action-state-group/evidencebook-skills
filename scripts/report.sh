@@ -73,8 +73,8 @@
 # the environment for a real Jev run (the key is required only for the default
 # judge command; a --judge-cmd of your own brings its own credentials).
 # --judge-cmd defaults to scripts/judges/jev_judge.py. --judge-model-id, when
-# given, wins; otherwise the pack's own judge.model_id is used. A pack with no
-# judge.model_id (packs/tau2-airline-policy, packs/tau2-outcomes) needs
+# given, wins; otherwise the pack's own judge.model_id is used. A judged pack
+# with no judge.model_id (packs/tau2-airline-policy, packs/tau2-outcomes) needs
 # --judge-model-id: without it report.sh stops before anything is judged.
 #
 # --title sets the page title (default: the Result v0's own view title). It is
@@ -140,7 +140,7 @@ usage: report.sh --spec SPEC --profile NAME --date YYYY-MM-DD [--to YYYY-MM-DD |
                   [--judge-cmd CMD] [--judge-model-id ID] [--judge-backend mock|live]
                   [--period-policy FILE] [--now TIME] [--wording FILE --wording-digest SHA256]
                   [--receipts FILE] [--holder-checkpoint-key HEX]
---judge-model-id defaults to the pack's own judge.model_id; a pack with none needs it.
+On a judged pack, --judge-model-id defaults to the pack's own judge.model_id; one with none needs it.
 EOF
   exit 2
 }

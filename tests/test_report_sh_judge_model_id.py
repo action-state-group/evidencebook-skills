@@ -5,10 +5,13 @@ An explicit --judge-model-id wins, else the pack's own judge.model_id; a pack wi
 Python traceback. Runs report.sh against tests/test_report_sh.py's stand-ins; the harness
 is reached through its module so `unittest discover` does not collect its tests twice.
 """
+import pathlib
 import shutil
+import sys
 import unittest
 
-import test_report_sh as harness
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import test_report_sh as harness  # noqa: E402
 
 AIRLINE_PACK = harness.ROOT / "packs" / "tau2-airline-policy" / "compiled" / "compiled.json"
 
