@@ -620,7 +620,7 @@ def adjudication_rows(pairs, verdict_of, first_day, last_day):
             if when.tzinfo is None:  # RFC 3339 always states an offset; a bare time would be read as local
                 raise ValueError("no UTC offset")
             day = when.astimezone(datetime.timezone.utc).date()
-        except (AttributeError, ValueError) as e:
+        except (AttributeError, ValueError, OverflowError) as e:  # OverflowError: a time UTC cannot hold
             raise EvidenceUnavailable(f"the rating {rating} states no RFC 3339 rated_at ({at!r}), so its re-grade "
                                       "cannot be put on the calendar") from e
         if not first_day <= day.isoformat() <= last_day:
@@ -679,8 +679,8 @@ def calendar(ctl, args, spec, claims, days, work, set_id, regrades, verdict_of):
                                                               appended)
     if elsewhere:
         return None, (f"none drawn: {elsewhere} of this run's {len(appended)} calendar row(s) are held in an earlier "
-                      "window's book, which a plan over the current book cannot read, so the Result is built "
-                      "without the calendar"), counts
+                      "window's book, which a plan over the current book cannot read, so the calendar is "
+                      "left out"), counts
     plan = calendar_rows.dataset_plan(book_id, through_seq, first_day, last_day, contract_ref, pack)
     path = work / "calendar-plan.json"
     path.write_text(json.dumps(plan, indent=2))

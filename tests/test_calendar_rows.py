@@ -134,7 +134,8 @@ class CapsulectlProbes(unittest.TestCase):
             self.ctl(2, stderr="this profile's book store is not split by window: `book window init` creates one"), "p"))
 
     def test_any_other_window_list_failure_or_reply_stops_the_run(self):
-        for ctl in (self.ctl(1, stderr="store locked"), self.ctl(0, "not json"), self.ctl(0, '{"windows":[]}')):
+        for ctl in (self.ctl(1, stderr="store locked"), self.ctl(0, "not json"), self.ctl(0, '{"windows":[]}'),
+                    self.ctl(0, '{"windows":[{"log_id":null}]}'), self.ctl(0, '{"windows":[{"log_id":""}]}')):
             with self.assertRaises(calendar_rows.capsulectl_calls.EvidenceUnavailable):
                 calendar_rows.current_book(ctl, "p")
 

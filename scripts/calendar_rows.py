@@ -142,9 +142,12 @@ def current_book(capsulectl, profile):
         raise capsulectl_calls.EvidenceUnavailable(
             f"capsulectl book window list exited {proc.returncode}: {proc.stderr.strip()}")
     try:
-        return json.loads(proc.stdout)["windows"][-1]["log_id"]
+        book = json.loads(proc.stdout)["windows"][-1]["log_id"]
     except (ValueError, KeyError, IndexError, TypeError) as e:
         raise capsulectl_calls.EvidenceUnavailable(f"capsulectl book window list printed no newest window: {e}") from e
+    if not isinstance(book, str) or not book:
+        raise capsulectl_calls.EvidenceUnavailable(f"capsulectl book window list names its newest window {book!r}")
+    return book
 
 
 def plan_book(current, appended):
