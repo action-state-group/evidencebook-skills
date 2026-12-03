@@ -172,7 +172,8 @@ run_pack eu-month "$EU" 2025-11-01 2025-11-30 50 none
 run_pack eu-week "$EU" "$WEEK_FROM" "$WEEK_TO" "$week" none
 grep -q "Could not be checked Not evaluable against the agent on tau2 data" "$work/eu-week.txt" \
   || fail "eu week: the recomputed requirements do not read could-not-be-checked"
-grep -q "evaluations of 38 requirements" "$work/eu-week.txt" || fail "eu week: the page does not state the 38 requirements"
+n=$(jq '.clauses | length' "$EU")
+grep -q "checked against $n requirements" "$work/eu-week.txt" || fail "eu week: the page does not state the pack's $n requirements"
 echo "eu week page: $week case lines, could-not-be-checked rows drawn"
 
 printf '\nQUICKSTART-GUIDE: PASS (log: %s; capsulectl %s)\n' "$log" "$("$CTL" --version)"

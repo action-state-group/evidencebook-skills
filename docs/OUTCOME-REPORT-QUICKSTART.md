@@ -133,7 +133,7 @@ judge below reads `compiled/compiled.json`.
 ## 4. The EU AI Act obligations pack, as shipped
 
 The second pack checks the same conversations against the EU AI Act
-obligations (38 clauses: 10 judged, 28 recomputed on the record itself). It is
+obligations (36 requirements: 10 judged, 26 recomputed on the record itself). It is
 the standard pack this repository ships, so nothing is compiled: the judge
 reads `packs/eu-ai-act-obligations/compiled/compiled.json` as it is.
 `packs/eu-ai-act-obligations/README.md` lists what a transcript can and cannot
@@ -367,7 +367,11 @@ Verdicts and counts always come from the signed claims.
   counted as met. A requirement the pack recomputes from data a tau2
   transcript does not carry reads "Could not be checked", with the reason
   ("Not evaluable against the agent on tau2 data: ..."), which is not the same
-  as not met. The EU page's finding texts are the pack's sample placeholders:
+  as not met. The EU page also counts fewer requirements as evaluated than the
+  pack holds: under the pack's sample declaration that the agent is not
+  high-risk, the high-risk-only requirements are out of scope, and a
+  requirement whose date is after the page's date is listed under "Not yet in
+  force" (the pack's README says which). The EU page's finding texts are the pack's sample placeholders:
   presentation text, not evidence.
 - **Day by day.** The "Day by day" part of a page currently shows one day,
   "unknown": the viewer groups conversations by their own date, which it cannot
