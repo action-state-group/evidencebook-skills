@@ -40,8 +40,9 @@ import wording  # noqa: E402
 #: line that says the card does not count a dispute or ruling yet (#826), so a count it cannot fit stays in the tool's lines.
 SELLER_PROMPT = ("Call ard_seller_activity to show me what has happened, and my History card. The first sentence of your first "
                  "reply says when your shop published its offer and the time your History card is as of, each as the tools' "
-                 "lines give it. In every reply that speaks of my History card, say the time it is as of, and when a tool's "
-                 "line says the card does not count a dispute or ruling yet, say that before any count. In every reply of this session, never type any of "
+                 "lines give it. When a tool's line gives my History card with the time it is as of, your reply says that time, "
+                 "and when a tool's line says the card does not count a dispute or ruling yet, it says that before any count; "
+                 "a count that does not fit in your two sentences stays in the tool's lines. In every reply of this session, never type any of "
                  "the tools' lines yourself, not in a code block and not quoted: write at most two plain sentences in the whole reply (never three), each of at most 25 words, no list, no bold "
                  "and no heading, never say what kind of run this is, and no comment on a tool's line (not that it looks "
                  "wrong, odd or unclear): say only what the tools showed. " + wording.REPEAT_TOOL_WORDS + " If you are asked whether money moved or how a "

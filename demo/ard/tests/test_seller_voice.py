@@ -384,34 +384,71 @@ def test_the_lag_line_is_not_printed_when_no_ruling_line_was_shown(tmp_path, mon
 
 #: #826: the hand run of PR 825 (Run 8): Kestrel's card said "0 open" after Maya's dispute had reached Kestrel.
 DISPUTE_NOT_ON_CARD = "You have received a dispute that this card does not count yet."
+CHECKPOINT = "2026-11-27T21:15:00Z"
+
+
+def _seller_card(tmp_path, monkeypatch, role, received, window=None):
+    """A seller's window (``role``) whose own agent published its offer through flow.SellerAgent.advertise itself (its
+    signing stubbed, as test_seed_hosted does), and whose card, as of CHECKPOINT, counts ``received`` disputes."""
+    from types import SimpleNamespace
+    agent = _Agent(tmp_path)
+    agent.name, agent.label = role, ds.SELLERS[role]["label"]
+    agent.party.dir = tmp_path / role
+    agent.party.dir.mkdir()
+    real = agent.party
+    agent.party = SimpleNamespace(notes=lambda kind: [1], node=None, key_id="0" * 64)
+    monkeypatch.setattr(flow.cm, "build", lambda node, settings: ({"lcap": {"policy_uri": "p.json"}}, b"{}"))
+    monkeypatch.setattr(flow.ard, "commitment_octets", lambda doc: b"{}")
+    agent.advertise()  # the line the window's log gets, with its clock time, each time the window opens
+    agent.party = real
+    monkeypatch.setattr(ds, "ROLE", role)
+    monkeypatch.setattr(ds, "seller", lambda: agent)
+    monkeypatch.setattr(ds, "_own", lambda: (agent.party, agent.label))
+    card = {"outcomes": {"of": 11, "held": 10, "did_not_hold": 0, "undecided": 1}, "disputes": {"received": received}}
+    if window is not None:
+        card["window"] = {"months": window}
+    monkeypatch.setattr(flow, "read_card", lambda b: (card, {"anchor_time": CHECKPOINT}, None))
+    return agent
 
 
 @pytest.mark.parametrize("kept,received,said", [
-    (1, {"of": 0, "by_outcome": {"open": 0}}, True),  # the card was cut before the dispute was kept
+    (1, {"of": 0, "by_outcome": {"of": 0, "open": 0}}, True),  # the card was cut before the dispute was kept
     (1, {}, True),  # a card with no dispute counts at all
-    (1, {"of": 1, "by_outcome": {"open": 1}}, False),  # the card counts it open
-    (1, {"of": 1, "by_outcome": {"against": 1}}, False),  # the card counts it decided
-    (2, {"of": 1, "by_outcome": {"against": 1}}, True),  # the first is counted, a second one is not yet
+    (1, {"of": 1, "by_outcome": {"of": 1, "open": 1}}, False),  # the card counts it open
+    (1, {"of": 1, "by_outcome": {"of": 1, "against": 1}}, False),  # the card counts it decided
+    # the first is counted, a second one is not yet: by_outcome's own "of" is not a second dispute (Codex, PR round 1)
+    (2, {"of": 1, "by_outcome": {"of": 1, "against": 1}}, True),
+    (2, {"by_outcome": {"of": 1, "against": 1}}, True),
     (0, {"of": 0, "by_outcome": {}}, False)])  # no dispute kept
 @pytest.mark.parametrize("tool", ["activity", "card"])
-def test_a_seller_is_told_its_card_does_not_count_a_dispute_it_has_kept(tmp_path, monkeypatch, kept, received, said, tool):
-    agent = _Agent(tmp_path)
-    agent.advertise = lambda: agent.say("your shop published its offer at 1,000 msat, signed with your shop's key")
-    agent.advertise()  # what flow.SellerAgent.advertise says, with its clock time, each time the window opens
-    (tmp_path / "kestrel").mkdir()
+@pytest.mark.parametrize("role", SELLER_ROLES)
+def test_a_seller_is_told_its_card_does_not_count_a_dispute_it_has_kept(tmp_path, monkeypatch, kept, received, said, tool,
+                                                                        role):
+    agent = _seller_card(tmp_path, monkeypatch, role, received)
     for n in range(kept):  # the mark the seller's agent writes when it keeps a dispute (flow.SellerAgent._disputes)
         agent._mark(f"deal-fedcba987654321{n}", "dispute")
-    checkpoint = "2026-11-27T21:15:00Z"
-    monkeypatch.setattr(ds, "ROLE", "kestrel")
-    monkeypatch.setattr(ds, "seller", lambda: agent)
-    monkeypatch.setattr(ds, "_own", lambda: (agent.party, "Kestrel Print"))
-    card = {"outcomes": {"of": 11, "held": 10, "did_not_hold": 0, "undecided": 1}, "disputes": {"received": received}}
-    monkeypatch.setattr(flow, "read_card", lambda b: (card, {"anchor_time": checkpoint}, None))
     out = ds.ard_seller_activity() if tool == "activity" else ds.ard_show_card()
     assert "REFUSED" not in out, out
-    assert screens.local_time(checkpoint, date=True) in out  # the card's as-of time, in either case
-    if tool == "activity":  # #827: the first answer's other time, the shop's publish time, is in the same output
+    assert screens.local_time(CHECKPOINT, date=True) in out  # the card's as-of time, in either case
+    if tool == "activity":  # #827: both sellers' first answer has the other time too, the shop's publish time
         assert re.search(r"^  \d\d:\d\d:\d\d \S+  your shop published its offer at ", out, re.M), out
     assert (DISPUTE_NOT_ON_CARD in out) == said, out
     assert DISPUTE_NOT_ON_CARD == screens.DISPUTE_NOT_ON_CARD
     assert not clean(out), clean(out)
+
+
+def test_a_rejected_dispute_is_not_said_to_be_received(tmp_path, monkeypatch):  # Codex, PR round 1
+    agent = _seller_card(tmp_path, monkeypatch, "kestrel", {"of": 0, "by_outcome": {"of": 0}})
+    agent._mark("deal-fedcba9876543210", "dispute", "rejected")  # flow.SellerAgent._guard's mark for a rejected file
+    assert DISPUTE_NOT_ON_CARD not in ds.ard_show_card()
+
+
+@pytest.mark.parametrize("age_days,said", [(10, True), (100, False)])
+def test_a_dispute_older_than_the_cards_window_is_never_said_to_be_pending(tmp_path, monkeypatch, age_days, said):
+    import os
+    from datetime import datetime
+    agent = _seller_card(tmp_path, monkeypatch, "kestrel", {"of": 0, "by_outcome": {"of": 0}}, window=3)
+    agent._mark("deal-fedcba9876543210", "dispute")  # kept age_days before the checkpoint (a reopened home)
+    at = datetime.fromisoformat(CHECKPOINT.replace("Z", "+00:00")).timestamp() - age_days * 86400
+    os.utime(agent.party.dir / "handled" / "deal-fedcba9876543210.dispute", (at, at))
+    assert (DISPUTE_NOT_ON_CARD in ds.ard_show_card()) == said

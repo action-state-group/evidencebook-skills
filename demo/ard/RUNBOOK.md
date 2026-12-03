@@ -326,7 +326,7 @@ Shows that a seller cannot stall a dispute by going silent: the buyer already ho
    open 'THE-LINK-IT-PRINTED'
    ```
 
-   **Expect:** its first answer lists what happened while it was closed: "dispute received", "the adjudicator asked for your books", and "the adjudicator's ruling on deal … entered in your records".
+   **Expect:** its first answer's tool lines list what happened while it was closed: "dispute received", "the adjudicator asked for your books", and "the adjudicator's ruling on deal … entered in your records"; its reply's first sentence gives when the shop published its offer and the time its History card is as of.
 5. In Kestrel's window type `Show my History card.` **Expect:** 1 deal and "you fell short on 1", plus the operator's 10 sample deals, not counted. Then do Runs 13 to 16.
 
 ## Troubleshooting

@@ -1355,18 +1355,35 @@ def _later(stamp: str, checkpoint: str) -> bool:
         return False
 
 
-def _disputes_not_on_card(p: pt.Party, card: dict) -> bool:
+def _disputes_not_on_card(p: pt.Party, card: dict, anchor_time: str | None) -> bool:
     """Whether this seller has kept more disputes than its card counts as received (#826): each dispute it kept has a
-    ``handled/<deal>.dispute`` mark (flow.SellerAgent._disputes, the record its "dispute received" line is dated by),
+    ``handled/<deal>.dispute`` mark (flow.SellerAgent._disputes; one it rejected holds "rejected" and is not counted),
     and a card cut before one was kept counts it nowhere. Counts, not times: the mark is written after the dispute is
-    kept, so a checkpoint between the two already counts it (Codex, plan review). A card that also counts sample
-    disputes can only hide a lag here, never claim one it does not have."""
-    handled = getattr(p, "dir", None)
-    if handled is None or not (handled / "handled").is_dir():
+    kept, so a checkpoint between the two already counts it (Codex, plan review). Only marks inside the card's window
+    are counted (its ``window.months`` before its checkpoint, taken as 28-day months, so an aged-out dispute is never
+    said to be pending; a card with no window, every mark), and a card that also counts sample disputes can only hide a lag here, never claim one it does not have."""
+    folder = getattr(p, "dir", None)
+    if folder is None or not (folder / "handled").is_dir():
         return False
-    kept = sum(1 for _ in (handled / "handled").glob("*.dispute"))
+    from datetime import datetime, timedelta
+    months = card.get("window", {}).get("months")
+    try:  # a card with no window counts every dispute it holds: no mark falls outside it
+        start = (datetime.fromisoformat(str(anchor_time).replace("Z", "+00:00"))
+                 - timedelta(days=28 * int(months))).timestamp() if months is not None else 0.0
+    except (ValueError, TypeError):  # a window and no readable checkpoint time: no mark can be placed inside it
+        return False
+    kept = 0
+    for f in (folder / "handled").glob("*.dispute"):
+        try:
+            if f.stat().st_mtime >= start and f.read_text() != "rejected":
+                kept += 1
+        except OSError:  # a mark gone since the listing: not counted
+            continue
     r = card.get("disputes", {}).get("received", {})
-    return kept > max(r.get("of", 0), sum(r.get("by_outcome", {}).values()))
+    b = r.get("by_outcome", {})
+    # the total once: by_outcome carries its own "of" beside the buckets (Codex, PR round 1)
+    counted = r.get("of", b.get("of", sum(v for k, v in b.items() if k != "of")))
+    return kept > counted
 
 
 def _card_lags(card: dict, rulings: int) -> bool:
@@ -1429,7 +1446,7 @@ def ard_seller_activity() -> None:
     # the count names the sample deals itself, so an answer that repeats it says so too (#814)
     samples = _card_samples(sel.name, card, at)
     print(f"your History card{when}: {screens.card_line(card, own=True, samples=samples)}")
-    if _disputes_not_on_card(sel.party, card):
+    if _disputes_not_on_card(sel.party, card, at):
         print("  " + screens.DISPUTE_NOT_ON_CARD)
     if at and any(_later(stamp, at) for stamp in shown):
         # a ruling entered after the card's checkpoint: the card cannot count it yet (#474); said here so the agent
@@ -1629,7 +1646,7 @@ def ard_show_card() -> None:
     samples = _card_samples(ROLE, card, as_of["anchor_time"]) if ROLE in SELLERS else None
     print("  " + screens.card_line(card, own=True, samples=samples))
     if ROLE in SELLERS:
-        if _disputes_not_on_card(p, card):
+        if _disputes_not_on_card(p, card, as_of["anchor_time"]):
             print("  " + screens.DISPUTE_NOT_ON_CARD)
         print("  " + screens.own_sample_note(ROLE, flow.deals_made(p), _real(), counted=samples is not None))
         return
