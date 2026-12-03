@@ -601,8 +601,16 @@ def _canonical(doc: dict) -> str:
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+def _epoch(stamp) -> float | None:
+    """An RFC 3339 UTC time (``...Z``) as epoch seconds, or None when it is not one."""
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
 def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: list, built_at: str,
-                        sample_deals: tuple[int, str] | None = None) -> dict:
+                        sample_deals: tuple[int, str, float] | None = None) -> dict:
     """The ``history-view/v0`` card page model of a card someone sent (``reader: recipient``, counts only, no deal rows): the
     signed bundle as capsulectl wrote it and capsulectl's own ``verify`` answer for it, bound by the bundle's digest, which the
     viewer checks. The page runs and counts its own checks on the card; the demo adds none. The heading's name is
@@ -610,14 +618,18 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
     when None. Refused when the bundle's canonical text is not the one verify answered for: never a page for a bundle nobody
     verified.
 
-    ``sample_deals`` is ``(count, signer)``: how many of the card's deals are the operator's sample history (cast.SAMPLE_DEALS)
-    and the key of the seller this demo seeded, passed only for a seller seeded here. The viewer then keeps them out of its
-    count of real deals and shows them as a tile of their own (its ``sample`` member); without it a card read 11 deals when
-    10 are samples, which the demo's own chat says they are not. With the count alone the viewer shows no outcome counts
-    (it cannot tell which deals held), and the demo does not state a split itself: that would copy the viewer's own counting
-    (the card's window, its outcomes) and be wrong or refused where they differ. Sent only for a card capsulectl found VALID
-    with its producer signature passing and signed by that key alone; otherwise nothing is sent. None for a hosted seller,
-    whose sample history is its own.
+    ``sample_deals`` is ``(count, signer, held_from)``: how many of the card's deals are the operator's sample history
+    (cast.SAMPLE_DEALS), the key of the seller this demo seeded, and the seed's ``sample-held-from`` time (the first minute
+    after the sample deals' contest windows end, :func:`_sample_boundary`); passed only for a seller seeded here, once its
+    seed finished. The viewer then keeps the samples out of its count of real deals and shows them as a tile of their own
+    (its ``sample`` member); without it a card read 11 deals when 10 are samples, which the demo's own chat says they are
+    not. The seed makes every sample deal go as agreed, and from ``held_from`` a stamp counts them held, so on a card as of
+    that time or later the demo also says they all held (``sample_outcomes``): the viewer then counts the real deals, a
+    not-met one included, rather than showing no outcome counts. When the card is older, or counts fewer held deals than
+    there are samples (on a home older than the card's window they can age out), only the count is sent, and the viewer
+    shows no outcome counts rather than refusing the page. Sent only for a card capsulectl found VALID with its producer
+    signature passing and signed by that key alone; otherwise nothing is sent. None for a hosted seller, whose sample
+    history is its own.
     """
     doc = json.loads(bundle.read_text())
     text = _canonical(doc)
@@ -644,7 +656,15 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
            "checked": {"where": "builder", "by": "capsulectl verify"}, "rows": [], "checks": [],
            "machine": {"file": "card.json", "text": text, "verify": verify}}
     if ok and sample_deals and sample_deals[0] > 0 and signers == {sample_deals[1]}:
-        out["sample"] = sample_deals[0]
+        n, _, held_from = sample_deals
+        out["sample"] = n
+        sh = doc.get("extensions", {}).get("x-standard-history/v0", {})
+        as_of = _epoch((sh.get("as_of") or {}).get("anchor_time"))
+        rec = doc["records"][0]  # the one record (``ok``); the card is its disclosed agent_input (flow.read_card)
+        held = (((doc.get("disclosures") or {}).get(rec.get("capsule_id")) or {}).get("agent_input") or {}).get(
+            "outcomes", {}).get("held")
+        if as_of is not None and as_of >= held_from and isinstance(held, int) and held >= n:
+            out["sample_outcomes"] = {"held": n, "did_not_hold": 0, "undecided": 0}
     return out
 
 
@@ -652,8 +672,14 @@ def received_card_page(maya: pt.Party, read, seller: str, deals: list, sample_de
     """Write a seller's published card, as Maya already fetched it (``flow.fetch_card``), as a History page: the file is
     verified again here and the page is drawn from, and named by, that same verified file."""
     out = maya.verify(read.file, report_on_fail=True)
+    held_from = None
+    if sample_deals:
+        try:
+            held_from = _sample_boundary(seller)
+        except pt.Refused:  # no finished seed (or an unreadable record): the count is not sent
+            pass
     view = received_card_input(read.file, out, seller=seller, deals=deals,
-                               sample_deals=(sample_deals, read.signer) if sample_deals else None,
+                               sample_deals=(sample_deals, read.signer, held_from) if held_from is not None else None,
                                built_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     named = view["holder"].get("name")  # the browser's title says no more than the heading does
     return write(maya.name, f"{seller}-card", history_page(view, f"History · {named}" if named else "History card"))

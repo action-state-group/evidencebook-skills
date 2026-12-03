@@ -780,23 +780,35 @@ def test_a_report_of_another_shape_keeps_the_card_and_never_fails_the_page_767(o
     assert result == "open" and outcome in ("Nothing is due yet", "Waiting for the other party to say how it went")
 
 
-def test_the_released_script_keeps_the_sample_deals_of_a_received_card_out_of_its_deal_count(monkeypatch, tmp_path):
-    """The vendored script drawing the demo's own page model of a real 11-deal card (10 sample deals, 1 ruled against): with the
-    sample count it counts no sample deal as real and shows them as a tile of their own; without it, it called all 11 real."""
+def test_the_released_script_shows_the_real_ruled_against_deal_of_a_received_card_and_keeps_its_samples_apart(
+        monkeypatch, tmp_path):
+    """The vendored script drawing the demo's own page model of a real card from a hand run, as Maya received it after the
+    ruling: 10 sample deals and 1 real deal, disputed and ruled against (PR 792's hand run P1). On a card as of the seed's
+    held-from time or later the page says the real deal did not go as agreed and shows the samples as a tile of their own,
+    counted nowhere; on an older card it shows no outcome counts; without the count it called all 11 real."""
     import hashlib
     import pathlib
-    card = pathlib.Path(__file__).parent / "fixtures" / "kestrel-card-11-deals.json"
+    card = pathlib.Path(__file__).parent / "fixtures" / "kestrel-card-ruled-against.json"
     doc = json.loads(card.read_text())
+    sh = doc["extensions"]["x-standard-history/v0"]
+    counts = doc["disclosures"][doc["records"][0]["capsule_id"]]["agent_input"]
+    assert counts["outcomes"] == {"held": 10, "did_not_hold": 1, "undecided": 0, "of": 11}
+    assert counts["disputes"]["received"]["by_outcome"]["against"] == 1
     key = doc["records"][0]["key_id"]
+    as_of = pages._epoch(sh["as_of"]["anchor_time"])
     monkeypatch.delenv("ARD_VIEWER_MAIN", raising=False)
     monkeypatch.setenv("ARD_DEMO_DIR", str(tmp_path / "none"))
     verify = {"verdict": "VALID", "bundle_digest": hashlib.sha256(pages._canonical(doc).encode()).hexdigest(),
               "producer_signatures": {"status": "pass"}}
     drawn = {}
-    for tag, samples in (("with", (10, key)), ("without", None)):
-        view = pages.received_card_input(card, verify, seller="kestrel", deals=[], built_at="2026-12-03T02:00:00Z", sample_deals=samples)
+    for tag, samples in (("held", (10, key, as_of - 3600)), ("older", (10, key, as_of + 60)), ("without", None)):
+        view = pages.received_card_input(card, verify, seller="kestrel", deals=[], built_at="2026-12-03T07:09:00Z",
+                                         sample_deals=samples)
         (tmp_path / tag).mkdir()
         drawn[tag] = _drawn_text(view, tmp_path / tag)
-    assert "10 sample deals, not counted above" in drawn["with"] and "11 deals" not in drawn["with"]
-    assert "Outcome counts not shown: this history includes sample deals." in drawn["with"]
+    held = drawn["held"]
+    assert "Didn't go as agreed" in held and "1 deal , 1 not met" in held, held
+    assert "10 sample deals, not counted above" in held and "11 deals" not in held
+    assert "Outcome counts not shown" not in held
+    assert "Outcome counts not shown: this history includes sample deals." in drawn["older"] and "11 deals" not in drawn["older"]
     assert "11 deals , 1 not met" in drawn["without"] and "sample deals" not in drawn["without"]
