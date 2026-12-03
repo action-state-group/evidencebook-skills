@@ -190,6 +190,7 @@ class CaseSetRun(unittest.TestCase):
                 "--out", str(self.dir / out), "--holder-checkpoint-key", KEY, *extra]
         proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_case_set.py"), *argv],
                               capture_output=True, text=True)
+        self.stderr = proc.stderr
         return proc.returncode, json.loads(proc.stdout)
 
     def test_the_whole_sequence_makes_one_result_one_bundle_one_page(self):
@@ -420,6 +421,7 @@ class CalendarRows(unittest.TestCase):
         code, log = self.run_case_set("sel", "--from", "2026-11-28", "--to", "2026-12-03")
         self.assertEqual(code, 0, log)
         self.assertEqual(log["selection"], {"cases": "all", "period": ["2026-11-28", "2026-12-03"], "payloads": "none"})
+        self.assertEqual(log["page_of_this_run"], str(self.dir / "sel" / "report.html"))
         (self.dir / "kept").mkdir()
         (self.dir / "kept" / "report.html").write_text("an older page")
         os.environ["CHECK_MISMATCH"] = "1"
@@ -428,6 +430,8 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(code, 2, log)
         on_disk = json.loads((self.dir / "kept" / "run.json").read_text())
         self.assertIsNone(on_disk["page_of_this_run"])
+        self.assertIn("no page built", self.stderr)
+        self.assertIn("earlier run is kept", self.stderr)
         self.assertEqual(on_disk["page_kept_from_earlier_run"]["sha256"], hashlib.sha256(b"an older page").hexdigest())
 
     def test_a_run_that_stops_early_leaves_the_earlier_page_where_it_was(self):

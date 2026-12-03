@@ -415,7 +415,7 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
     built.replace(out)
     coverage = run(ctl, "book", "report", "coverage", "--bundle", str(bundle),
                    "--holder-checkpoint-key", args.holder_checkpoint_key)
-    return {"result_record": record_id, "bundle": str(bundle), "page": str(out),
+    return {"result_record": record_id, "bundle": str(bundle), "page_of_this_run": str(out),
             "report_build": page, "coverage": coverage, **({"warning": warning} if warning else {})}
 
 
@@ -484,6 +484,8 @@ def main(argv):
             log["page_kept_from_earlier_run"] = {"path": str(old), "sha256": hashlib.sha256(old.read_bytes()).hexdigest()}
         (args.out / "run.json").write_text(json.dumps(log, indent=2))
         print(json.dumps(log, indent=2))
+        kept = " The page from an earlier run is kept." if "page_kept_from_earlier_run" in log else ""
+        print(f"run_case_set: no page built: {log['evidence_unavailable']}{kept}", file=sys.stderr)
         return 2
     (args.out / "run.json").write_text(json.dumps(log, indent=2))
     print(json.dumps(log, indent=2))
