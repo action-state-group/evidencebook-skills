@@ -75,7 +75,9 @@
 # --judge-cmd defaults to scripts/judges/jev_judge.py. --judge-model-id, when
 # given, wins; otherwise the pack's own judge.model_id is used. A judged pack
 # with no judge.model_id (packs/tau2-airline-policy, packs/tau2-outcomes) needs
-# --judge-model-id: without it report.sh stops before anything is judged.
+# --judge-model-id: with the default judge command that is jev-1.13.0 (the only
+# id it accepts on a live backend); a --judge-cmd of your own names its own
+# model. Without it report.sh stops before anything is judged.
 #
 # --title sets the page title (default: the Result v0's own view title). It is
 # written into the Result's view.title BEFORE book result build, so the title
@@ -140,7 +142,7 @@ usage: report.sh --spec SPEC --profile NAME --date YYYY-MM-DD [--to YYYY-MM-DD |
                   [--judge-cmd CMD] [--judge-model-id ID] [--judge-backend mock|live]
                   [--period-policy FILE] [--now TIME] [--wording FILE --wording-digest SHA256]
                   [--receipts FILE] [--holder-checkpoint-key HEX]
-On a judged pack, --judge-model-id defaults to the pack's own judge.model_id; one with none needs it.
+On a judged pack, --judge-model-id defaults to the pack's own judge.model_id; a pack with none needs it.
 EOF
   exit 2
 }
@@ -334,7 +336,7 @@ if open_days:
   if [[ -z "$JUDGE_MODEL_ID" ]]; then
     JUDGE_MODEL_ID=$(python3 -c "import json,sys; print((json.load(open(sys.argv[1])).get('judge') or {}).get('model_id') or '')" "$SPEC")
     [[ -n "$JUDGE_MODEL_ID" ]] \
-      || fail "$SPEC carries no judge.model_id; pass --judge-model-id ID to name the judge model (nothing was judged)"
+      || fail "$SPEC carries no judge.model_id; pass --judge-model-id ID to name the judge model (jev-1.13.0 for the default judge command); nothing was judged"
   fi
   JUDGE_CMD=${JUDGE_CMD:-"python3 $REPO/scripts/judges/jev_judge.py"}
   # Set in BOTH branches, never inherited: a caller's JEV_JUDGE_BACKEND=mock
