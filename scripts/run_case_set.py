@@ -387,7 +387,8 @@ def _suite_identity(suite):
         return None
     out = {"name": suite["name"]}
     revision, source = suite.get("revision"), suite.get("revision_from")
-    if isinstance(revision, str) and _SUITE_REVISION.fullmatch(revision) and source in _SUITE_REVISION_FROM:
+    if (isinstance(revision, str) and _SUITE_REVISION.fullmatch(revision) and isinstance(source, str)
+            and source in _SUITE_REVISION_FROM):
         out.update(revision=revision, revision_from=source)
     return out
 
@@ -502,11 +503,16 @@ def companion_comparison(ctl, args, spec, members, work):
         if selection.get("kind") != "all" or (selection.get("period") or None) != period:
             continue
         ours = dict(members)
-        there = [member_there(case["case"], bundle_of(ctl, args.profile, case["record"]), ours.get(case["case"]))
-                 for case in case_set.get("cases") or [] if case.get("record") in cited]
+        try:
+            there = [member_there(case["case"], bundle_of(ctl, args.profile, case["record"]), ours.get(case["case"]))
+                     for case in case_set.get("cases") or [] if case.get("record") in cited]
+        except (EvidenceUnavailable, OSError, ValueError):
+            unreadable.append(entry["record_id"])
+            continue
+        # Newer Results that could not be read are named: the bound one is the newest match among those read.
         return {"companion_pack": companion, "searched": searched, "result": entry["record_id"],
                 "contract_ref": claims[0]["contract_ref"], "case_set": set_id, "period": period,
-                **compare_members(members, there)}
+                "results_unreadable": unreadable, **compare_members(members, there)}
     return {"companion_pack": companion, "searched": searched, "result": None, "results_read": read,
             "results_unreadable": unreadable,
             "note": (f"no Result of {companion} over this selection and period in the searched window"
@@ -524,11 +530,15 @@ def human_regrades(ctl, args, spec, document, report_of, pin, days):
     bodies = [(e["capsule_id"], payload(ctl, args.profile, e["capsule_id"])) for e in list_capsules(ctl, args.profile)]
     log_id = run(ctl, "cll", "list", "--profile", args.profile, "--limit", "1").get("log_id")
     records = calibration_claims.calibration_records(bodies, f"{CALIBRATION_URN}:{spec['contract']}:", pin)
-    # A week rated in two sittings seals a second summary for the same week and pin: the newest one stands for
-    # the week (calibration_records sorts by computed_at), so each rating is cited once.
+    # A week rated in two sittings seals a second summary for the same week and pin, with the same computed_at
+    # (run_weekly.py stamps the week's end): the one latest in the log stands for the week, so each rating is
+    # cited once. list_capsules returns log order.
+    position = {capsule_id: n for n, (capsule_id, _) in enumerate(bodies)}
     newest = {}
     for summary in records["summaries"]:
-        newest[summary["week"]] = summary
+        held = newest.get(summary["week"])
+        if held is None or position[summary["capsule_id"]] > position[held["capsule_id"]]:
+            newest[summary["week"]] = summary
     records = dict(records, summaries=sorted(newest.values(), key=lambda s: (s["computed_at"], s["capsule_id"])))
     claim_of = {report: claim for claim, report in report_of.items()}
     first = datetime.date.fromisoformat(args.period[0] if args.period else min(days.values()))

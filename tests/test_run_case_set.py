@@ -77,7 +77,7 @@ if verb == ["get"]:
     for own in st.get("own", []):
         if own["capsule_id"] == cid:
             out({"artifacts": [{"name": "payload", "content": own["body"]}]})
-    if cid in st["bundles"]:
+    if cid in st["bundles"] and cid not in st.get("purged", []):
         out({"artifacts": [{"name": "payload-1", "content": st["bundles"][cid]}]})
     for recs in st["books"].values():
         for r in recs:
@@ -762,14 +762,18 @@ class EuOutputGaps(ShelfFixture):
             book[0]["body"]["provenance"]["suite"] = {"name": "tau2-bench", "revision": "c30d59aa",
                                                       "revision_from": "results file info.git_commit",
                                                       "debug": "the customer said: my card is 4111"}
-        first = sorted(st["books"])[0]
+        first, second = sorted(st["books"])[:2]
         st["books"][first][0]["body"]["provenance"]["suite"] = {"name": "tau2 bench <b>", "revision": "x"}
+        st["books"][second][0]["body"]["provenance"]["suite"] = {"name": "tau2-bench", "revision": "c30d59aa",
+                                                                 "revision_from": ["results file info.git_commit"]}
         self.save(st)
         code, log = self.run_case_set("run")
         self.assertEqual(code, 0, log)
         stated = self.load()["results"][0]["x-evaluation-suite"]
-        self.assertEqual(stated["suites"], [{"name": "tau2-bench", "revision": "c30d59aa",
-                                             "revision_from": "results file info.git_commit", "cases": 2}])
+        self.assertCountEqual(stated["suites"], [{"name": "tau2-bench", "cases": 1},
+                                                 {"name": "tau2-bench", "revision": "c30d59aa",
+                                                  "revision_from": "results file info.git_commit", "cases": 1}],
+                         "a revision whose source is not one of the known strings is not stated")
         self.assertEqual(stated["cases_not_stating"], 1, "a malformed name is not a suite")
         self.assertNotIn("4111", json.dumps(self.load()["results"][0]))
 
@@ -834,11 +838,12 @@ class EuOutputGaps(ShelfFixture):
         pin, contract = log["judge_pin_digest"], json.loads(SPEC.read_text())["contract"]
         reports = sorted(self._reports().values())
         prefix = f"urn:evidencebook-skills:calibration-summary:{contract}:week:2026-W49"
-        self._publish_own({"record_version": "calibration-summary/v1", "record_id": f"{prefix}:a",
-                           "judge_pin": {"digest": pin}, "computed_at": "2026-12-06T10:00:00Z"})
+        # Both sittings stamp the week's end, as run_weekly.py does; the later one in the log stands.
+        self._publish_own({"record_version": "calibration-summary/v1", "record_id": f"{prefix}:z",
+                           "judge_pin": {"digest": pin}, "computed_at": "2026-12-06T23:59:59Z"})
         ratings = [self._publish_own({"record_version": "human-rating/v1", "record_id": f"urn:r:{n}:week:2026-W49",
                                       "case": {"digest": reports[n]}, "label": "met"}) for n in range(2)]
-        newest = self._publish_own({"record_version": "calibration-summary/v1", "record_id": f"{prefix}:b",
+        newest = self._publish_own({"record_version": "calibration-summary/v1", "record_id": f"{prefix}:a",
                                     "judge_pin": {"digest": pin}, "computed_at": "2026-12-06T23:59:59Z"})
         code, log = self.run_case_set("second")
         self.assertEqual(code, 0, log)
@@ -936,7 +941,9 @@ class CompanionComparison(ShelfFixture):
         st["result_records"].append(dict(st["result_records"][0], record_id="9" * 64, sequence=100))
         st["refuse_disclose"] = ["9" * 64]
         self.save(st)
-        self.assertEqual(self._compare()["result"], bound, "a newer Result over the size limit is passed over")
+        got = self._compare()
+        self.assertEqual(got["result"], bound, "a newer Result over the size limit is passed over")
+        self.assertEqual(got["results_unreadable"], ["9" * 64], "and named, so the binding is not read as the newest")
         st = self.load()
         st["refuse_disclose"].append(bound)
         self.save(st)
@@ -944,6 +951,15 @@ class CompanionComparison(ShelfFixture):
         self.assertIsNone(got["result"])
         self.assertEqual(sorted(got["results_unreadable"]), sorted(["9" * 64, bound]))
         self.assertIn("incomplete", got["note"])
+
+    def test_a_match_whose_case_bundle_cannot_be_read_is_passed_over(self):
+        bound = self._airline("run")
+        st = self.load()
+        st["purged"] = sorted(st["bundles"])
+        self.save(st)
+        got = self._compare()
+        self.assertIsNone(got["result"])
+        self.assertEqual(got["results_unreadable"], [bound])
 
     def test_a_tier_b_capsule_beside_the_conversation_changes_nothing(self):
         self._airline("run")
