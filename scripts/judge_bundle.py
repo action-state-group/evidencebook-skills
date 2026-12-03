@@ -78,9 +78,10 @@ Fail-closed rules, never inferred:
                        `disclosures`. Every in-scope row: not_evaluable,
                        reason "payload withheld".
   absence over a       (whole-bundle mode only, after the judge answered) the
-  partly withheld      bundle does not carry all its payloads (payloads_mode
-  bundle               other than "all") and some record has none this script
-                       can read: an out_of_scope answer is recorded
+  partly withheld      bundle suppresses a field, or does not carry all its
+  bundle               payloads (payloads_mode other than "all") and some
+                       record's committed payload is not in it: an
+                       out_of_scope answer is recorded
                        not_evaluable with reason REASON_ABSENCE_WITHHELD, since
                        the situation may have arisen in a record the judge did
                        not see. Its sidecar still names the answer.
@@ -173,9 +174,10 @@ a failed write never leaves a Result without its sidecar.
 
 Exit codes: 0 on a successful run (whatever the verdicts, out_of_scope on every
 selected row included: each is an out_of_scope claim), 1 on a malformed request
-(the "bad input" cases above, and an out_of_scope answer on a row the pack does
-not allow it for), 2 on a judge backend failure. Never a guessed verdict; never a
-partial document on stdout.
+(the "bad input" cases above), 2 on a judge backend failure, an answer outside
+the verdicts offered included (out_of_scope from a pack whose switch is off: the
+jev_judge adapter refuses it; result_v0 refuses it again should any answer get
+past). Never a guessed verdict; never a partial document on stdout.
 
     JEV_JUDGE_BACKEND=mock python3 scripts/judge_bundle.py --bundle ... --pack ...
 """
@@ -191,6 +193,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "judges"))
 
 from capsulectl_calls import EvidenceUnavailable  # noqa: E402
 from evidence_contract import grants_out_of_scope  # noqa: E402
+import pack_compile  # noqa: E402
 import instrument_pin  # noqa: E402
 import jev_judge  # noqa: E402
 from result_v0 import build_result_v0, report_title  # noqa: E402
@@ -234,7 +237,8 @@ def load_json(path, what):
 
 def check_pack(pack, where):
     """Every clause this script will read carries the fields it reads: an id, a
-    claim and a check_id (request_clauses() sends all three to the judge)."""
+    claim and a check_id (request_clauses() sends all three to the judge), and a
+    tier, with a well-formed tier_switch if any (select_clauses() reads both)."""
     if not isinstance(pack, dict) or not isinstance(pack.get("clauses"), list) or not pack["clauses"]:
         raise BadInput(f"pack {where!r} carries no clauses -- not a compiled pack")
     for clause in pack["clauses"]:
@@ -242,6 +246,14 @@ def check_pack(pack, where):
             raise BadInput(f"pack {where!r} carries a clause with no id/claim: {clause!r}")
         if not isinstance(clause.get("check_id"), str) or not clause["check_id"]:
             raise BadInput(f"pack {where!r} carries a clause with no check_id: {clause['id']!r}")
+        # select_clauses() reads the effective tier (run_daily.effective_tier)
+        if clause.get("tier") not in pack_compile.TIERS:
+            raise BadInput(f"pack {where!r} clause {clause['id']!r} has tier {clause.get('tier')!r}, "
+                           f"not one of {sorted(pack_compile.TIERS)}")
+        switch = clause.get("tier_switch")
+        if switch is not None and not (isinstance(switch, dict) and isinstance(switch.get("flag"), str)
+                                       and switch.get("tier_when_on") in pack_compile.TIERS):
+            raise BadInput(f"pack {where!r} clause {clause['id']!r} has a malformed tier_switch: {switch!r}")
     return pack
 
 
@@ -385,16 +397,38 @@ def allows_out_of_scope(pack):
     return bool((pack.get("switches") or {}).get("out_of_scope_verdict"))
 
 
+def _committed_members(record):
+    """The payload members a record commits to: agent_input and agent_output, each
+    where model_attestation.compute_attestation carries its digest (capsule-cli
+    cli/bundle.go committedEligibleMembers)."""
+    attestation = record.get("model_attestation")
+    compute = attestation.get("compute_attestation") if isinstance(attestation, dict) else None
+    if not isinstance(compute, dict):
+        return []
+    return [m for m in ("agent_input", "agent_output") if isinstance(compute.get(f"{m}_digest"), str)]
+
+
 def partly_withheld(bundle):
-    """True when the bundle does not say it carries all its payload material
-    (completeness.payloads_mode other than "all", absent included) and some record has
-    no payload the whole-bundle judge can read (disclosed_records() leaves it out): an
-    out_of_scope answer over the rest is not a claim that the situation never arose.
-    Under "all", a record with no disclosure entry has no payload to withhold."""
-    if completeness_of(bundle).get("payloads_mode") == "all":
+    """True when some payload material the bundle's records commit to is not in it,
+    so an out_of_scope answer over the rest is not a claim that the situation never
+    arose: a suppressed field (completeness.suppressed_fields, which capsulectl
+    allows beside payloads_mode "all"), or, when payloads_mode is not "all", a
+    record with no payload the judge can read (disclosed_records() leaves it out)
+    or a committed member its disclosure entry lacks. Under "all" with nothing
+    suppressed, capsulectl refuses to emit a bundle missing a committed member, and
+    a record with no disclosure entry has no payload to withhold."""
+    completeness = completeness_of(bundle)
+    if completeness.get("suppressed_fields"):
+        return True
+    if completeness.get("payloads_mode") == "all":
         return False
     readable = disclosed_records(bundle)
-    return any(not (isinstance(r, dict) and r.get("capsule_id") in readable) for r in _bundle_records(bundle))
+    for r in _bundle_records(bundle):
+        if not (isinstance(r, dict) and r.get("capsule_id") in readable):
+            return True
+        if any(m not in readable[r["capsule_id"]] for m in _committed_members(r)):
+            return True
+    return False
 
 
 def abstention_citation(bundle, capsule_id):
@@ -608,7 +642,8 @@ def run_judged(pack, bundle, rule_ids, capsule_id, judge_model_id, generated_at,
         case_scoped_ids=True,
     )
     for claim in document["claims"]:
-        claim["rationale"] = rationales.get(claim["requirement_ref"], "")
+        # x-rationale: Result v0 admits a claim member beyond its own only with the x- prefix (#797)
+        claim["x-rationale"] = rationales.get(claim["requirement_ref"], "")
     document["view"]["title"] = report_title(pack, case_id)
     return document, selection
 
