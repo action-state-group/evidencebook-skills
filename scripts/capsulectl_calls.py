@@ -69,6 +69,14 @@ def sha256_file(path):
     return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
 
 
+def case_books(capsulectl, profile):
+    """The case books on a profile's case shelf (`book case list`), [] when it has none. A capsulectl
+    without the book plugin's `book case` verbs answers with an error, read as no shelf: such a
+    profile's records are all in its own book."""
+    listed = run(capsulectl, "book", "case", "list", "--profile", profile, check=False)
+    return (listed or {}).get("cases") or [] if isinstance(listed, dict) else []
+
+
 def list_capsules(capsulectl, profile):
     """Every log entry that records a capsule, in log order, paging through."""
     entries, after = [], 0

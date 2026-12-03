@@ -1,6 +1,6 @@
 """scripts/report.sh's own wiring, run for real against stand-ins.
 
-A temp copy of the repo's scripts/ has run_daily.py and rollup_day.py replaced
+A temp copy of the repo's scripts/ has run_daily.py, rollup_day.py and run_case_set.py replaced
 by stubs (rollup_day writes one Result v0 per day in STUB_DAYS, the way the
 real one writes every day in the book under the pin), and --capsulectl is a
 stub that records the Result handed to `book result build`. That isolates
@@ -92,6 +92,12 @@ elif argv[:3] == ["book", "record", "append"]:
         with open(cap + "/appends.log", "a") as f:
             f.write(json.dumps(argv) + "\n")
         print(json.dumps({"record_id": f"r{n}", "seq": n, "book_id": "book-1", "already_recorded": False}))
+elif argv[:3] == ["book", "case", "list"]:
+    if not os.environ.get("STUB_CASE_BOOKS"):
+        sys.exit("unknown command")  # a profile with no case shelf, as a capsulectl without the verb answers
+    print(json.dumps({"cases": [{"case": c} for c in os.environ["STUB_CASE_BOOKS"].split(",")]}))
+elif argv[:2] == ["profile", "show"]:
+    print(json.dumps({"Checkpoint": {"TrustedKeys": os.environ.get("STUB_TRUSTED", "cd" * 32).split(",")}}))
 elif argv[:3] == ["cll", "checkpoint", "create"]:
     print("{}")
 elif argv[:1] == ["disclose"]:
@@ -114,6 +120,19 @@ else:
 '''
 
 
+STUB_RUN_CASE_SET = r'''#!/usr/bin/env python3
+import json, os, pathlib, sys
+argv = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a") as f:
+    f.write(json.dumps({"script": "run_case_set", "JEV_JUDGE_BACKEND": os.environ.get("JEV_JUDGE_BACKEND"),
+                        "argv": argv}) + "\n")
+out = pathlib.Path(argv[argv.index("--out") + 1])
+out.mkdir(parents=True, exist_ok=True)
+(out / "report.html").write_text("<html>case set</html>")
+print(json.dumps({"cases": 1, "reports_new": 0}))
+'''
+
+
 def _exe(path, text):
     path.write_text(text)
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -129,6 +148,7 @@ class ReportShJudgedPath(unittest.TestCase):
         shutil.copytree(ROOT / "scripts", self.tmp / "scripts")
         _exe(self.tmp / "scripts" / "run_daily.py", STUB_RUN_DAILY)
         _exe(self.tmp / "scripts" / "rollup_day.py", STUB_ROLLUP_DAY)
+        _exe(self.tmp / "scripts" / "run_case_set.py", STUB_RUN_CASE_SET)
         self.ctl = self.tmp / "capsulectl"
         _exe(self.ctl, STUB_CAPSULECTL)
         # A compiled pack contract NOT named compiled.json: no presentation
@@ -158,6 +178,43 @@ class ReportShJudgedPath(unittest.TestCase):
     def calls(self, script):
         return [json.loads(line) for line in self.log.read_text().splitlines()
                 if json.loads(line)["script"] == script]
+
+    def test_a_case_shelf_is_reported_by_run_case_set_over_the_range_after_the_daily_runs(self):
+        books = {"STUB_CASE_BOOKS": "urn:a,urn:b"}
+        proc = self.run_report("--date", "2026-10-01", "--to", "2026-10-02", "--seal", "--title", "T",
+                               env_extra=books)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual([c["argv"][c["argv"].index("--date") + 1] for c in self.calls("run_daily")],
+                         ["2026-10-01", "2026-10-02"])
+        self.assertEqual(self.calls("rollup_day"), [], "a Result over case books cites case bundles: not rollup_day's")
+        (call,) = self.calls("run_case_set")
+        argv = call["argv"]
+        given = {k: argv[argv.index(k) + 1] for k in ("--from", "--to", "--date", "--generated-at",
+                                                      "--holder-checkpoint-key", "--judge-backend",
+                                                      "--judge-model-id", "--period-label", "--title")}
+        self.assertEqual(given, {"--from": "2026-10-01", "--to": "2026-10-02", "--date": "2026-10-02",
+                                 "--generated-at": "2026-10-02T23:59:59Z", "--holder-checkpoint-key": "cd" * 32,
+                                 "--judge-backend": "mock", "--judge-model-id": "jev-1.13.0",
+                                 "--period-label": "2026-10-01 to 2026-10-02", "--title": "T"})
+        self.assertIn("--seal", argv)
+        # Not given, so run_case_set.py's own default judge command, the one run_daily.py was given.
+        self.assertNotIn("--judge-cmd", argv)
+        self.assertEqual((self.tmp / "report.html").read_text(), "<html>case set</html>")
+
+    def test_a_case_shelf_refuses_what_run_case_set_cannot_carry_and_an_unclear_holder_key(self):
+        books = {"STUB_CASE_BOOKS": "urn:a"}
+        proc = self.run_report("--date", "2026-10-01", "--attach-input-originals", env_extra=books)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("do not apply to a report over case books", proc.stderr + proc.stdout)
+        proc = self.run_report("--date", "2026-10-01", env_extra=dict(books, STUB_TRUSTED=f"{'cd' * 32},{'ef' * 32}"))
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("--holder-checkpoint-key", proc.stderr + proc.stdout)
+        self.assertEqual(self.calls("run_case_set"), [])
+        proc = self.run_report("--date", "2026-10-01", "--holder-checkpoint-key", "ab" * 32,
+                               env_extra=dict(books, STUB_TRUSTED=f"{'cd' * 32},{'ef' * 32}"))
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        (call,) = self.calls("run_case_set")
+        self.assertEqual(call["argv"][call["argv"].index("--holder-checkpoint-key") + 1], "ab" * 32)
 
     def test_a_two_day_book_reports_only_the_day_asked_for(self):
         proc = self.run_report("--date", "2026-10-02")

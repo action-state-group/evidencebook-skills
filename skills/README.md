@@ -73,8 +73,11 @@ This is the intended pattern for reasoning-heavy skills: hand-authored `SKILL.md
 
 ## Running the two cron skills
 
-Both run with `capsulectl` built from `capsule-cli` main, over a jsonl profile whose one log
-is its EvidenceBook. Each has an exercise script that performs exactly the skill's steps,
+Both run with `capsulectl` built from `capsule-cli` main and its `capsulectl-book` plugin, over a
+book profile whose case shelf holds one case book per support ticket (`book backfill run
+--case-books`, then `book case publish --case` for each conversation). The daily skill seals its
+clause reports and Closes in the case books; the weekly skill's manifest, ratings, summaries and
+Close go in the profile's own book. Each has an exercise script that performs exactly the skill's steps,
 calling only the verbs the skill lists:
 
 ```sh
@@ -94,9 +97,11 @@ python3 scripts/run_weekly.py --profile NAME --spec COMPILED.json --date YYYY-MM
 `everyday-rules` does not run through these skills: it compiles to `packs/everyday-rules/compiled/`
 and is judged with `scripts/judge_bundle.py`.
 
-A run closes the previous day, since `book close` refuses a day that has not ended. The reports
-a run seals are committed on the day it runs, so the judgments of day D's cases, made on
-D+1, are covered by the Close for D+1. The weekly run writes the blind packets to a
+A case belongs to the UTC day of its first source row, whenever it was imported: the run for that
+day judges it, and only that day's week samples it. A run closes the previous day, since `book
+close` refuses a day that has not ended. Each Close covers what its case book committed that day,
+so the reports a run seals on D+1 for day D's cases are covered by the Close for D+1, and a ticket
+imported long after its day is in the Close for its import day. The weekly run writes the blind packets to a
 directory beside its run directory; give the reviewer that directory and nothing else.
 
 `packs/tau2-airline-policy/compiled/compiled.json` is the compiled spec for the tau2 airline demo. Its counterparty
@@ -104,9 +109,9 @@ is a marked sample placeholder: the demo contract has none, and `capsulectl book
 the flag today. The judge is any
 command that reads one case on stdin and prints `{"verdict", "rationale"}`; no model runs in
 this repository. `tests/stub_judge.py` and `tests/stub_rater.py` are deterministic stand-ins
-for the judge and the human. No test runs both skills end to end today: their test on the
-one-book tau2 import was removed with that import (evidencebook-skills#755) and returns when
-the cron skills read case books.
+for the judge and the human. `tests/fresh_env.sh` and `tests/fresh_env_outcomes.sh` run both
+skills end to end on case books (in `scripts/check.sh` and fast.yml's `obligations-report` job),
+and `tests/test_cron_day_rule.py` shows the day rule with a ticket imported long after its day.
 
 Still pending: the `capsulectl-engine` plugin (`fold run --clause ID --profile NAME`) for
 `tier: recomputed` clauses, so a contract with such a clause cannot run the daily skill yet.
