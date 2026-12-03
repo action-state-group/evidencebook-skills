@@ -132,14 +132,22 @@ class SetUp(unittest.TestCase):
         self.assertIn(f"install_capsulectl {self.second[:7]}", log)
         self.assertIn("pip install --quiet pyyaml rfc8785 jsonschema jevals==0.1.4", log)
         # the two lines a person types next, since this script cannot change the terminal that ran it
-        self.assertIn(f'  cd {self.checkout} && . .venv/bin/activate\n  export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"\n',
-                      run.stdout)
+        self.assertIn('  cd ~/outcome-report/evidencebook-skills && . .venv/bin/activate\n'
+                      '  export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"\n', run.stdout)
+        # the runbook's step 2 shows the same two lines
+        runbook = (ROOT / "demo" / "quickstart" / "RUNBOOK.md").read_text()
+        self.assertIn("cd ~/outcome-report/evidencebook-skills && . .venv/bin/activate\n"
+                      'export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"\n', runbook)
         self.assertIn(f"Set-up is done at evidencebook-skills {self.second[:7]}, capsulectl v0.0.1", run.stdout)
 
     def test_the_two_printed_lines_work_from_any_folder_and_an_active_venv(self):
         """Typed as printed, from another folder and in a terminal with another venv active, they enter the checkout
         (whose name holds a space, a quote and a $) and put its python ahead of ~/.local/bin, with capsulectl found."""
-        d = self.t / "my 'reports' $HOME"
+        for d in (self.t / "my 'reports' $HOME", self.home / "under home 'x' $PATH"):
+            with self.subTest(folder=str(d)):
+                self.typed_lines_work(d)
+
+    def typed_lines_work(self, d):
         run = self.run_setup(QUICKSTART_DIR=str(d))
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         lines = [l.strip() for l in run.stdout.rstrip("\n").splitlines()[-2:]]

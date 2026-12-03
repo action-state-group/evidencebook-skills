@@ -14,8 +14,10 @@ benchmark; the guide imports its published results file.
 You need macOS on Apple silicon or Linux (amd64 or arm64), with `git`, `curl`, `jq`,
 `python3` 3.10 or later (with its `venv` module), `shasum`, `tar` and `gh` signed in to GitHub
 (`gh auth login`). Do the steps in order; each is one command or block to
-paste and what to expect. If a screen differs from what a step says, stop at
-that step and note which one.
+paste and what to expect. Where a step shows output, it shows the lines to
+check; a command may print a JSON summary before them, which the step names
+without repeating it. If a line a step shows differs, or a command prints an
+error, stop at that step and note which one.
 
 ## Versions
 
@@ -26,7 +28,7 @@ and it takes the current `main` of this repository. If a step fails on a
 release newer than the one this page was last run on, say so in an issue on
 this repository instead of trying an older release by hand.
 
-Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): every command of steps 3 to 9 works as written and all four pages verify. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on released capsulectl v0.1.4 (2026-12-03, mock judge): step 1 from both its entry points (and again, installing nothing), then every command of steps 2 to 9 works as written and all four pages verify. The pages on that release still lack some marks the guide names in step 10 (each with its issue); they come with the next viewer release. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Set up, once
 
@@ -103,6 +105,8 @@ $ git diff --exit-code --stat -- packs/airline-support-outcomes/compiled && echo
 compiled files unchanged
 ```
 
+The compile command first prints its summary as JSON (`"valid": true` and
+the files it wrote); the line to check is `compiled files unchanged`.
 Compiling the unmodified source reproduces the committed `compiled/` files
 byte for byte, which is what the second command checks. After an edit it
 prints the changed files instead: that is the whole edit-and-rerun loop. The
@@ -175,6 +179,9 @@ capsulectl: window: month (calendar months, UTC), closes 7 days after it ends, f
 {"log_id":"tau2-airline","spec_version":"capsule-cli-result/v1","status":"initialized","voice":"silent"}
 ```
 
+`profile create` prints the profile it saved as one JSON line
+(`"status":"saved"`); `store init` prints the two lines shown.
+
 `store init` fixes the store's window at its default, one calendar month
 (UTC). The window belongs to the profile's own store. The conversations in
 the next step do not go there: each goes to a case book of its own on the
@@ -203,6 +210,10 @@ $ capsulectl book case list --profile tau2 | jq '.cases | length'
 50
 ```
 
+`tau2_reader.py rows` first prints its summary as JSON (`"conversations": 50`
+and the number of rows it wrote); the line to check is the `50` the case list
+counts.
+
 The shipped file recorded all 50 conversations on one day. `--spread-month
 2025-11 --seed 1` gives each day of November 2025 (an ended month) a random 0 to
 3 of them, 50 in all, so the week and month reports below have days to show;
@@ -222,6 +233,9 @@ $ jq -r '.conversations[] | "\(.task_id) \(.book_id)"' ./tau2/plan.json | while 
     capsulectl book case publish --profile tau2 --case "$case" --request "./tau2/requests/task-$task.json" > /dev/null
   done
 ```
+
+`tau2_reader.py cases` prints `{"seal_requests": 50, ...}`; the loop prints
+nothing.
 
 `book case list` also takes `--person ID`. The listing comes from your own
 copy of the book: the person is stored as a commitment, so a copy given to

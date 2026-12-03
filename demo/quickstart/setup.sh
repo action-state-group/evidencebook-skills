@@ -146,7 +146,11 @@ main() {
   say "Next, in this terminal and in every new one you use for the runbook, type these two lines:"
   say ""
   # activate first (it resets PATH when a venv was already active), then put the venv ahead of ~/.local/bin
-  say "  cd $(printf '%q' "$SKILLS") && . .venv/bin/activate"
+  # under HOME it reads as the runbook's step 2 shows it (~/...); elsewhere the full path, quoted for the shell
+  case $SKILLS in
+    "$HOME"/*) say "  cd ~/$(printf '%q' "${SKILLS#"$HOME"/}") && . .venv/bin/activate" ;;
+    *) say "  cd $(printf '%q' "$SKILLS") && . .venv/bin/activate" ;;
+  esac
   say "  export PATH=\"\$VIRTUAL_ENV/bin:\$HOME/.local/bin:\$PATH\""
 }
 
