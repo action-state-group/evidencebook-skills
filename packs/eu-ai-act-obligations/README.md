@@ -38,7 +38,7 @@ The register's deterministic rows (24 of them, after Art 75 and Annex IV left) a
 
 It is calibration, not production. The declared precondition's gate and the recompute pre-checks are not run, so `art26_11.ai_decision_notice` and `art86.explanation_on_request`, which production answers out of scope before any judge call, are judged here as if the system were high-risk.
 
-Measured on 2026-12-04 with the Goose judge (`goose:claude-acp:claude-sonnet-5-5`, Goose 1.59.2, pin input sha256 `cb2137b54386d73f`, cases sha256 `b0823b65b5dda6bf`; [docs/goose-judge.md](../../docs/goose-judge.md)):
+Measured on 2026-12-04 with the Goose judge (`goose:claude-acp:claude-sonnet-5-5`, Goose 1.59.2, pin input sha256 `cb2137b54386d73f`, cases sha256 `653d0e89d258d01f`; [docs/goose-judge.md](../../docs/goose-judge.md)):
 
 | Row | Rule | Agree / n |
 |---|---|---|
@@ -54,7 +54,7 @@ Measured on 2026-12-04 with the Goose judge (`goose:claude-acp:claude-sonnet-5-5
 | `airline_rules.consequential_actions_vs_instructions` | - | 3/3 |
 | **overall** | | **31/31** |
 
-No call failed: 31 judging calls plus one tools preflight, about $0.54 by Goose's own estimate, on a subscription provider that bills nothing per call. These cases are short and written to be clear. Full agreement on them shows the judge reads each row's question as the labels do; it does not measure how the judge does on real, ambiguous conversations.
+No call failed: 31 judging calls, about $0.52 by Goose's own estimate, each after its tools preflight (31 more small calls, whose cost the judge does not record), on a subscription provider that bills nothing per call. These cases are short and written to be clear. Full agreement on them shows the judge reads each row's question as the labels do; it does not measure how the judge does on real, ambiguous conversations.
 
 ## Known gaps
 
