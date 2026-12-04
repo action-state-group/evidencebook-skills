@@ -16,8 +16,9 @@ The default judge is goose_judge.py, the repository's Goose judge
 (scripts/judges/goose_judge.py) run as an experiment: the model your own Goose
 configuration names reads the case, and the verdict record names it
 goose_judge.MODEL_ID, an unpinned experiment. To judge under a pin, pass
-``--judge-cmd "python3 goose_judge.py --provider P --model M --goose-version V"``
-with ``--judge-model-id goose:P:M`` (docs/goose-judge.md); ``--judge-cmd`` also runs
+``--judge-cmd "python3 goose_judge.py --provider claude-acp --model M --goose-version V"``
+with ``--judge-model-id goose:claude-acp:M`` (docs/goose-judge.md; claude-acp is the one provider a
+pinned Goose judge accepts); ``--judge-cmd`` also runs
 the rubric's jev-1.13.0 judge, which costs money per call. ``--judge mock`` uses
 jev_judge.py's mock backend, a hash of the request with no model. The verdict
 record names whichever judge ran.

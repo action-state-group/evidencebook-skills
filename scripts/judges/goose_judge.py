@@ -2,7 +2,7 @@
 """Goose judge: a --judge-cmd that asks a model through Goose, speaking the contract
 scripts/judges/jev_judge.py's docstring states and scripts/run_daily.py calls:
 
-  python3 scripts/judges/goose_judge.py --provider P --model M --goose-version V [--goose PATH] [--timeout S]
+  python3 scripts/judges/goose_judge.py --provider claude-acp --model M --goose-version V [--goose PATH] [--timeout S]
   python3 scripts/judges/goose_judge.py [--goose PATH] [--timeout S]          (an experiment, never pinned)
 
 The request shapes, prompt, verdict options (out_of_scope where the request allows it), the identity
