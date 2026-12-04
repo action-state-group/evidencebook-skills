@@ -23,12 +23,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import html
+import importlib.util
 import json
 import re
 import subprocess
 from pathlib import Path
 
-import goose_judge
 import records
 
 HERE = Path(__file__).resolve().parent
@@ -38,10 +38,20 @@ HERE = Path(__file__).resolve().parent
 VIEWER = sorted((records.REPO / "demo" / "ard" / "vendor").glob("capsule-viewer-*/history-view.iife.js"))
 
 
-# The judge ids the demo's default, unpinned Goose judge has recorded: today's (goose_judge.MODEL_ID) and the one
-# it recorded before #879, which the committed sample holds. A pinned Goose judge records goose:<provider>:<model>
-# (scripts/judges/goose_judge.py, pinned_model) and gets no note; neither do the jev-1.13.0 and mock ids.
-UNPINNED_GOOSE_IDS = frozenset({goose_judge.MODEL_ID, "goose provider model (not the pinned jev-1.13.0 judge)"})
+def demo_goose_judge():
+    """This demo's goose_judge.py, loaded by its path: a bare ``import goose_judge`` finds
+    scripts/judges/goose_judge.py instead once that folder leads sys.path (evaluate.py's mock judge puts it there)."""
+    spec = importlib.util.spec_from_file_location("tau2_live_goose_judge", HERE / "goose_judge.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# The judge ids the demo's default, unpinned Goose judge has recorded: today's (goose_judge.MODEL_ID, what
+# evaluate.py records) and the one it recorded before #879, which the committed sample holds. A pinned Goose judge
+# records goose:<provider>:<model> (scripts/judges/goose_judge.py, pinned_model) and gets no note; neither do the
+# jev-1.13.0 and mock ids.
+UNPINNED_GOOSE_IDS = frozenset({demo_goose_judge().MODEL_ID, "goose provider model (not the pinned jev-1.13.0 judge)"})
 UNPINNED_NOTE = ("This id is the one the demo's default Goose judge records when it runs unpinned, on the "
                  "operator's own Goose provider and model: it names neither, and it is not the rubric's pinned "
                  "judge. A pinned Goose judge is recorded as <code>{}</code>.")
@@ -160,7 +170,7 @@ def page(case_dir: Path, summary: dict) -> str:
     eval_html = "<p>not evaluated yet</p>" if evaluation is None else (
         f"<p>signed by the evaluator's own key, record <code>{e(evaluation['evaluation_capsule_id'])}</code>; judge <code>{e(evaluation['judge_model_id'])}</code></p>"
         + (f"<p class=\"note\">{UNPINNED_NOTE.format(e('goose:<provider>:<model>'))}</p>"
-           if evaluation['judge_model_id'] in UNPINNED_GOOSE_IDS else "")
+           if isinstance(evaluation['judge_model_id'], str) and evaluation['judge_model_id'] in UNPINNED_GOOSE_IDS else "")
         + "<table><tr><th>check</th><th>verdict</th></tr>" + "".join(f"<tr><td>{named(row_names, k)}</td><td>{e(v)}</td></tr>" for k, v in evaluation["checks"].items()) + "</table>"
         + "<p>The evaluator's criteria, each with its verdict and rationale, are in this case's evaluation.json under <code>criteria</code>.</p>")
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

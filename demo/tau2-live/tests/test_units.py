@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -298,7 +299,11 @@ def test_the_sample_judge_line_prints_the_sealed_id_unchanged_and_says_it_is_the
     assert "A pinned Goose judge is recorded as goose:<provider>:<model>." in visible_text(page)
 
 
-@pytest.mark.parametrize("model_id", [SEALED_JUDGE, report.goose_judge.MODEL_ID])
+# What evaluate.py records today for the default, unpinned Goose judge (goose_judge.MODEL_ID).
+TODAY_UNPINNED = "goose:experiment (unpinned: the person's own Goose provider and model, not a pinned judge)"
+
+
+@pytest.mark.parametrize("model_id", [SEALED_JUDGE, TODAY_UNPINNED])
 def test_both_unpinned_goose_ids_get_the_note(tmp_path, model_id):
     case = sample_copy(tmp_path)
     ev = json.loads((case / "evaluation.json").read_text())
@@ -308,13 +313,13 @@ def test_both_unpinned_goose_ids_get_the_note(tmp_path, model_id):
 
 
 @pytest.mark.parametrize("model_id", ["goose:claude-acp:claude-sonnet-4-5", "jev-1.13.0 (mock backend, no model read the evidence)",
-                                      "goose:experiment"])
+                                      "goose:experiment", ["not", "a", "string"]])
 def test_a_pinned_jev_or_mock_judge_gets_no_unpinned_note(tmp_path, model_id):
     case = sample_copy(tmp_path)
     ev = json.loads((case / "evaluation.json").read_text())
     (case / "evaluation.json").write_text(json.dumps(dict(ev, judge_model_id=model_id)))
     page = report.page(case, json.loads((SAMPLE / "report" / "summary.json").read_text()))
-    assert f"judge <code>{html.escape(model_id)}</code></p>" in page
+    assert f"judge <code>{html.escape(str(model_id))}</code></p>" in page
     assert "runs unpinned" not in page and PIN_TEXT not in page
 
 
@@ -340,3 +345,14 @@ def test_a_card_with_rows_or_a_not_started_table_gets_no_withheld_clause(tmp_pat
     page = report.page(sample_copy(tmp_path / "again"), summary)
     assert "<tr><td colspan=2><em>rows not_started</em></td></tr>" in page
     assert "leaves the row statuses out" not in page
+
+
+def test_the_report_loads_after_the_shared_judge_leads_sys_path(tmp_path):
+    # evaluate.py's mock judge puts scripts/judges first on sys.path; a report rendered later in that process
+    # must still find this demo's unpinned id, not the shared judge module of the same name.
+    script = (f"import sys; sys.path.insert(0, {str(HERE)!r}); "
+              f"sys.path.insert(0, {str(records.REPO / 'scripts' / 'judges')!r}); "
+              "import goose_judge; assert not hasattr(goose_judge, 'MODEL_ID'); "
+              "import report; print(sorted(report.UNPINNED_GOOSE_IDS))")
+    out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, cwd=tmp_path, check=True).stdout
+    assert TODAY_UNPINNED in out and SEALED_JUDGE in out
