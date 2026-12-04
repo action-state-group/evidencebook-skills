@@ -94,9 +94,10 @@ drops, or one a full export queue drops, gets no record, and the exporter logs a
 and goes on. When every consequential action must have a record, recommend N, whose `seal()` runs whatever
 the sampler decides.
 
-**What each option needs today.** N, 1 and 2 are in the latest capsule-emit release on PyPI, for Python 3.10
-or later; N and 1 run inside a Python app. 2 and 3 seal an export file, so the app may be in any language;
-the sealing script is Python. 4, the Collector exporter
+**What each option needs today.** N, 1 and 2 are in the latest capsule-emit release on PyPI, which
+installs on Python 3.9 or later (the quickstarts need 3.10); N and 1 run inside a Python app. 2 and 3
+seal an export file, so the app may be in any language; the sealing script is Python. 4, the Collector
+exporter
 ([capsule-emit#519](https://github.com/action-state-group/capsule-emit/issues/519)), and 5, the gateway
 trace-id join ([capsule-emit#520](https://github.com/action-state-group/capsule-emit/issues/520)), are not
 in a capsule-emit release yet: do not recommend or apply either, and never install capsule-emit from its
@@ -107,8 +108,8 @@ OpenTelemetry helpers are Python only, so for an app in another language offer 2
 
 For N and 1, install the release into the app's own environment, the way the app installs its
 dependencies: `capsule-emit[otel]` (pip: `python -m pip install "capsule-emit[otel]"`). For 2 and 3, the
-sealing script gets a Python environment of its own (3.10 or later) on a machine that can read the export
-file, whatever language the app is in; install the same `capsule-emit[otel]` release into it. Every option names an `operator`
+sealing script gets a Python environment of its own on a machine that can read the export file, whatever
+language the app is in; install the same `capsule-emit[otel]` release into it. Every option names an `operator`
 (the organisation that runs the app) and a `developer` (the agent or service and its version): ask the user
 for both, or use the app's own service name and version. Every option writes records to a ledger directory,
 with its signing key beside it: put both where the app keeps its data, outside the repository or in
@@ -168,7 +169,7 @@ stamp_reverse_join(span, capsule.capsule_id)
 - Get the span the way the app already does: the `as span` of its `start_as_current_span`, or
   `opentelemetry.trace.get_current_span()` inside it. Seal before the span ends; an ended span cannot take
   the `stamp_reverse_join` attribute.
-- `seal()` refuses a `float` anywhere in what it digests and names the field. In a Pydantic v2 model, make
+- `seal()` refuses a `float` anywhere in what it digests (`FloatInDigestError`). In a Pydantic v2 model, make
   money and other exact numbers `Decimal` fields (the model dumps them as decimal strings); in a plain dict,
   make them decimal strings (`f"{amount:.2f}"`), never a bare `Decimal`, which seals but then fails
   `verify_input_digest`. Never round-trip through `float`.
@@ -234,15 +235,16 @@ if report.failed or report.skipped_invalid:
     raise SystemExit(f"{report.failed} failed and {report.skipped_invalid} invalid spans")
 ```
 
-Sealing the same file again seals nothing new (`skipped_duplicate` counts them). Each record is marked `backfilled`, with the file's SHA-256 as
-its `import_batch`.
+Sealing the same file again seals nothing new (`skipped_duplicate` counts them). Each record is marked
+`backfilled`, with the file's SHA-256 as its `import_batch`.
 
 ### Option 3: seal the export file's digest
 
 Follow its quickstart README in capsule-examples `otel/3-export-digest` and the options page. Its record
 commits, by digest, to the file's name and SHA-256 and carries no OpenTelemetry block; verify it by
 recomputing the file's SHA-256 and passing the same input to `verify_input_digest`, as
-`env -u CAPSULE_EMIT_SPEC -u CAPSULE_SIGNING_KEY_PATH sh otel/run.sh 3` does.
+`env -u CAPSULE_EMIT_SPEC -u CAPSULE_SIGNING_KEY_PATH sh otel/run.sh 3`, run from a clone of
+[capsule-examples](https://github.com/action-state-group/capsule-examples), does.
 
 ## Step 4: verify what was sealed
 
@@ -286,10 +288,11 @@ And per option:
 - **1**: exactly one record for each effect span of the run and none for a read: the set of the records'
   (`trace_id`, `span_id`) digest pairs equals the set computed from the run's effect spans; each record's
   `agent_output_digest` commits the span's status (`json_digest({"status": "OK"})` from
-  `agent_action_capsule.canonical` for a span that did not end in `ERROR`). Whether a model-call span is sealed depends on the
-  installed version: capsule-emit after 0.18.0 classifies a model call that names no tool as an observation
-  and does not seal it; 0.18.0 seals it by its fail-safe default. `capsule_emit.otel.signal` has
-  `GENAI_INFERENCE_OPERATIONS` only in the versions with that rule.
+  `agent_action_capsule.canonical` for a span that did not end in `ERROR`). Whether a model-call span is
+  sealed depends on the installed version: capsule-emit after 0.18.0
+  ([capsule-emit#516](https://github.com/action-state-group/capsule-emit/issues/516)) classifies a model
+  call that names no tool as an observation and does not seal it; 0.18.0 seals it by its fail-safe default.
+  `capsule_emit.otel.signal` has `GENAI_INFERENCE_OPERATIONS` only in the versions with that rule.
 - **2**: exactly one record for each effect span in the file, under the same version rule as option 1,
   matched by its (`trace_id`, `span_id`) digest pair to its span in the file; each is marked
   `backfilled` (`record["provenance_mode"]["mode"]`) with `time_rung` `self_attested`, and its
