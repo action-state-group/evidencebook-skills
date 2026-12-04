@@ -223,6 +223,7 @@ def test_report_labels_are_read_from_the_cited_pack_and_the_viewer_and_the_raw_v
     assert "not due yet <code>not_due</code>" in page
     assert "Followed the airline&#x27;s rules? <code>policy_compliance</code>" in page
     assert "under <code>criteria</code>" in page
+    assert "The rows read not due yet <code>not_due</code> because" in page  # the note words the status as the table does
 
 
 def sample_copy(tmp_path, rubric: bool = True) -> Path:

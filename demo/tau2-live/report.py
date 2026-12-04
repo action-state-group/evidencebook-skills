@@ -163,7 +163,7 @@ The customer keeps no signed records of its own, so there is no counterparty cop
 <p class="note"><b>What VALID covers.</b> Each bundle carries the sealed report and the deal-book records it cites (the agreement and the acts).
 The conversation, the customer's "yes", the policy check and the evaluator's verdict sit in the books, outside these bundles.
 VALID does not say the airline handled the case well; that is the evaluator's verdict, which is cited, not applied to the rows.
-The rows read <code>not_due</code> because each falls due a week after the case opens.
+The rows read {named(status_names, 'not_due')} because each falls due a week after the case opens.
 No witness co-signs the checkpoint: it and the report's <code>as_of</code> are the airline's own word.
 The demo operator runs the evaluator and both agents, so the verdict is not independent.</p>
 </body></html>
