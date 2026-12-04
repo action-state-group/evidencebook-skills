@@ -24,7 +24,7 @@ ENABLING = (
     re.compile(r"CAPTURE_MESSAGE_CONTENT" + _ON, re.I),
     re.compile(r"capture_(?:message_)?content" + _ON, re.I),
     re.compile(r"""clear_trace_context['"]?\s*[=:](?!\s*(?:False|false)\b)"""),
-    re.compile(r"admit_conditional\s*=\s*(?!frozenset\(\s*\))[^\s,)]"),
+    re.compile(r"""admit_conditional['"]?\s*[=:](?!\s*(?:frozenset\(\s*\)|\[\s*\]|\{\s*\}|None\b|null\b))\s*\S"""),
 )
 # No code an agent copies names a GenAI attribute at all (the content ones, messages, instructions, tool
 # arguments and results, retrieval documents, memory records and those to come, are not a closed list), nor
@@ -71,11 +71,13 @@ class DigestOnly(unittest.TestCase):
                      "seal_otlp_file(path, admit_conditional=frozenset({'gen_ai.agent.id'}))",
                      '{"capture_content": true}', "CapsuleOTelSpanExporter(clear_trace_context=1)",
                      "build_otel_block(name, clear_trace_context=(True))", 'clear_trace_context="yes"',
-                     '{"clear_trace_context": true}'):
+                     '{"clear_trace_context": true}', '{"admit_conditional":["gen_ai.workflow.name"]}',
+                     'admit_conditional: ["gen_ai.workflow.name"]'):
             self.assertEqual(enabling_lines(line), [line], line)
         for line in ("leave `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` as it is",
                      "CAPTURE_MESSAGE_CONTENT=false", "admit_conditional=frozenset()",
                      "admit_conditional=frozenset( )", "clear_trace_context=False", "clear_trace_context = False",
+                     '{"admit_conditional": []}',
                      "Leave `clear_trace_context` and `admit_conditional` at their defaults"):
             self.assertEqual(enabling_lines(line), [], line)
         self.assertTrue(code_naming_content("```python\nseal(span.attributes['gen_ai.input.messages'])\n```\n"))

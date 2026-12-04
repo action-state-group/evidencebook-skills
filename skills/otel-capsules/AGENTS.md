@@ -108,7 +108,7 @@ OpenTelemetry helpers are Python only, so for an app in another language offer 2
 For N and 1, install the release into the app's own environment, the way the app installs its
 dependencies: `capsule-emit[otel]` (pip: `python -m pip install "capsule-emit[otel]"`). For 2 and 3, the
 sealing script gets a Python environment of its own (3.10 or later) on a machine that can read the export
-file, whatever language the app is in. Every option names an `operator`
+file, whatever language the app is in; install the same `capsule-emit[otel]` release into it. Every option names an `operator`
 (the organisation that runs the app) and a `developer` (the agent or service and its version): ask the user
 for both, or use the app's own service name and version. Every option writes records to a ledger directory,
 with its signing key beside it: put both where the app keeps its data, outside the repository or in
@@ -205,12 +205,18 @@ Do not also run option 2 over the same spans: a backfilled span is not recognise
 
 `seal_otlp_file` signs every effect span in the file with one `operator` and `developer`, so the file must
 hold this app's spans only. If the Collector has no such file, add a `file` exporter (default JSON encoding,
-no compression) in a traces pipeline of its own that receives only this app's spans, beside the pipelines
-already there; on a Collector shared with other services, route or filter by `service.name` first. Before
+no compression) in a traces pipeline of its own with a receiver only this app sends to, beside the pipelines
+already there, and point the app's OTLP exporter at that receiver; on a Collector where other services share
+the receiver, route or filter by `service.name` first. Before
 reusing a `file` exporter that is already there, check its encoding (JSON) and compression (none), and that
 its spans are all this app's.
 
 ```yaml
+receivers:
+  otlp/this-app:  # only this app sends here
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4319
 exporters:
   file/this-app:
     path: ./traces.jsonl
@@ -219,7 +225,7 @@ exporters:
 service:
   pipelines:
     traces/this-app:
-      receivers: [otlp]
+      receivers: [otlp/this-app]
       exporters: [file/this-app]
 ```
 
@@ -230,12 +236,15 @@ restart without rotation can overwrite it.
 The file holds every attribute the app's spans already carry. Before adding the exporter, agree with the
 user where it goes, who can read it and how long it is kept; keep it out of the repository.
 
-Then add a script that seals a complete file and fails when any span could not be sealed:
+Then add a script that seals the complete file it is given (a rotated file, never the one being written)
+and fails when any span could not be sealed:
 
 ```python
+import sys
+
 from capsule_emit.otel import seal_otlp_file
 
-report = seal_otlp_file("traces.jsonl", operator=OPERATOR, developer=DEVELOPER, ledger=LEDGER)
+report = seal_otlp_file(sys.argv[1], operator=OPERATOR, developer=DEVELOPER, ledger=LEDGER)
 print(len(report.sealed), "sealed;", report.skipped_observation, "observations;",
       report.skipped_duplicate, "already sealed")
 if report.failed or report.skipped_invalid:
@@ -249,8 +258,8 @@ its `import_batch`.
 
 Follow its quickstart README in capsule-examples `otel/3-export-digest` and the options page. Its record
 commits, by digest, to the file's name and SHA-256 and carries no OpenTelemetry block; verify it by
-recomputing the file's SHA-256 and passing the same input to `verify_input_digest`, as `sh otel/run.sh 3`
-does.
+recomputing the file's SHA-256 and passing the same input to `verify_input_digest`, as
+`env -u CAPSULE_EMIT_SPEC -u CAPSULE_SIGNING_KEY_PATH sh otel/run.sh 3` does.
 
 ## Step 4: verify what was sealed
 
@@ -284,9 +293,10 @@ for record in records:
 
 And per option:
 
-- **N**: one record per call site you sealed, each on its own span; each record's `trace_id` and `span_id`
-  are the digests of its span's ids; each span carries `aac.capsule_id` equal to its own record's id (read the
-  ended spans with the app's own exporter, or an `InMemorySpanExporter` added in the test); the decision
+- **N**: one record per call site you sealed, each on its own span, whether or not the span was sampled; for
+  each sampled span, its record's `trace_id` and `span_id` are the digests of the span's ids and the span
+  carries `aac.capsule_id` equal to its own record's id (read the ended spans with the app's own exporter, or
+  an `InMemorySpanExporter` added in the test); a record whose span was not sampled has no block; the decision
   record's input digest matches the decision, which the check needs in hand:
   `verify_input_digest(record, decision).reason is VerifyReason.VERIFIED` (both from `capsule_emit.verify`);
   a payment record's `effect` is the type and status you set.
@@ -306,7 +316,7 @@ And per option:
 If a check fails, fix the cause in the app's code and run again; never loosen the check.
 
 Also run the matching quickstart, as a reference that the released capsule-emit works on this machine:
-`env -u CAPSULE_EMIT_SPEC sh otel/run.sh N` (or `1`, `2`) from a clone of
+`env -u CAPSULE_EMIT_SPEC -u CAPSULE_SIGNING_KEY_PATH sh otel/run.sh N` (or `1`, `2`) from a clone of
 [capsule-examples](https://github.com/action-state-group/capsule-examples); it ends with the same checks, in
 a fresh environment of its own, so it is a reference, not a check of the app. Report the capsule-emit version
 of the app's environment and of the reference run.
