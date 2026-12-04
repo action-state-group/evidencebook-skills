@@ -72,13 +72,38 @@ def test_the_code_pins_are_in_the_header():
     assert f"Goose Desktop {_pin('GOOSE_VERSION')}" in HEADER
 
 
-def test_the_testbed_starts_the_witness_the_local_check_starts():
-    # one witness release for the testbed's local witness and the local check's and CI's local leg (#371, #378): moved
-    # together; scripts/check.sh reads them from tests.yml's ard-demo job
+def test_ci_and_the_local_check_follow_capsule_anchor_main_and_the_testbed_keeps_its_pin():
+    """evidencebook-skills#892: the local witness and the countersigner of ard-demo's end-to-end test come from capsule-anchor
+    main, resolved once per run and recorded, in CI (both legs) and in scripts/check.sh; the interactive testbed keeps its own
+    pin, which neither follows."""
     import testbed
 
-    pins = dict(re.findall(r"(?m)^      (LOCAL_WITNESS(?:_START)?_REF): ([0-9a-f]{40})", CI.split("ard-demo:", 1)[1]))
-    assert pins == {"LOCAL_WITNESS_REF": testbed.CAPSULE_ANCHOR_PIN, "LOCAL_WITNESS_START_REF": testbed.LOCAL_WITNESS_START_PIN}
+    resolve = CI.split("\n  capsule-anchor:\n", 1)[1].split("\n  ard-demo:", 1)[0]
+    assert "git ls-remote https://github.com/action-state-group/capsule-anchor.git refs/heads/main" in resolve
+    assert "GITHUB_OUTPUT" in resolve and "GITHUB_STEP_SUMMARY" in resolve and "::error::" in resolve
+    job = CI.split("\n  ard-demo:", 1)[1].split("\n  tau2-live:", 1)[0]
+    assert "needs: capsule-anchor" in job and "CAPSULE_ANCHOR_SHA: ${{ needs.capsule-anchor.outputs.sha }}" in job
+    assert "LOCAL_WITNESS" not in job and not re.search(r"\b[0-9a-f]{40}\b", job), "ard-demo pins a capsule-anchor commit"
+    # the witness's source and its start script are the one checkout at the run's commit
+    assert re.search(r"repository: action-state-group/capsule-anchor\n\s+ref: \$\{\{ env.CAPSULE_ANCHOR_SHA \}\}\n", job)
+    assert "bash .deps/capsule-anchor/ci/local-witness/start.sh" in job and "PIP_NO_CACHE_DIR=1" in job
+    # the countersigner: a fresh install of that commit in both legs, checked, and handed to the end-to-end tests
+    cs = job.split("id: countersigner", 1)[1].split("\n      - name:", 1)[0]
+    assert "if:" not in cs.split("run: |", 1)[0], "both legs install the countersigner"
+    assert "--no-cache-dir" in cs and "capsule-anchor@$CAPSULE_ANCHOR_SHA" in cs and "direct_url.json" in cs
+    assert "ARD_COUNTERSIGN_PYTHON=" in cs and "GITHUB_ENV" in cs
+    assert "steps.countersigner.outcome == 'success'" in job.split("id: hosted-e2e", 1)[1]
+    assert job.index("id: countersigner") < job.index("both deals end to end (the local witness)")
+
+    check = (HERE.parents[1] / "scripts" / "check.sh").read_text()
+    body = check.split("\njob_ard_demo() {", 1)[1].split("\n}\n", 1)[0]
+    assert "anchor_sha=$(main_sha capsule-anchor)" in body and body.count("main_sha capsule-anchor") == 1
+    assert 'local_witness "$wdir" "$anchor_sha"' in body and "--no-cache" in body and "capsule-anchor@$anchor_sha" in body
+    assert 'ARD_COUNTERSIGN_PYTHON="$cpy/bin/python"' in body and "direct_url.json" in body
+    assert "LOCAL_WITNESS" not in check and "ANCHOR_REF" not in check
+
+    for pin in (testbed.CAPSULE_ANCHOR_PIN, testbed.LOCAL_WITNESS_START_PIN):
+        assert re.fullmatch(r"[0-9a-f]{40}", pin)
 
 
 def test_tau2_live_follows_the_latest_release_for_readers_and_main_for_ci():
@@ -101,8 +126,7 @@ def test_the_countersigner_is_the_header_capsule_anchor():
 
 def test_fast_ci_follows_the_siblings_main():
     """evidencebook-skills#513: fast.yml's jobs build or check out the siblings at main and print the commits; the pins that
-    stay are the witness release the hosted witness runs (tests.yml LOCAL_WITNESS_*) and the judge pin in requirements.txt,
-    each tied to something that must not move with main."""
+    stays is the judge pin in requirements.txt, tied to something that must not move with main."""
     fast = (HERE.parents[1] / ".github" / "workflows" / "fast.yml").read_text()
     assert not re.search(r"(?m)^\s+[A-Z_]+_REF: [0-9a-f]{40}", fast), "fast.yml pins a sibling"
     assert not re.search(r"CAPSULECTL_VERSION|AAC_REF|CAPSULE_CLI_REF|EVIDENCEBOOK_REF", fast)

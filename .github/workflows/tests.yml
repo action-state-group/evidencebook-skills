@@ -31,6 +31,23 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  capsule-anchor:
+    # capsule-anchor's main, resolved once per run (evidencebook-skills#892: our CI test runs follow each dependency's
+    # main and record the commit): both ard-demo legs check out and install this one commit, so a main
+    # that moves while the hosted leg queues never splits the run across two versions.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: capsule-anchor main, resolved once for the run
+        id: resolve
+        run: |
+          sha=$(git ls-remote https://github.com/action-state-group/capsule-anchor.git refs/heads/main | cut -f1) || sha=
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::capsule-anchor main, resolved once for the run: git ls-remote gave no commit for action-state-group/capsule-anchor main"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "- capsule-anchor main at \`$sha\` (both ard-demo legs: the local witness and the countersigner)" >> "$GITHUB_STEP_SUMMARY"
+
   ard-demo:
     # The ARD two-seller demo (demo/ard): its tests, against the current main of the four repositories it depends on
     # (evidencebook-skills#513, #525): an evidencebook checkout (the Goose reference's Ctl and Node) and the capsulectl-deal
@@ -40,14 +57,17 @@ jobs:
     # setup.sh --main does on a Mac). The commits each run resolved are in its job summary. A main that does
     # not build fails the run naming the repository: there is no pin to fall back to. People outside Action State
     # still install the RUNBOOK's pinned releases (tests/test_pins.py).
+    # capsule-anchor, the local witness's source and its start script and the demo's countersigner in both legs, is the
+    # one commit the capsule-anchor job resolved from main for this run (#892).
     # Two legs (evidencebook-skills#378). `local`, on every trigger: the end-to-end test stamps on a witness this job
-    # starts (capsule-anchor's ci/local-witness at the release the hosted witness runs), as scripts/check.sh does, so a
+    # starts (capsule-anchor's ci/local-witness/start.sh), as scripts/check.sh does, so a
     # push to main does not wait on a shared service: on 2026-11-26 the hosted witness took 8-9 s a stamp for one
     # profile and up to 59 s, or none within 120 s, for six at once, and the test runs several parties at once.
     # `hosted`, nightly and by hand only, one run at a time: the path a person's run takes, on Action State's hosted
     # witness (network); a probe times its stamps against the receipt page's own wait (receipt.PAGE_WAIT_S) and gates
     # the leg, and the end-to-end test then runs on it, reported but not gating (see its step).
     name: ard-demo (${{ matrix.witness }} witness)
+    needs: capsule-anchor
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -62,11 +82,7 @@ jobs:
       group: ${{ matrix.witness == 'hosted' && 'ard-demo-hosted-witness' || format('ard-demo-{0}', github.run_id) }}
       cancel-in-progress: false
     env:
-      # The local leg's witness (#371, #378): capsule-anchor at the release Action State's hosted witness runs, v0.1.4
-      # (Cloud Run capsule-witness, revision capsule-witness-00014-b6h, label git-sha=78a69853bc83, read on 2026-11-26):
-      # move it with the hosted witness. It is started by ci/local-witness/start.sh (capsule-anchor#118) from main.
-      LOCAL_WITNESS_REF: 78a69853bc83c9c65b9fe79a8270b83727c55304
-      LOCAL_WITNESS_START_REF: 42f5fab488d2edc1fe7338f7da09a31de1b0d5b7
+      CAPSULE_ANCHOR_SHA: ${{ needs.capsule-anchor.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,6 +123,7 @@ jobs:
           python-version: "3.12"
       - run: pip install cryptography pyyaml rfc8785 "mcp==2.3.0" "dns-aid==0.28.1" pytest pytest-xdist
       - name: capsulectl, capsulectl-deal and capsule-engine, built from main with capsule-viewer main; the commits are recorded
+        id: build
         # No binary cache: a cache key could only name main, and a hit would build nothing from today's main. The
         # deal plugin and the History script come from demo/ard/main_viewer.sh, the helper setup.sh --main uses.
         run: |
@@ -125,36 +142,46 @@ jobs:
           (cd .deps/capsule-engine/go && go build -o "$RUNNER_TEMP/bin/capsule-engine" ./cmd/capsule-engine)
           viewer_history_bundle "$GITHUB_WORKSPACE/.deps/capsule-viewer" "$RUNNER_TEMP/viewer-main"
           echo "ARD_VIEWER_MAIN=$RUNNER_TEMP/viewer-main" >> "$GITHUB_ENV"
+      - name: the demo's countersigner, installed fresh from the run's capsule-anchor commit
+        id: countersigner
+        # Both legs run the countersign case (test_e2e.py), which starts countersigner.py with this Python
+        # (ARD_COUNTERSIGN_PYTHON) instead of installing its interactive pin (#892). The hosted leg's probe does not
+        # depend on it; its end-to-end test does.
+        run: |
+          python -m venv "$RUNNER_TEMP/countersigner"
+          "$RUNNER_TEMP/countersigner/bin/python" -m pip install --quiet --no-cache-dir --disable-pip-version-check \
+            "capsule-anchor @ git+https://github.com/action-state-group/capsule-anchor@$CAPSULE_ANCHOR_SHA"
+          # The commit pip installed, from its own record of the install (PEP 610), is the one the run resolved.
+          got=$("$RUNNER_TEMP/countersigner/bin/python" -c 'import json, importlib.metadata as m
+          print(json.loads(m.distribution("capsule-anchor").read_text("direct_url.json"))["vcs_info"]["commit_id"])')
+          test "$got" = "$CAPSULE_ANCHOR_SHA" || { echo "::error::the countersigner installed capsule-anchor $got, not $CAPSULE_ANCHOR_SHA"; exit 1; }
+          echo "ARD_COUNTERSIGN_PYTHON=$RUNNER_TEMP/countersigner/bin/python" >> "$GITHUB_ENV"
+          echo "- countersigner (${{ matrix.witness }} leg): capsule-anchor \`$got\`" >> "$GITHUB_STEP_SUMMARY"
       - name: the demo's tests
         if: matrix.witness == 'local'  # the same in both legs: run once
         run: |
           ARD_EVIDENCEBOOK="$GITHUB_WORKSPACE/.deps/evidencebook" CAPSULE_ENGINE="$RUNNER_TEMP/bin/capsule-engine" \
             CAPSULECTL_DEAL="$RUNNER_TEMP/bin/capsulectl-deal" \
             python -m pytest -q --durations=20 -n 4 --dist loadfile demo/ard/tests --ignore demo/ard/tests/test_e2e.py
-      - name: the local witness's source (local leg)
+      - name: the local witness's source and start script, the run's capsule-anchor commit (local leg)
         if: matrix.witness == 'local'
         uses: actions/checkout@v4
         with:
           repository: action-state-group/capsule-anchor
-          ref: ${{ env.LOCAL_WITNESS_REF }}
+          ref: ${{ env.CAPSULE_ANCHOR_SHA }}
           path: .deps/capsule-anchor
-          persist-credentials: false
-      - name: the local witness's starter (local leg)
-        if: matrix.witness == 'local'
-        uses: actions/checkout@v4
-        with:
-          repository: action-state-group/capsule-anchor
-          ref: ${{ env.LOCAL_WITNESS_START_REF }}
-          path: .deps/capsule-anchor-ci
           persist-credentials: false
       - name: the witness this job starts (local leg)
         id: witness
         if: matrix.witness == 'local'
         # BLOCK=true: the hosted witness's names resolve to this host for the rest of the job, so a call that still
-        # reaches for it fails the run instead of loading it.
+        # reaches for it fails the run instead of loading it. start.sh installs SRC into a new venv of its own and checks
+        # /health; PIP_NO_CACHE_DIR: nothing a cache holds stands in for what the index serves today (#892).
         run: |
-          SRC="$GITHUB_WORKSPACE/.deps/capsule-anchor" BLOCK=true PYTHON="$(command -v python)" \
-            bash .deps/capsule-anchor-ci/ci/local-witness/start.sh
+          test "$(git -C .deps/capsule-anchor rev-parse HEAD)" = "$CAPSULE_ANCHOR_SHA"
+          SRC="$GITHUB_WORKSPACE/.deps/capsule-anchor" BLOCK=true PYTHON="$(command -v python)" PIP_NO_CACHE_DIR=1 \
+            bash .deps/capsule-anchor/ci/local-witness/start.sh
+          echo "- local witness: capsule-anchor \`$CAPSULE_ANCHOR_SHA\`, answered /health" >> "$GITHUB_STEP_SUMMARY"
       - name: both deals end to end (the local witness)
         if: matrix.witness == 'local'
         env:
@@ -174,7 +201,8 @@ jobs:
           grep -qE '"POST /checkpoints HTTP/[0-9.]+" 2[0-9][0-9]' "$LOG" || { echo "::error::the local witness took no stamp"; exit 1; }
       - name: how long Action State's hosted witness takes a stamp (hosted leg)
         id: probe
-        if: matrix.witness == 'hosted'
+        # Gated on the build alone: a failed countersigner install never skips the probe.
+        if: ${{ matrix.witness == 'hosted' && !cancelled() && steps.build.outcome == 'success' }}
         shell: bash  # -o pipefail: the probe's own exit status, through tee
         run: |
           ARD_EVIDENCEBOOK="$GITHUB_WORKSPACE/.deps/evidencebook" CAPSULECTL_DEAL="$RUNNER_TEMP/bin/capsulectl-deal" \
@@ -186,7 +214,7 @@ jobs:
         # (#378: run 45895441345 took every probe stamp in 8-10 s, then missed a 120 s card wait); the local leg gates
         # the demo's logic and the probe above gates the witness against the page's own wait. A failure here still
         # reaches a person: the next step reports it to its own ci-red issue.
-        if: matrix.witness == 'hosted' && (success() || steps.probe.outcome == 'failure')
+        if: matrix.witness == 'hosted' && (success() || steps.probe.outcome == 'failure') && steps.countersigner.outcome == 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -302,7 +330,7 @@ jobs:
 
   report:
     # A red run on main or a nightly reaches a person the same day: one open ci-red issue per workflow.
-    needs: [ard-demo, tau2-live, viewer-drift, hosted-skew]
+    needs: [capsule-anchor, ard-demo, tau2-live, viewer-drift, hosted-skew]
     # Not a dispatch on a branch: only main and the nightly open a ci-red issue.
     if: failure() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule')
     runs-on: ubuntu-latest
