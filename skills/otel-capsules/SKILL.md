@@ -19,7 +19,9 @@ Records carry digests and allow-listed facts, never content.
 - **Never turn on content capture.** Leave every GenAI content-capture setting as the app has it (for example
   the `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` environment variable, or a `capture_content`
   option of an instrumentation library), and never add one. If the app already captures content in its spans,
-  tell the user; capsule-emit's allow-list keeps that content out of records either way.
+  tell the user: capsule-emit's allow-list keeps the standard content attributes out of records either way.
+  The allow-list admits some attributes in clear by name (model, tool and agent names, stop sequences,
+  token counts); before choosing option 1 or 2, check that the app puts no user or model text in those.
 - **Never put prompt, completion or tool-argument text into a record.** `seal()` keeps only the digest of what
   you pass it, so pass the structured value that was decided or done (a decision object, a payment request),
   never the prompt or the model's reply. The fields a record keeps in clear (`action`, `effect`, `operator`,
@@ -35,9 +37,14 @@ Records carry digests and allow-listed facts, never content.
   on. For your own test runs, set `CAPSULE_WITNESS=off` on the command line of every process that seals,
   the app and any sealing script alike.
 - **Never commit the signing key.** The first `seal()` against a ledger creates the signing key beside it,
-  as `<ledger>.signing_key.pem`: whoever holds that file can sign as the app. Keep the ledger and its key
-  outside the repository (or add both to `.gitignore`), and tell the user that in production the key belongs
-  where they keep secrets (`CAPSULE_SIGNING_KEY_PATH` names its file).
+  as `<ledger>.signing_key.pem`, and a `<ledger>.lock` file: whoever holds the key can sign as the app. Keep
+  the ledger, its lock and its key outside the repository (or add all three to `.gitignore`), and tell the
+  user that in production the key belongs where they keep secrets (`CAPSULE_SIGNING_KEY_PATH` names its
+  file).
+- **Test runs touch nothing real.** Run the app for step 4 only with its test data and with its effects
+  stubbed or pointed at a sandbox, as its own tests do: never let a test run pay, write or send for real.
+  Give test runs their own ledger and key: unset `CAPSULE_SIGNING_KEY_PATH` for them, so no test record is
+  signed with the production key.
 
 ## Step 1: look at the app
 
@@ -82,6 +89,11 @@ code at the decision; 1 when the code at the decision should not change and the 
 app must not change at all and a Collector already writes, or can write, a `file` export. Do not apply an
 option the user has not agreed to.
 
+Tell the user, when choosing, that options 1 and 2 seal only the spans that reach them: a span the sampler
+drops, or one a full export queue drops, gets no record, and the exporter logs a seal failure as a warning
+and goes on. When every consequential action must have a record, recommend N, whose `seal()` runs whatever
+the sampler decides.
+
 **What each option needs today.** N, 1 and 2 are in the latest capsule-emit release on PyPI, for Python 3.10
 or later; N and 1 run inside a Python app. 2 and 3 seal an export file, so the app may be in any language;
 the sealing script is Python. 4, the Collector exporter
@@ -93,8 +105,10 @@ OpenTelemetry helpers are Python only, so for an app in another language offer 2
 
 ## Step 3: apply the option
 
-Install the release into the app's own environment, the way the app installs its dependencies:
-`capsule-emit[otel]` (pip: `python -m pip install "capsule-emit[otel]"`). Every option names an `operator`
+For N and 1, install the release into the app's own environment, the way the app installs its
+dependencies: `capsule-emit[otel]` (pip: `python -m pip install "capsule-emit[otel]"`). For 2 and 3, the
+sealing script gets a Python environment of its own (3.10 or later) on a machine that can read the export
+file, whatever language the app is in. Every option names an `operator`
 (the organisation that runs the app) and a `developer` (the agent or service and its version): ask the user
 for both, or use the app's own service name and version. Every option writes records to a ledger directory,
 with its signing key beside it: put both where the app keeps its data, outside the repository or in
@@ -110,9 +124,13 @@ from capsule_emit.otel import OTEL_BLOCK_KEY, build_otel_block, stamp_reverse_jo
 
 
 def otel_block(span, name):
-    """The correlation block for the open span: trace and span ids as digests."""
+    """The correlation block for the open span (trace and span ids as digests), or None
+    when the span was not sampled: then the record is sealed without correlation."""
     ctx = span.get_span_context()
-    parent = span.parent.span_id if span.parent is not None else None
+    if not (ctx.is_valid and span.is_recording()):
+        return None
+    parent = getattr(span, "parent", None)
+    parent = parent.span_id if parent is not None else None
     return build_otel_block(
         name,
         trace_id=f"{ctx.trace_id:032x}",
@@ -121,14 +139,19 @@ def otel_block(span, name):
     )
 
 
+def correlation(span, name):
+    block = otel_block(span, name)
+    return {OTEL_BLOCK_KEY: block} if block is not None else None
+
+
 # At the decision, inside its span: seal the decision object itself.
 capsule = seal(
     decision,
     action="decide_claim",
-    extra_compute={OTEL_BLOCK_KEY: otel_block(span, "claims.decide")},
+    extra_compute=correlation(span, "claims.decide"),
     operator=OPERATOR, developer=DEVELOPER, ledger=LEDGER,
 )
-stamp_reverse_join(span, capsule.capsule_id)  # the span names its record
+stamp_reverse_join(span, capsule.capsule_id)  # the span names its record (a no-op when not sampled)
 
 # At an effect, inside its span: seal the request, the tool's response and the effect.
 capsule = seal(
@@ -136,7 +159,7 @@ capsule = seal(
     action="pay_claim",
     agent_output=payment,
     effect={"type": "pay_claim", "status": "confirmed"},
-    extra_compute={OTEL_BLOCK_KEY: otel_block(span, "payments.pay")},
+    extra_compute=correlation(span, "payments.pay"),
     operator=OPERATOR, developer=DEVELOPER, ledger=LEDGER,
 )
 stamp_reverse_join(span, capsule.capsule_id)
@@ -145,9 +168,10 @@ stamp_reverse_join(span, capsule.capsule_id)
 - Get the span the way the app already does: the `as span` of its `start_as_current_span`, or
   `opentelemetry.trace.get_current_span()` inside it. Seal before the span ends; an ended span cannot take
   the `stamp_reverse_join` attribute.
-- `seal()` refuses a `float` anywhere in what it digests and names the field. Money and other exact numbers
-  must be `Decimal` (a Pydantic v2 model dumps a `Decimal` as a string) or decimal strings. Change the type,
-  never round-trip through `float`.
+- `seal()` refuses a `float` anywhere in what it digests and names the field. In a Pydantic v2 model, make
+  money and other exact numbers `Decimal` fields (the model dumps them as decimal strings); in a plain dict,
+  make them decimal strings (`f"{amount:.2f}"`), never a bare `Decimal`, which seals but then fails
+  `verify_input_digest`. Never round-trip through `float`.
 - One record per span: a span holds one `aac.capsule_id`, so a second `stamp_reverse_join` on the same span
   replaces the first. When two things worth sealing happen inside one span, open a child span for each.
 - Set `effect.status` to `confirmed` only once the effect's own response says it happened.
@@ -173,29 +197,40 @@ provider.add_span_processor(
 The exporter classifies each ended span by its attributes and seals one record per effect span. A span with
 no read or write attribute is sealed by the fail-safe default; if a span the user thinks of as a read is
 sealed, the fix is the span's attribute (for example `db.operation.name = "SELECT"`), not a filter. Make sure
-the app calls `provider.shutdown()` (or `force_flush()`) before it exits, or the last spans are not sealed.
+the app calls `provider.shutdown()` (or `force_flush()`) before it exits, or the last spans are not sealed;
+and that its logging shows the exporter's warnings, since a seal that fails is logged there, not raised.
 Do not also run option 2 over the same spans: a backfilled span is not recognised as a duplicate of a live one.
 
 ### Option 2: `seal_otlp_file` over a Collector `file` export
 
-If the Collector has no `file` exporter, add one to its traces pipeline, with the default JSON encoding and no
-compression, beside the exporters already there:
+`seal_otlp_file` signs every effect span in the file with one `operator` and `developer`, so the file must
+hold this app's spans only. If the Collector has no such file, add a `file` exporter (default JSON encoding,
+no compression) in a traces pipeline of its own that receives only this app's spans, beside the pipelines
+already there; on a Collector shared with other services, route or filter by `service.name` first. Before
+reusing a `file` exporter that is already there, check its encoding (JSON) and compression (none), and that
+its spans are all this app's.
 
 ```yaml
 exporters:
-  file:
+  file/this-app:
     path: ./traces.jsonl
+    rotation:
+      max_megabytes: 100
 service:
   pipelines:
-    traces:
-      exporters: [file]  # add file to the existing list
+    traces/this-app:
+      receivers: [otlp]
+      exporters: [file/this-app]
 ```
+
+Seal only a complete file: one the Collector has rotated away from, or, for a test run, the file after the
+Collector has been flushed and stopped. The file the Collector is still writing is not complete, and a
+restart without rotation can overwrite it.
 
 The file holds every attribute the app's spans already carry. Before adding the exporter, agree with the
 user where it goes, who can read it and how long it is kept; keep it out of the repository.
 
-Then add a script that seals the file, run when the export is complete (for example after a rotation), and
-that fails when any span could not be sealed:
+Then add a script that seals a complete file and fails when any span could not be sealed:
 
 ```python
 from capsule_emit.otel import seal_otlp_file
@@ -255,21 +290,26 @@ And per option:
   record's input digest matches the decision, which the check needs in hand:
   `verify_input_digest(record, decision).reason is VerifyReason.VERIFIED` (both from `capsule_emit.verify`);
   a payment record's `effect` is the type and status you set.
-- **1**: one record per effect span, none for a read; each record's `span_id` digest names one span of the
-  run and its `trace_id` is the run's trace id digest. Whether a model-call span is sealed depends on the
+- **1**: exactly one record for each effect span of the run and none for a read: the set of the records'
+  (`trace_id`, `span_id`) digest pairs equals the set computed from the run's effect spans; each record's
+  `agent_output_digest` commits the span's status (`json_digest({"status": "OK"})` from
+  `agent_action_capsule.canonical` for a span that did not end in `ERROR`). Whether a model-call span is sealed depends on the
   installed version: capsule-emit after 0.18.0 classifies a model call that names no tool as an observation
   and does not seal it; 0.18.0 seals it by its fail-safe default. `capsule_emit.otel.signal` has
   `GENAI_INFERENCE_OPERATIONS` only in the versions with that rule.
-- **2**: one record per effect span in the file, under the same version rule as option 1; each is marked
+- **2**: exactly one record for each effect span in the file, under the same version rule as option 1,
+  matched by its (`trace_id`, `span_id`) digest pair to its span in the file; each is marked
   `backfilled` (`record["provenance_mode"]["mode"]`) with `time_rung` `self_attested`, and its
   `import_batch` is the SHA-256 of the file's bytes; the report has no `failed` or `skipped_invalid` spans;
   a second run over the same file seals nothing new and leaves the ledger as it was.
 
 If a check fails, fix the cause in the app's code and run again; never loosen the check.
 
-Also run the matching quickstart, as a reference that the installed capsule-emit and Python work:
-`sh otel/run.sh N` (or `1`, `2`) from a clone of
-[capsule-examples](https://github.com/action-state-group/capsule-examples); it ends with the same checks.
+Also run the matching quickstart, as a reference that the released capsule-emit works on this machine:
+`env -u CAPSULE_EMIT_SPEC sh otel/run.sh N` (or `1`, `2`) from a clone of
+[capsule-examples](https://github.com/action-state-group/capsule-examples); it ends with the same checks, in
+a fresh environment of its own, so it is a reference, not a check of the app. Report the capsule-emit version
+of the app's environment and of the reference run.
 
 ## Step 5: report
 
@@ -277,7 +317,8 @@ Tell the user, in a few sentences: the option applied and the files changed; how
 sealed and that every check passed (or which failed); the command that runs the checks again; and what the
 records do not prove, from the option's quickstart README (for example: a shared trace does not prove cause;
 a record's time is the signer's own clock unless a witness vouches for it; options 1 and 2 record span facts,
-not what was decided).
+not what was decided, and their `effect.status` is `confirmed` for any span that did not end in `ERROR`, from
+the span status alone).
 
 ## The five verbs
 

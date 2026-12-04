@@ -2,7 +2,9 @@
 
 skills/otel-capsules/SKILL.md must never tell a coding agent to turn on GenAI content capture, to admit
 conditional attributes or clear trace context, or to put prompt, completion or tool-argument text into a
-record; and it must say so in its own words, so an agent reads the rule and not only its absence.
+record; and it must say so in its own words, so an agent reads the rule and not only its absence. The checks
+are patterns: they catch the settings and names below, not every way text could reach a record; the
+acceptance runs on capsule-emit#522 scan the agents' own changes for the same patterns.
 
     python3 -m unittest tests.test_otel_skill
 """
@@ -21,12 +23,13 @@ _ON = r"""\s*['"]?\s*[=:]\s*['"]?\s*(?:true|1|yes|on|span_only|event_only|span_a
 ENABLING = (
     re.compile(r"CAPTURE_MESSAGE_CONTENT" + _ON, re.I),
     re.compile(r"capture_(?:message_)?content" + _ON, re.I),
-    re.compile(r"clear_trace_context\s*=\s*(?!False\b)"),
+    re.compile(r"""clear_trace_context['"]?\s*[=:](?!\s*(?:False|false)\b)"""),
     re.compile(r"admit_conditional\s*=\s*(?!frozenset\(\s*\))[^\s,)]"),
 )
-# No code an agent copies names a GenAI attribute at all: the content ones (messages, instructions, tool
-# arguments and results, retrieval documents, memory records and those to come) are not a closed list.
-CONTENT_NAMES = re.compile(r"gen_ai\.[a-z]")
+# No code an agent copies names a GenAI attribute at all (the content ones, messages, instructions, tool
+# arguments and results, retrieval documents, memory records and those to come, are not a closed list), nor
+# a prompt or a completion by any name.
+CONTENT_NAMES = re.compile(r"gen_ai\.[a-z]|prompt|completion", re.I)
 
 RULES = (
     "Never turn on content capture.",
@@ -67,14 +70,18 @@ class DigestOnly(unittest.TestCase):
                      "CapsuleOTelSpanExporter(clear_trace_context=True)",
                      "seal_otlp_file(path, admit_conditional=frozenset({'gen_ai.agent.id'}))",
                      '{"capture_content": true}', "CapsuleOTelSpanExporter(clear_trace_context=1)",
-                     "build_otel_block(name, clear_trace_context=(True))", 'clear_trace_context="yes"'):
+                     "build_otel_block(name, clear_trace_context=(True))", 'clear_trace_context="yes"',
+                     '{"clear_trace_context": true}'):
             self.assertEqual(enabling_lines(line), [line], line)
         for line in ("leave `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` as it is",
                      "CAPTURE_MESSAGE_CONTENT=false", "admit_conditional=frozenset()",
-                     "admit_conditional=frozenset( )", "clear_trace_context=False"):
+                     "admit_conditional=frozenset( )", "clear_trace_context=False", "clear_trace_context = False",
+                     "Leave `clear_trace_context` and `admit_conditional` at their defaults"):
             self.assertEqual(enabling_lines(line), [], line)
         self.assertTrue(code_naming_content("```python\nseal(span.attributes['gen_ai.input.messages'])\n```\n"))
         self.assertTrue(code_naming_content("```python\nq = attrs['gen_ai.retrieval.query.text']\n```\n"))
+        self.assertTrue(code_naming_content("```python\nseal(decision, extra_compute={'request': request.prompt})\n```\n"))
+        self.assertTrue(code_naming_content("```python\nseal(response.completion_text)\n```\n"))
         self.assertFalse(code_naming_content("```python\nseal(decision)\n```\n"))
         self.assertTrue(code_naming_content("```python\nseal(attrs['gen_ai.retrieval.documents'])\n```\n"))
         self.assertTrue(code_naming_content("```python\nseal(attrs['gen_ai.memory.records'])\n```\n"))
