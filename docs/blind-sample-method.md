@@ -42,11 +42,10 @@ gap is never filled from another stratum. A report that states k of n also state
 **Grader: the rater the user designates.** Who grades the sample, and what qualifies them,
 is the user's responsibility, not this tool's: the tool records the ratings that rater submits.
 The grader rates blind to the judge's verdict, and no rating is filled in from a timeout. Each
-report states in its text who the user designated as the grader and what the user says
-qualifies them for that pack (for example, "airline support lead" or "EU AI Act counsel"). Each
-`human-rating/v1` is to record the role in `rater.role`, the rater in `rater.id` where
-the report's terms allow it, and the qualification beside them; no sealed record carries
-any of them yet (see [Not yet run](#not-yet-run)).
+report states in its text the grader's role and what the user says qualifies them for that pack
+(for example, "airline support lead" or "EU AI Act counsel"). A `human-rating/v1` names the
+rater only by an opaque `rater_ref`, never a name; no sealed record carries the role or the
+qualification yet (see [Not yet run](#not-yet-run)).
 
 The grader receives the packets directory and nothing else. A packet carries the case and
 the evidence the judge had (the rule text, the disclosed facts, the criteria), never the
@@ -129,9 +128,10 @@ Never a score, a rate presented as accuracy, or a rating of the agent.
 - The 20 is meant to be `met` and `not_met` only. Today `not_evaluable` reports are drawn,
   shown and counted as [Withheld cases](#withheld-cases) says, so a report states k of n
   with them in it until the runner leaves them out.
-- No sealed record holds the grader's role or qualification yet. The spec's
-  `human-rating/v1` has `rater.role` and `rater.id`, but `run_weekly.py` doesn't seal
-  `rater`. No record shape has a field for the qualification, and
+- No sealed record holds the grader's role or qualification yet. AAC's
+  `human-rating/v1` names the rater only by an opaque `rater_ref` and admits no other
+  rater field (the spec's older example with `rater.role` and `rater.id` is superseded).
+  No record shape has a field for the role or the qualification, and
   `calibration-summary/v1` carries neither. Until they do, a report states the role and
   qualification in its text, and no sealed record backs them.
   A rater's controller can be cited: `run_weekly.py --controller-bindings` makes the week's

@@ -267,5 +267,5 @@ Steps:
   produce trustworthy per-case ground truth for the unsampled interactions. Their
   per-case reports remain judge-derived and are labeled as such.
 - It reduces the *cost* of ground truth (fewer cases rated), not the isolation
-  question: how the desired outcome is defined for those human ratings is still a
-  separate decision (human judgment here, vs derived state+policy).
+  question: how the desired outcome is defined for those ratings is still a
+  separate decision (the designated rater's independent judgment here, vs derived state+policy).

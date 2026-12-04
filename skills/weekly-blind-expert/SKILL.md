@@ -83,8 +83,8 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
     the reviewer what each rating means, how to send the ratings back, and that a packet's
     `clause_claim` governs where the rubric's text differs. The judge prompt is never copied (it
     restates every criterion). The run copies every reference file the pack names, and today's
-    packs' are the public tau2 `airline-data/`; the packets are a disclosure to a person, so do not
-    run this skill on a pack whose reference file is not public (customer or personal data) until
+    packs' are the public tau2 `airline-data/`; the packets are a disclosure to the designated rater,
+    whoever or whatever that is, so do not run this skill on a pack whose reference file is not public (customer or personal data) until
     the maintainers set a rule for that case.
   - **What is checked, before the sample manifest is sealed.** Each file handed out is the one
     judged: the rubric must have the SHA-256 each sampled report's `judge_pin.axes_digest` names,
