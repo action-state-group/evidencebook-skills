@@ -52,6 +52,9 @@ if ctl.get("projects"):
     if ctl.get("transcript") != "empty" or not judging:
         open(os.path.join(folder, "s.jsonl"), "w").write(body)
 root = os.environ.get("GOOSE_PATH_ROOT")
+if root:  # Goose 1.59 records a claude-acp session even with --no-session
+    os.makedirs(os.path.join(root, "data", "sessions"), exist_ok=True)
+    open(os.path.join(root, "data", "sessions", "session-%d" % os.getpid()), "w").write(prompt[:40])
 settings = os.path.join(os.getcwd(), ".claude", "settings.json")
 if prompt.startswith("Do not call any tool."):
     # The preflight: logged apart, so a test counts only judging calls in ctl["log"].
@@ -415,6 +418,28 @@ class Experiment(FakeGoose):
         self.assertTrue(all(a["experiment"] == goose_judge.EXPERIMENT_LABEL for a in out["answers"].values()))
         [call] = self.calls()
         self.assertEqual((call["env"]["GOOSE_DISABLE_KEYRING"], call["env"]["GOOSE_MODE"]), ("true", "chat"))
+
+    def test_an_experiment_runs_on_a_copy_of_the_persons_config_and_leaves_no_session_in_it(self):
+        person = self.tmp / "person-goose"
+        (person / "config").mkdir(parents=True)
+        (person / "config" / "config.yaml").write_text("GOOSE_PROVIDER: claude-acp\n")
+        env = dict(os.environ, GOOSE_PATH_ROOT=str(person))
+        code, _, err = self.run_judge(self.batch(judge_model_id=goose_judge.EXPERIMENT_MODEL_ID), args=[], env=env)
+        self.assertEqual(code, 0, err)
+        [call] = self.calls()
+        [pre] = self.preflights()
+        self.assertEqual(call["config"], "GOOSE_PROVIDER: claude-acp\n")
+        for seen in (call, pre):
+            root = pathlib.Path(seen["env"]["GOOSE_PATH_ROOT"])
+            self.assertNotEqual(root, person)
+            self.assertFalse(root.exists(), "the throwaway root, with its sessions, is removed")
+        self.assertEqual(sorted(str(f.relative_to(person)) for f in person.rglob("*")),
+                         ["config", "config/config.yaml"], "nothing is added to the person's own Goose")
+
+    def test_an_experiment_finds_the_persons_config_at_goose_default_without_a_root(self):
+        self.assertEqual(goose_judge.person_goose_config({"HOME": "/h"}), pathlib.Path("/h/.config/goose"))
+        self.assertEqual(goose_judge.person_goose_config({"HOME": "/h", "GOOSE_PATH_ROOT": "/r"}),
+                         pathlib.Path("/r/config"))
 
     def test_the_demo_entry_is_the_same_judge_and_its_default_is_the_experiment(self):
         import importlib.util

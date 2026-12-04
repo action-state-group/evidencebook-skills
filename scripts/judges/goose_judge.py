@@ -187,10 +187,24 @@ def isolated_env(root, provider, model, environ=None):
     return env
 
 
-def experiment_env(environ=None):
-    """An experiment call keeps the person's own Goose configuration but never opens the keychain."""
+def person_goose_config(environ=None):
+    """The person's own Goose config folder: under GOOSE_PATH_ROOT when set, else Goose's default."""
+    env = os.environ if environ is None else environ
+    if env.get("GOOSE_PATH_ROOT"):
+        return pathlib.Path(env["GOOSE_PATH_ROOT"]) / "config"
+    return pathlib.Path(env.get("HOME") or pathlib.Path.home()) / ".config" / "goose"
+
+
+def experiment_env(root, environ=None):
+    """An experiment call runs on a copy of the person's own Goose configuration in a throwaway
+    GOOSE_PATH_ROOT, and never opens the keychain. Goose 1.59 records a claude-acp session even with
+    --no-session, so without the copy every preflight and judging call would leave a session in the
+    person's own Goose (seen in the evidencebook-skills#879 hand run)."""
     env = dict(os.environ if environ is None else environ)
-    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat"}, **AGENT_ENV)
+    source = person_goose_config(env)
+    if source.is_dir():
+        shutil.copytree(source, pathlib.Path(root) / "config", symlinks=True)
+    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat", "GOOSE_PATH_ROOT": str(root)}, **AGENT_ENV)
     return env
 
 
@@ -344,7 +358,7 @@ class Goose:
                 (root / "config" / "config.yaml").write_text(json.dumps(goose_config(self.provider), indent=1))
                 env = isolated_env(root, self.provider, self.model)
             else:
-                env = experiment_env()
+                env = experiment_env(pathlib.Path(work) / "root")
             try:
                 doc = parse_output(run_child(goose_argv(self.binary), prompt, self.timeout, str(cwd), env=env))
             finally:
