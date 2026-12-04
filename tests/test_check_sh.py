@@ -99,12 +99,23 @@ job_contracts() { echo contracts-out; exit 3; }
 job_tau2_live() {
   # A grandchild that ignores TERM, and checks that the run's $tmp is still there while it is being stopped.
   # set +e: the job's errexit would end it when TERM kills its sleep.
+  # Bounded (#895): it ends by itself once the runner ($$) is gone, as after a SIGKILL that skips the runner's cleanup,
+  # and after 120 seconds at most. The runner lives until its KILL stage, so neither ends it before that stage.
   ( set +e; trap '[[ -d "$tmp" ]] && echo kept >"$OUT/tmp-at-term"' TERM; echo $BASHPID >"$OUT/grandchild";
-    while :; do sleep 0.1; done ) &
+    end=$((SECONDS + 120)); while kill -0 $$ 2>/dev/null && ((SECONDS < end)); do sleep 0.1; done ) &
   [[ -n "${HANG:-}" ]] && wait
   kill -KILL $! 2>/dev/null; true
 }
 """
+
+    LEFTOVER_LIMIT = 5  # the stub checks for its runner every 0.1 seconds
+
+    def group_gone(self, pgid):
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return True
+        return False
 
     def gone(self, pid):
         try:
@@ -170,6 +181,40 @@ job_tau2_live() {
         deadline = time.monotonic() + 5
         while not self.gone(grandchild):
             self.assertLess(time.monotonic(), deadline, f"process {grandchild} outlived the check")
+            time.sleep(0.1)
+
+    def test_a_killed_runner_leaves_no_stub_process(self):
+        # SIGKILL to the runner alone, as a Python timeout sends it, skips its cleanup: the stub's grandchild must still
+        # end on its own, and with it the job's process group, within LEFTOVER_LIMIT seconds (#895).
+        env = {**self.env, "HANG": "1", "TMPDIR": str(self.dir)}  # the runner's $tmp, which nothing removes now
+        proc = subprocess.Popen([str(self.repo / "scripts" / "check.sh"), "--full"], cwd=self.repo, env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+        marker = self.dir / "grandchild"
+        group = []
+
+        def stop():  # a fallback only: the assertions below fail first if anything is left
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            for pgid in group:
+                try:
+                    os.killpg(pgid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.addCleanup(stop)
+        deadline = time.monotonic() + 30
+        while not marker.exists() or not marker.read_text().strip():
+            self.assertLess(time.monotonic(), deadline, "the stub job never started its grandchild")
+            time.sleep(0.1)
+        grandchild = int(marker.read_text())
+        group.append(os.getpgid(grandchild))
+        self.assertNotEqual(group[0], os.getpgid(proc.pid), "the job runs in a process group of its own")
+        proc.kill()
+        proc.wait()
+        deadline = time.monotonic() + self.LEFTOVER_LIMIT
+        while not (self.gone(grandchild) and self.group_gone(group[0])):
+            self.assertLess(time.monotonic(), deadline, f"runner {proc.pid} killed, but grandchild {grandchild} or "
+                                                        f"process group {group[0]} still runs")
             time.sleep(0.1)
 
 
