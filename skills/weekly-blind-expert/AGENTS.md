@@ -84,8 +84,8 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
     the reviewer what each rating means, how to send the ratings back, and that a packet's
     `clause_claim` governs where the rubric's text differs. The judge prompt is never copied (it
     restates every criterion). The run copies every reference file the pack names, and today's
-    packs' are the public tau2 `airline-data/`; the packets are a disclosure to the designated rater,
-    whoever or whatever that is, so do not run this skill on a pack whose reference file is not public (customer or personal data) until
+    packs' are the public tau2 `airline-data/`; the packets are a disclosure to the rater, a person or a model
+    the user designates, so do not run this skill on a pack whose reference file is not public (customer or personal data) until
     the maintainers set a rule for that case.
   - **What is checked, before the sample manifest is sealed.** Each file handed out is the one
     judged: the rubric must have the SHA-256 each sampled report's `judge_pin.axes_digest` names,
@@ -193,7 +193,9 @@ rating was given, or that the week closed, from the absence of its record. If fe
 ratings come back than were drawn (a rater unavailable, a case dropped on
 verification), the run reports the shortfall against the drawn sample, not a silently
 smaller stated sample; a clause's `n` in the summary counts rated cases only. A week with no
-sampled reports seals no summary (the schema needs a judge pin and a clause).
+sampled reports seals no summary (the schema needs a judge pin and a clause). The record names
+`human-rating/v1` and `human_report` are AAC's type names and stay as they are whoever rates; when
+the designated rater is a model, its `rater_ref` and the report's text say so.
 
 ## What this skill never does
 
