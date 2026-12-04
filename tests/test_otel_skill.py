@@ -38,9 +38,14 @@ RULES = (
 )
 
 
+# A YAML block list under admit_conditional: the key on one line, its first item on the next.
+_ADMIT_BLOCK_LIST = re.compile(r"""^(.*admit_conditional['"]?\s*:\s*)\n\s*-\s*\S""", re.M)
+
+
 def enabling_lines(text):
     """The lines of text that turn content capture on or open the record to identifiers or content."""
-    return [line for line in text.splitlines() if any(p.search(line) for p in ENABLING)]
+    lines = [line for line in text.splitlines() if any(p.search(line) for p in ENABLING)]
+    return lines + [m.group(1) for m in _ADMIT_BLOCK_LIST.finditer(text)]
 
 
 def code_naming_content(text):
@@ -81,6 +86,8 @@ class DigestOnly(unittest.TestCase):
                      "Leave `clear_trace_context` and `admit_conditional` at their defaults"):
             self.assertEqual(enabling_lines(line), [], line)
         self.assertTrue(code_naming_content("```python\nseal(span.attributes['gen_ai.input.messages'])\n```\n"))
+        self.assertEqual(enabling_lines("x:\n  admit_conditional:\n    - gen_ai.workflow.name\n"), ["  admit_conditional:"])
+        self.assertEqual(enabling_lines("admit_conditional: []\nother:\n  - a\n"), [])
         self.assertTrue(code_naming_content("```python\nq = attrs['gen_ai.retrieval.query.text']\n```\n"))
         self.assertTrue(code_naming_content("```python\nseal(decision, extra_compute={'request': request.prompt})\n```\n"))
         self.assertTrue(code_naming_content("```python\nseal(response.completion_text)\n```\n"))

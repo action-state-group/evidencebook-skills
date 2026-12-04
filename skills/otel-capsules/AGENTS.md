@@ -125,11 +125,11 @@ from capsule_emit.otel import OTEL_BLOCK_KEY, build_otel_block, stamp_reverse_jo
 
 def otel_block(span, name):
     """The correlation block for the open span (trace and span ids as digests), or None
-    when the span was not sampled: then the record is sealed without correlation."""
+    when there is no span: then the record is sealed without correlation."""
     ctx = span.get_span_context()
-    if not (ctx.is_valid and span.is_recording()):
+    if not ctx.is_valid:
         return None
-    parent = getattr(span, "parent", None)
+    parent = getattr(span, "parent", None)  # a span the sampler dropped has none
     parent = parent.span_id if parent is not None else None
     return build_otel_block(
         name,
@@ -151,7 +151,7 @@ capsule = seal(
     extra_compute=correlation(span, "claims.decide"),
     operator=OPERATOR, developer=DEVELOPER, ledger=LEDGER,
 )
-stamp_reverse_join(span, capsule.capsule_id)  # the span names its record (a no-op when not sampled)
+stamp_reverse_join(span, capsule.capsule_id)  # the span names its record (a no-op when it is not recorded)
 
 # At an effect, inside its span: seal the request, the tool's response and the effect.
 capsule = seal(
@@ -203,38 +203,21 @@ Do not also run option 2 over the same spans: a backfilled span is not recognise
 
 ### Option 2: `seal_otlp_file` over a Collector `file` export
 
-`seal_otlp_file` signs every effect span in the file with one `operator` and `developer`, so the file must
-hold this app's spans only. If the Collector has no such file, add a `file` exporter (default JSON encoding,
-no compression) in a traces pipeline of its own with a receiver only this app sends to, beside the pipelines
-already there, and point the app's OTLP exporter at that receiver; on a Collector where other services share
-the receiver, route or filter by `service.name` first. Before
-reusing a `file` exporter that is already there, check its encoding (JSON) and compression (none), and that
-its spans are all this app's.
+`seal_otlp_file` reads an OTLP/JSON Lines file, the format a Collector's `file` exporter writes with its
+default JSON encoding and no compression, and signs every effect span in it with one `operator` and
+`developer`. So the file you seal must be:
 
-```yaml
-receivers:
-  otlp/this-app:  # only this app sends here
-    protocols:
-      grpc:
-        endpoint: 0.0.0.0:4319
-exporters:
-  file/this-app:
-    path: ./traces.jsonl
-    rotation:
-      max_megabytes: 100
-service:
-  pipelines:
-    traces/this-app:
-      receivers: [otlp/this-app]
-      exporters: [file/this-app]
-```
+- **This app's spans only.** On a Collector that other services also send to, the file must come from a
+  pipeline that receives or keeps only this app's spans; otherwise ask the user to set one up. Do not
+  change where the app's spans already go.
+- **Complete.** A file the Collector has rotated away from, or, for a test run, the file after the Collector
+  has been flushed and stopped; never the file it is still writing.
+- **Kept like the data it holds.** The file holds every attribute the app's spans already carry: agree with
+  the user where it lives, who can read it and how long it is kept, and keep it out of the repository.
 
-Seal only a complete file: one the Collector has rotated away from, or, for a test run, the file after the
-Collector has been flushed and stopped. The file the Collector is still writing is not complete, and a
-restart without rotation can overwrite it.
-
-The file holds every attribute the app's spans already carry. Before adding the exporter, agree with the
-user where it goes, who can read it and how long it is kept; keep it out of the repository.
+Changing the Collector's own configuration is the user's call; the
+[option 2 quickstart](https://github.com/action-state-group/capsule-examples/tree/main/otel/2-otlp-backfill)
+shows the `file` exporter, and the Collector's own documentation covers its rotation and its receivers.
 
 Then add a script that seals the complete file it is given (a rotated file, never the one being written)
 and fails when any span could not be sealed:
@@ -294,9 +277,9 @@ for record in records:
 And per option:
 
 - **N**: one record per call site you sealed, each on its own span, whether or not the span was sampled; for
-  each sampled span, its record's `trace_id` and `span_id` are the digests of the span's ids and the span
-  carries `aac.capsule_id` equal to its own record's id (read the ended spans with the app's own exporter, or
-  an `InMemorySpanExporter` added in the test); a record whose span was not sampled has no block; the decision
+  each span the test run exports, its record's `trace_id` and `span_id` are the digests of the span's ids and
+  the span carries `aac.capsule_id` equal to its own record's id (read the ended spans with the app's own
+  exporter, or an `InMemorySpanExporter` added in the test); the decision
   record's input digest matches the decision, which the check needs in hand:
   `verify_input_digest(record, decision).reason is VerifyReason.VERIFIED` (both from `capsule_emit.verify`);
   a payment record's `effect` is the type and status you set.
