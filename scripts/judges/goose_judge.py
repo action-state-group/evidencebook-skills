@@ -214,7 +214,13 @@ def experiment_env(root, environ=None):
     pathlib.Path(root).mkdir(parents=True, exist_ok=True)
     if source.is_dir():
         (pathlib.Path(root) / "config").symlink_to(source.resolve(), target_is_directory=True)
-    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat", "GOOSE_PATH_ROOT": str(root)}, **AGENT_ENV)
+    # GOOSE_MODE=approve: claude-acp starts Claude Code in its default permission mode, not plan mode
+    # (Goose's claude_acp.rs mode mapping). In plan mode Claude Code's reminder asks for a plan file, and
+    # on a tau2-live case the model answered with that plan instead of the verdict, 5 runs of 5 with a
+    # fresh root (#879 hand run); in default mode, 3 of 3 answered. No tool runs either way: the deny-all
+    # rule, the preflight and the transcript check are unchanged.
+    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "approve", "GOOSE_PATH_ROOT": str(root)},
+               **AGENT_ENV)
     return env
 
 

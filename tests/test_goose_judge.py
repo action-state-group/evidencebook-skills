@@ -422,7 +422,7 @@ class Experiment(FakeGoose):
         self.assertEqual(out["experiment"], goose_judge.EXPERIMENT_LABEL)
         self.assertTrue(all(a["experiment"] == goose_judge.EXPERIMENT_LABEL for a in out["answers"].values()))
         [call] = self.calls()
-        self.assertEqual((call["env"]["GOOSE_DISABLE_KEYRING"], call["env"]["GOOSE_MODE"]), ("true", "chat"))
+        self.assertEqual((call["env"]["GOOSE_DISABLE_KEYRING"], call["env"]["GOOSE_MODE"]), ("true", "approve"))
 
     def person(self, config="GOOSE_PROVIDER: claude-acp\nGOOSE_MODEL: claude-sonnet-5-5\n"):
         person = self.tmp / "person-goose"
@@ -448,6 +448,18 @@ class Experiment(FakeGoose):
             self.assertNotEqual(root, person)
             self.assertFalse(root.exists(), "the throwaway root, with its sessions, is removed")
         self.assertEqual(self.snapshot(person), before, "nothing in the person's own Goose is added or changed")
+
+    def test_an_experiment_runs_claude_code_outside_plan_mode_and_still_denies_every_tool(self):
+        # In plan mode (GOOSE_MODE=chat) claude-acp answered a tau2-live case with a plan, not the verdict
+        # (#879 hand run). approve maps to Claude Code's default mode; the deny-all rule still applies.
+        code, _, err = self.run_judge(self.batch(judge_model_id=goose_judge.EXPERIMENT_MODEL_ID), args=[])
+        self.assertEqual(code, 0, err)
+        [call] = self.calls()
+        [pre] = self.preflights()
+        for seen in (call, pre):
+            self.assertEqual(seen["env"]["GOOSE_MODE"], "approve")
+        self.assertEqual(pre["settings"], goose_judge.agent_settings())
+        self.assertIn(".claude", call["cwd_files"])
 
     def test_the_link_goes_to_the_folder_goose_would_read_and_nothing_is_copied(self):
         person = self.person()

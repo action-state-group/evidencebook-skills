@@ -112,7 +112,11 @@ says.
 Without `--provider`, `--model` and `--goose-version` the judge runs on the person's own Goose
 configuration, which Goose reads itself through a link from a throwaway `GOOSE_PATH_ROOT` to the
 folder it would read anyway (`GOOSE_PATH_ROOT/config` when that is absolute, else
-`$XDG_CONFIG_HOME/goose`, else `~/.config/goose`); keychain still closed, `GOOSE_MODE=chat`.
+`$XDG_CONFIG_HOME/goose`, else `~/.config/goose`); keychain still closed. It runs with
+`GOOSE_MODE=approve`, which starts Claude Code in its default permission mode rather than plan mode:
+in plan mode, Claude Code's reminder to write a plan file led the model to answer a tau2-live case
+with a plan instead of the verdict (5 of 5 runs). The deny-all rule, the preflight and the transcript
+check apply as before, so no tool runs. A pinned call keeps `GOOSE_MODE=chat`, as measured.
 Nothing is copied, and the sessions Goose 1.59 records for claude-acp even with `--no-session` land
 under the throwaway root and are deleted with it. Goose may still write to the linked folder, as it
 does whenever the person runs it. It answers only under
