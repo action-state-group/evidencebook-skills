@@ -367,6 +367,10 @@ month and the week, a person re-grades a sample of the week's judged
 requirements without seeing the judge's verdicts, and the week's report then
 pairs each of those re-grades with the verdict it re-grades.
 
+These pages check imported benchmark conversations against an example pack. A
+met or not-met line is the judge's reading of one requirement for one
+conversation, not a finding that any agent complies with the EU AI Act.
+
 ### The month
 
 ```console
@@ -442,8 +446,8 @@ run this check again; the sample stays paused until you do.
 **Where the rater's qualification is stated.** No sealed record and no page
 states yet who rated or why that person is qualified for this pack
 (`docs/blind-sample-method.md`, "Not yet run"; evidencebook-skills#36 adds it to
-the sealed rating). The ratings carry only the opaque reference you pass as
-`--rater-ref`, never a name. When you share the week's report, state the
+the sealed rating). Each rating carries an opaque reference, its own `rater_ref` or
+the one you pass as `--rater-ref`, never a name. When you share the week's report, state the
 rater's role and qualification in the text you share it with.
 
 Then seal the ratings, the week's calibration summary and the week's Close.
