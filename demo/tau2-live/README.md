@@ -218,7 +218,9 @@ checks both. What it does not show:
   model, but the verdict record still states only the model id, not the version or the
   instruction digest: a Result naming the whole pin comes from `scripts/rollup_day.py` or
   `scripts/run_case_set.py` (`docs/goose-judge.md`). Either way the judge's session gets no tools
-  and checks that first (one extra call per request). The rubric's jev-1.13.0 judge
+  and checks that first (one extra call per request). The default judge reads your own Goose settings in place and
+  leaves no Goose session of its own behind. Goose may still update files in your Goose settings
+  folder during the call, as it can whenever you run it (for example, refreshing a sign-in). The rubric's jev-1.13.0 judge
   (`scripts/judges/jev_judge.py`) costs money per case; run it with `--judge-cmd` and
   `--judge-model-id`. `--judge mock` uses that script's mock backend, a hash with no model.
   The verdict record names whichever judge ran.
