@@ -97,6 +97,7 @@ for j in "${jobs[@]}"; do eval "job_${j//-/_}() { echo \"ran $j\"; }"; done
 job_unit() { echo unit-out; sleep 1; }
 job_contracts() { echo contracts-out; exit 3; }
 job_tau2_live() {
+  echo "$tmp" >"$OUT/runner-tmp"  # for a test that kills the runner before it removes $tmp
   # A grandchild that ignores TERM, and checks that the run's $tmp is still there while it is being stopped.
   # set +e: the job's errexit would end it when TERM kills its sleep.
   # Bounded (#895): it ends by itself once the runner ($$) is gone, as after a SIGKILL that skips the runner's cleanup,
@@ -114,6 +115,8 @@ job_tau2_live() {
         try:
             os.killpg(pgid, 0)
         except ProcessLookupError:
+            return True
+        except PermissionError:  # macOS answers EPERM for a group whose members have all exited but are not reaped yet
             return True
         return False
 
@@ -186,7 +189,7 @@ job_tau2_live() {
     def test_a_killed_runner_leaves_no_stub_process(self):
         # SIGKILL to the runner alone, as a Python timeout sends it, skips its cleanup: the stub's grandchild must still
         # end on its own, and with it the job's process group, within LEFTOVER_LIMIT seconds (#895).
-        env = {**self.env, "HANG": "1", "TMPDIR": str(self.dir)}  # the runner's $tmp, which nothing removes now
+        env = {**self.env, "HANG": "1"}
         proc = subprocess.Popen([str(self.repo / "scripts" / "check.sh"), "--full"], cwd=self.repo, env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         marker = self.dir / "grandchild"
@@ -196,19 +199,21 @@ job_tau2_live() {
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-            for pgid in group:
-                try:
+            for pgid in group:  # only the job's own group, and only while it still runs
+                if not self.group_gone(pgid):
                     os.killpg(pgid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            runner_tmp = self.dir / "runner-tmp"  # the killed runner never removed it (macOS mktemp ignores TMPDIR)
+            if runner_tmp.exists() and runner_tmp.read_text().strip():
+                shutil.rmtree(runner_tmp.read_text().strip(), ignore_errors=True)
         self.addCleanup(stop)
         deadline = time.monotonic() + 30
         while not marker.exists() or not marker.read_text().strip():
             self.assertLess(time.monotonic(), deadline, "the stub job never started its grandchild")
             time.sleep(0.1)
         grandchild = int(marker.read_text())
-        group.append(os.getpgid(grandchild))
-        self.assertNotEqual(group[0], os.getpgid(proc.pid), "the job runs in a process group of its own")
+        pgid = os.getpgid(grandchild)
+        self.assertNotIn(pgid, (os.getpgid(0), os.getpgid(proc.pid)), "the job runs in a process group of its own")
+        group.append(pgid)
         proc.kill()
         proc.wait()
         deadline = time.monotonic() + self.LEFTOVER_LIMIT
