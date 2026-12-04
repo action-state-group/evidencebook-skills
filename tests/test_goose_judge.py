@@ -32,6 +32,16 @@ if sys.argv[1:] == ["--version"]:
     print(" " + ctl.get("version", "1.59.2"))
     sys.exit(0)
 prompt = sys.stdin.read()
+if ctl.get("projects"):
+    # Claude Code's own session record, where goose_judge.tools_that_ran() reads it.
+    import re
+    folder = os.path.join(ctl["projects"], re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
+    os.makedirs(folder, exist_ok=True)
+    entries = [{{"message": {{"role": "assistant", "content": [{{"type": "text", "text": "x"}}]}}}}]
+    if ctl.get("ran_tool") and not prompt.startswith("Do not call any tool."):
+        entries += [{{"message": {{"role": "assistant", "content": [{{"type": "tool_use", "id": "t1", "name": "Read"}}]}}}},
+                    {{"message": {{"role": "user", "content": [{{"type": "tool_result", "tool_use_id": "t1", "content": "x"}}]}}}}]
+    open(os.path.join(folder, "s.jsonl"), "w").write("\n".join(json.dumps(e) for e in entries) + "\n")
 root = os.environ.get("GOOSE_PATH_ROOT")
 settings = os.path.join(os.getcwd(), ".claude", "settings.json")
 if prompt.startswith("Do not call any tool."):
@@ -85,10 +95,14 @@ class FakeGoose(unittest.TestCase):
         self.goose = self.tmp / "goose"
         self.goose.write_text(FAKE.format(python=sys.executable, control=str(self.control)))
         self.goose.chmod(0o755)
+        self.projects = self.tmp / "projects"
+        env = mock.patch.dict(os.environ, {"GOOSE_JUDGE_CLAUDE_PROJECTS": str(self.projects)})
+        env.start()
+        self.addCleanup(env.stop)
         self.set()
 
     def set(self, **ctl):
-        self.control.write_text(json.dumps(dict({"log": str(self.log)}, **ctl)))
+        self.control.write_text(json.dumps(dict({"log": str(self.log), "projects": str(self.projects)}, **ctl)))
 
     def calls(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
@@ -127,21 +141,44 @@ class FakeGoose(unittest.TestCase):
 class Describe(FakeGoose):
     def test_each_call_runs_where_a_settings_file_denies_every_tool(self):
         self.assertEqual(goose_judge.agent_settings(), {"permissions": {"deny": ["*"]}})
-        code, _, err = self.run_judge({"describe": True})
+        code, _, err = self.run_judge(self.batch())
         self.assertEqual(code, 0, err)
         [pre] = self.preflights()
         self.assertEqual(pre["settings"], {"permissions": {"deny": ["*"]}})
         self.assertEqual(pre["env"]["ENABLE_CLAUDEAI_MCP_SERVERS"], "false")
-        self.run_judge(self.batch())
         [call] = self.calls()
         self.assertEqual(call["env"]["ENABLE_CLAUDEAI_MCP_SERVERS"], "false")
 
     def test_a_session_that_still_has_tools_is_refused_before_any_judging(self):
         self.set(tools="Read, Bash")
-        code, _, err = self.run_judge({"describe": True})
+        code, _, err = self.run_judge(self.batch())
         self.assertEqual(code, 1)
         self.assertIn("preflight: the judge session has tools", err)
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.calls(), [], "the evidence is never sent")
+
+    def test_describe_makes_no_model_call(self):
+        code, _, err = self.run_judge({"describe": True})
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.calls(), self.preflights()), ([], []))
+
+    def test_a_judging_session_that_ran_a_tool_is_refused_and_its_transcript_removed(self):
+        self.set(ran_tool=True)
+        code, _, err = self.run_judge(self.batch())
+        self.assertEqual(code, 1)
+        self.assertIn("ran tools ['Read']", err)
+        self.assertEqual(list(self.projects.iterdir()), [], "the transcript holding the evidence is removed")
+
+    def test_with_no_transcript_to_check_a_pinned_answer_is_refused(self):
+        self.set(projects=None)
+        code, _, err = self.run_judge(self.batch())
+        self.assertEqual(code, 1)
+        self.assertIn("no session transcript", err)
+
+    def test_a_pinned_provider_whose_session_cannot_be_checked_is_refused(self):
+        code, _, err = self.run_judge(self.batch(judge_model_id="goose:chatgpt_codex:gpt-x"),
+                                      args=["--provider", "chatgpt_codex", "--model", "gpt-x", "--goose-version", "1.59.2"])
+        self.assertEqual(code, 1)
+        self.assertIn("runs only on ['claude-acp']", err)
 
     def test_a_relative_goose_path_is_found_from_the_temporary_working_directory(self):
         code, out, err = self.run_judge_in(self.tmp, {"describe": True}, goose="./goose")

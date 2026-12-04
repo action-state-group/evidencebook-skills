@@ -7,6 +7,7 @@ The real sequence is checked by hand against capsulectl (docs in the script's ow
 import hashlib
 import json
 import os
+from unittest import mock
 import pathlib
 import shutil
 import subprocess
@@ -412,7 +413,11 @@ class GoosePinnedCaseSet(ShelfFixture):
         import test_goose_judge as tg
         self.tg = tg
         control = self.dir / "goose-control.json"
-        control.write_text(json.dumps({"log": str(self.dir / "goose-calls.jsonl")}))
+        projects = self.dir / "claude-projects"  # where the fake writes the session record the judge checks
+        control.write_text(json.dumps({"log": str(self.dir / "goose-calls.jsonl"), "projects": str(projects)}))
+        env = mock.patch.dict(os.environ, {"GOOSE_JUDGE_CLAUDE_PROJECTS": str(projects)})
+        env.start()
+        self.addCleanup(env.stop)
         goose = self.dir / "goose"
         goose.write_text(tg.FAKE.format(python=sys.executable, control=str(control)))
         goose.chmod(0o755)

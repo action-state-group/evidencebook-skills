@@ -29,7 +29,7 @@ names the binary (default: `goose` on `PATH`, else the one inside Goose.app). `-
 `--judge-backend live` only stops `report.sh` and `run_case_set.py` from stamping the id as a
 mock's.
 
-Use `claude-acp`, the provider this judge was measured with: it runs on a Claude subscription
+Use `claude-acp`, the only provider a pinned judge accepts (below) and the one it was measured with: it runs on a Claude subscription
 you already have, signed in through Claude Code, and the judge passes Goose no API key (below), so
 a provider that needs one fails rather than billing it. Goose's own OAuth providers
 (`chatgpt_codex`, `gemini_oauth`) keep their sign-in under Goose's config folder, which a pinned
@@ -60,11 +60,15 @@ The call is isolated from the person's Goose set-up:
   `ENABLE_CLAUDEAI_MCP_SERVERS=false` keeps the connectors out. Checked live after the fix: asked
   for its tools, the session answered `NONE`, and a Read never ran (Claude Code's transcript holds
   no tool result).
-- A preflight. Before a run's first call, the session is asked which tools it has, and the judge
-  refuses unless the answer is `NONE`. A pinned judge does this in `{"describe": true}`, which
-  `run_daily.py`, `run_case_set.py`, `rollup_day.py` and `judge_agreement.py` call before judging;
-  an experiment does it before every request. It is one extra model call, and it catches a Claude
-  Code or Goose change that brings a tool back.
+- A preflight. Before each judging call, a session set up the same way is asked which tools it
+  has, and the judge refuses unless the answer is `NONE`, so the evidence is never sent to a
+  session that says it has a tool. It is one small extra model call per request; `{"describe":
+  true}` makes no model call.
+- A check of the session itself. The preflight is the model's word, in another session. So after
+  each call the judge reads Claude Code's own transcript of that session (under
+  `~/.claude/projects/`, named after the call's working directory). It refuses the answer if any
+  tool returned a result, or if there is no transcript to read, and it then deletes the transcript,
+  which holds the evidence. This check is why a pinned judge accepts only `--provider claude-acp`.
 - The environment is built, not inherited: `HOME`, `PATH`, `USER`, `LOGNAME`, `LANG` and `TMPDIR`
   (`KEPT_ENV`, so a subscription provider finds its own login and adapter), plus `GOOSE_PROVIDER`,
   `GOOSE_MODEL`, `GOOSE_MODE`, `GOOSE_DISABLE_KEYRING`, `GOOSE_PATH_ROOT` and
@@ -99,7 +103,9 @@ The digest covers what `cli_judge.py` hashes for its own prompt (template, optio
 answer schema, the source of the prompt and state builders and of `scripts/airline_facts.py`) plus
 how this judge starts Goose and reads it: the argv, the config it writes, the environment it builds
 and the source of its answer and provider checks. It does not depend on the provider or model,
-which the pin names on their own.
+which the pin names on their own. The guards that only refuse (the version check, the preflight
+and the transcript check) are not in it: they decide whether an answer is accepted, not what it
+says.
 
 ## An unpinned run is an experiment
 
@@ -126,6 +132,10 @@ per case; see its docstring). The measured run and its numbers are in
 
 - **The model behind a name.** `requestedModel` is the model Goose asked for, not a build the
   provider served; the same name can be re-served.
+- **Claude Code's own settings.** Claude Code reads the deny-all rule from the project settings in
+  the call's working directory. An organisation's managed settings can make it ignore project
+  rules (`allowManagedPermissionRulesOnly`). The preflight and the transcript check would then
+  refuse any tool use, but they cannot make the tools go away.
 - **The agent's own context.** `claude-acp` runs Claude Code, which still loads the person's own
   instructions (for example `~/.claude/CLAUDE.md`, with what it says about them) into the judge's
   context; the judge cannot switch that off through Goose. It has no tools to act on them, and the

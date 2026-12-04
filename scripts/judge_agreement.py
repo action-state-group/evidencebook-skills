@@ -207,7 +207,9 @@ def append_line(path, value):
     torn = path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n")
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        os.write(fd, (("\n" if torn else "") + json.dumps(value) + "\n").encode())
+        data = (("\n" if torn else "") + json.dumps(value) + "\n").encode()
+        if os.write(fd, data) != len(data):
+            raise AgreementError(f"{path}: a short write; stopping before any call it would leave unrecorded")
     finally:
         os.close(fd)
 

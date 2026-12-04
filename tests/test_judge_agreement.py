@@ -236,6 +236,14 @@ class Runner(tg.FakeGoose):
         self.assertEqual(code, 2)
         self.assertIn("does not hold the policy file", err)
 
+    def test_a_short_write_of_the_start_line_stops_before_the_call(self):
+        real = ja.os.write
+        with mock.patch.object(ja.os, "write", side_effect=lambda fd, data: real(fd, data[:5])):
+            code, err = self.run_main("--only", "eu05a-met")
+        self.assertEqual(code, 2)
+        self.assertIn("short write", err)
+        self.assertEqual(self.calls(), [])
+
     def test_a_second_run_on_the_same_out_is_refused(self):
         handle = ja.hold_lock(self.out)
         self.addCleanup(handle.close)

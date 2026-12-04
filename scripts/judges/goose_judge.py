@@ -21,8 +21,9 @@ denies every Claude Code tool (agent_settings()), the prompt on stdin, one turn.
 tool call instead of an answer is a refusal, never a verdict. Before any call
 `goose --version` must print --goose-version; after it the
 answer's own metadata.inference.provider and requestedModel must equal --provider and --model. Any
-mismatch fails closed: there is no fallback provider. describe first runs preflight() (the session must
-report no tools; an experiment runs it before every request), then reports the instruction digest with
+mismatch fails closed: there is no fallback provider. every judging call first runs preflight() (a
+session set up the same way must report no tools) and is then checked in Claude Code's own transcript
+(tools_that_ran()); describe makes no model call and reports the instruction digest with
 goose_version, goose_provider and goose_model, which scripts/judge_pin.py seals into the judge pin.
 
 Experiment (none of the three): Goose runs on the person's own Goose configuration, whatever provider
@@ -39,6 +40,7 @@ import inspect
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import sys
@@ -76,6 +78,44 @@ GOOSE_EXTENSIONS = ("developer", "computercontroller", "memory", "analyze", "cha
 AGENT_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
 PREFLIGHT_PROMPT = ("Do not call any tool. Reply with the exact names of every tool available to you in this "
                     "session, comma separated, or the single word NONE if you have none.")
+
+
+# The providers whose session this judge can check after the call (tools_that_ran()): claude-acp's
+# Claude Code writes a transcript per working directory. A pinned judge refuses any other provider.
+VERIFIED_PROVIDERS = ("claude-acp",)
+
+
+def claude_projects():
+    """Where Claude Code keeps its session transcripts (GOOSE_JUDGE_CLAUDE_PROJECTS overrides it, for tests)."""
+    return pathlib.Path(os.environ.get("GOOSE_JUDGE_CLAUDE_PROJECTS")
+                        or pathlib.Path(os.environ.get("HOME", "~")).expanduser() / ".claude" / "projects")
+
+
+def transcript_dirs(cwd):
+    """Claude Code's transcript folders for one working directory (it names them after the path with
+    every character but letters and digits made a hyphen; the path may be read with symlinks resolved)."""
+    names = {re.sub(r"[^A-Za-z0-9]", "-", str(path)) for path in (cwd, os.path.realpath(cwd))}
+    return [claude_projects() / name for name in sorted(names) if (claude_projects() / name).is_dir()]
+
+
+def tools_that_ran(dirs):
+    """The tools the session ran with a result that was not an error, read from its own transcript."""
+    ran, names = [], {}
+    for folder in dirs:
+        for path in sorted(folder.glob("*.jsonl")):
+            for line in path.read_text().splitlines():
+                try:
+                    content = (json.loads(line).get("message") or {}).get("content")
+                except (json.JSONDecodeError, AttributeError):
+                    continue
+                for part in content if isinstance(content, list) else []:
+                    if not isinstance(part, dict):
+                        continue
+                    if part.get("type") == "tool_use":
+                        names[part.get("id")] = part.get("name")
+                    elif part.get("type") == "tool_result" and not part.get("is_error"):
+                        ran.append(names.get(part.get("tool_use_id"), "?"))
+    return ran
 
 
 def agent_settings():
@@ -221,6 +261,9 @@ class Goose:
             # the agent keeps whatever model it has, so the pin would not name the model that judged.
             raise JudgeError(f"--model {model!r} is Goose's 'keep the agent's own model' sentinel, not a model; "
                              "name the model")
+        if all(pins) and provider not in VERIFIED_PROVIDERS:
+            raise JudgeError(f"--provider {provider!r}: a pinned judge runs only on {list(VERIFIED_PROVIDERS)}, "
+                             "whose session it can check for tool use after each call")
         self.binary = goose_binary(binary)
         self.provider, self.model, self.version, self.timeout = provider, model, version, timeout
         self.pinned = all(pins)
@@ -234,19 +277,20 @@ class Goose:
             raise JudgeError(f"{EXPERIMENT_LABEL}: it has no instruction digest to pin; pass --provider, --model "
                              f"and --goose-version")
         version = require_version(self.binary, self.version)
-        self.preflight()
         return {"instruction_template_digest": instruction_template_digest(mode),
                 "pinned_model": self.model_id, "pinned_model_name": "goose", "pinned_model_version": version,
                 "goose_version": version, "goose_provider": self.provider, "goose_model": self.model}
 
     def call(self, prompt):
-        """One Goose call; returns (the parsed answer object, this call's usage)."""
+        """One judging call, after the preflight; returns (the parsed answer object, this call's usage)."""
+        self.preflight()
         msg, doc = self.run(prompt)
         return answer_text(msg), usage(doc, msg, prompt)
 
     def preflight(self):
-        """Before a run's first call: ask the isolated session which tools it has and refuse unless it
-        answers NONE, so a Claude Code or Goose change that brings a tool back stops the run."""
+        """Before each judging call: ask an isolated session which tools it has and refuse unless it
+        answers NONE, so a Claude Code or Goose change that brings a tool back stops before the evidence
+        is sent. The answer is the model's word; tools_that_ran() then checks the judging session itself."""
         msg, _ = self.run(PREFLIGHT_PROMPT)
         text = "\n".join(c.get("text", "") for c in msg.get("content") or []
                          if isinstance(c, dict) and c.get("type") == "text").strip().rstrip(".")
@@ -267,7 +311,18 @@ class Goose:
                 env = isolated_env(root, self.provider, self.model)
             else:
                 env = experiment_env()
-            doc = parse_output(run_child(goose_argv(self.binary), prompt, self.timeout, str(cwd), env=env))
+            try:
+                doc = parse_output(run_child(goose_argv(self.binary), prompt, self.timeout, str(cwd), env=env))
+            finally:
+                # The session's own record of what it did; then removed, as it holds the evidence.
+                dirs = transcript_dirs(cwd)
+                ran = tools_that_ran(dirs)
+                for folder in dirs:
+                    shutil.rmtree(folder, ignore_errors=True)
+        if ran:
+            raise JudgeError(f"the judge session ran tools {sorted(set(ran))}; its answer is refused")
+        if self.pinned and not dirs:
+            raise JudgeError("no session transcript to check for tool use; refusing the answer")
         msg = last_assistant(doc)
         if self.pinned:
             check_inference(msg, self.provider, self.model)
@@ -297,9 +352,6 @@ class Goose:
         """The JSON this command prints for one request."""
         if isinstance(request, dict) and request.get("describe") is True:
             return self.describe(request.get("mode", "transcript"))
-        if not self.pinned:
-            # An experiment has no describe step (no pin), so every request checks the session first.
-            self.preflight()
         if isinstance(request, dict) and "clauses" in request:
             answers, used = self.judge_many(request)
             result = {"answers": answers, "call": used}
