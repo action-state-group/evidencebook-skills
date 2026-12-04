@@ -264,4 +264,5 @@ def test_a_marker_on_a_line_of_its_own_keeps_the_line_breaks():
     import roleplay
 
     assert roleplay.shown("First line.\n###STOP###\n- Second line.") == "First line.\n\n- Second line."
+    assert roleplay.shown("First  \nSecond") == "First  \nSecond"  # a turn with no marker prints as said
 

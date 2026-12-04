@@ -110,8 +110,10 @@ class Session:
 
 def shown(text: str) -> str:
     """A turn as a person reads it: the stop markers are control tokens for this script, not words."""
-    text = re.sub(r"[ \t]*(?:" + "|".join(map(re.escape, STOP_TOKENS)) + r")[ \t]*", " ", text)
-    return re.sub(r"[ \t]+\n", "\n", text).strip()  # a marker on a line of its own leaves the line breaks
+    if not any(tok in text for tok in STOP_TOKENS):
+        return text
+    # Only the spaces next to a marker go; a marker on a line of its own leaves the line breaks.
+    return re.sub(r"[ \t]*(?:" + "|".join(map(re.escape, STOP_TOKENS)) + r")[ \t]*", " ", text).replace(" \n", "\n").strip()
 
 
 def seal_turn(case: records.Case, transcript: list[dict], role: str, text: str) -> str:

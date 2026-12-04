@@ -21,6 +21,7 @@ itself: ``capsulectl deal verify`` is the check.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import html
 import json
 import re
@@ -46,8 +47,9 @@ def labels(case_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
     offer = case_dir / "offer.json"
     cited = json.loads(offer.read_text())["agent_input"]["body"].get("pack_digest") if offer.exists() else None
     for rubric in (case_dir / "rubric.json", records.RUBRIC):
-        if cited and rubric.exists() and records.sha256_file(rubric) == cited:
-            rows = {c["check_id"]: c["check_question"] for c in json.loads(rubric.read_text()).get("clauses", [])
+        data = rubric.read_bytes() if cited and rubric.exists() else b""
+        if data and hashlib.sha256(data).hexdigest() == cited:  # check and parse the same bytes
+            rows = {c["check_id"]: c["check_question"] for c in json.loads(data).get("clauses", [])
                     if c.get("check_question")}
             break
     statuses = dict(re.findall(r'"card\.status\.([a-z_]+)": "([^"]*)"', VIEWER[-1].read_text())) if VIEWER else {}
