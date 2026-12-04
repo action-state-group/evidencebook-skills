@@ -248,7 +248,7 @@ jq -e --slurpfile a "$work/weekly-sample.json" '.sample_manifest == $a[0].sample
 python3 "$REPO/tests/stub_rater.py" "$PACKETS" >./eu-ratings.json
 [[ "$(jq length ./eu-ratings.json)" -eq "$drawn" ]] || fail "the ratings file rates $(jq length ./eu-ratings.json) packets, not $drawn"
 python3 "$REPO/scripts/run_weekly.py" --profile tau2 --spec "$EU" --capsulectl "$CTL" \
-  --date 2025-11-03 --out ./eu-weekly --ratings ./eu-ratings.json --rater-ref eu-rater-1 >"$work/weekly-rated.json" \
+  --date 2025-11-03 --out ./eu-weekly --ratings ./eu-ratings.json --rater-ref demo-model-session >"$work/weekly-rated.json" \
   || { cat "$work/weekly-rated.json"; fail "the weekly run given the ratings did not seal them"; }
 rated=$(jq '.rated' "$work/weekly-rated.json")
 [[ "$rated" -eq "$drawn" ]] || fail "the weekly run sealed $rated ratings of $drawn drawn"
@@ -275,6 +275,9 @@ for p in pairs:
     rating = payload(sys.argv[1], "tau2", p["rating"])
     if rating.get("record_version") != "human-rating/v1" or rating["case"]["digest"] != p["report"]:
         sys.exit(f"pair {p}: its rating capsule rates {rating.get('case')}")
+    # The demo's rater is a model session, and its sealed rating says so.
+    if rating.get("rater_ref") != "demo-model-session":
+        sys.exit(f"pair {p}: its rating's rater_ref is {rating.get('rater_ref')!r}, not demo-model-session")
 PYEOF2
 echo "eu week: x-human-regrades rated, $rated pairs"
 grep -q "Could not be checked Not evaluable against the agent on tau2 data" "$work/eu-week.txt" \

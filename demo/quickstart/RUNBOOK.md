@@ -19,10 +19,11 @@ check; a command may print a JSON summary before them, which the step names
 without repeating it. If a line a step shows differs, or a command prints an
 error, stop at that step and note which one.
 
-Step 9 needs a rater other than you: someone you choose who can read an EU AI
+Step 9 needs a rater other than you, of your choosing, who can read an EU AI
 Act obligation against a support conversation and re-grades a sample of it
-without seeing the verdicts (step 9 says who rates and what they get). Arrange
-that before you start, and before a real judge run spends any quota.
+without seeing the verdicts; in this demo the rater is a dedicated model session
+(step 9 says who rates and what they get). Arrange that before you start, and
+before a real judge run spends any quota.
 
 ## Versions
 
@@ -454,16 +455,17 @@ the sealed rating). Each rating carries an opaque reference, its own `rater_ref`
 the one you pass as `--rater-ref`, never a name. When you share the week's report, state the
 rater's role and qualification in the text you share it with. In the quickstart demo
 these ratings are sealed as human ratings (`human-rating/v1`, and the Result's
-`x-human-regrades`) although a model session made them: say so whenever you show
-the week's report.
+`x-human-regrades`) although a model session made them, and each sealed rating's
+`rater_ref` says `demo-model-session`: say so whenever you show the week's report.
 
 Then seal the ratings, the week's calibration summary and the week's Close.
-`eu-rater-1` is an opaque reference of your choosing for the rater:
+`demo-model-session` is the rater reference this demo seals, since its rater is a
+model session; with a rater of your own, pass an opaque reference of your choosing:
 
 ```console
 $ python3 scripts/run_weekly.py --profile tau2 \
     --spec packs/eu-ai-act-obligations/compiled/compiled.json \
-    --date 2025-11-03 --out ./eu-weekly --ratings ./eu-ratings.json --rater-ref eu-rater-1
+    --date 2025-11-03 --out ./eu-weekly --ratings ./eu-ratings.json --rater-ref demo-model-session
 ```
 
 It exits with code 0. In its JSON, `"rated"` counts the ratings sealed,
