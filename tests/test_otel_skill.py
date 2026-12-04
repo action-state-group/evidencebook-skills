@@ -39,7 +39,7 @@ RULES = (
 
 
 # A YAML block list under admit_conditional: the key on one line, its first item on the next.
-_ADMIT_BLOCK_LIST = re.compile(r"""^(.*admit_conditional['"]?\s*:\s*)\n\s*-\s*\S""", re.M)
+_ADMIT_BLOCK_LIST = re.compile(r"""^(.*admit_conditional['"]?\s*:\s*)\n(?:\s*(?:#[^\n]*)?\n)*\s*-\s*\S""", re.M)
 
 
 def enabling_lines(text):
@@ -87,6 +87,8 @@ class DigestOnly(unittest.TestCase):
             self.assertEqual(enabling_lines(line), [], line)
         self.assertTrue(code_naming_content("```python\nseal(span.attributes['gen_ai.input.messages'])\n```\n"))
         self.assertEqual(enabling_lines("x:\n  admit_conditional:\n    - gen_ai.workflow.name\n"), ["  admit_conditional:"])
+        self.assertEqual(enabling_lines("admit_conditional:\n  # approved attribute\n  - gen_ai.workflow.name\n"),
+                         ["admit_conditional:"])
         self.assertEqual(enabling_lines("admit_conditional: []\nother:\n  - a\n"), [])
         self.assertTrue(code_naming_content("```python\nq = attrs['gen_ai.retrieval.query.text']\n```\n"))
         self.assertTrue(code_naming_content("```python\nseal(decision, extra_compute={'request': request.prompt})\n```\n"))

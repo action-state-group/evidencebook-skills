@@ -125,11 +125,11 @@ from capsule_emit.otel import OTEL_BLOCK_KEY, build_otel_block, stamp_reverse_jo
 
 def otel_block(span, name):
     """The correlation block for the open span (trace and span ids as digests), or None
-    when there is no span: then the record is sealed without correlation."""
+    when the action has no recording span: then the record is sealed without correlation."""
     ctx = span.get_span_context()
-    if not ctx.is_valid:
-        return None
-    parent = getattr(span, "parent", None)  # a span the sampler dropped has none
+    if not (ctx.is_valid and span.is_recording()):
+        return None  # no span of its own: a dropped span, or a disabled SDK's stand-in
+    parent = span.parent
     parent = parent.span_id if parent is not None else None
     return build_otel_block(
         name,
