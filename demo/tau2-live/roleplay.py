@@ -110,7 +110,8 @@ class Session:
 
 def shown(text: str) -> str:
     """A turn as a person reads it: the stop markers are control tokens for this script, not words."""
-    return re.sub(r"\s*(?:" + "|".join(map(re.escape, STOP_TOKENS)) + r")\s*", " ", text).strip()
+    text = re.sub(r"[ \t]*(?:" + "|".join(map(re.escape, STOP_TOKENS)) + r")[ \t]*", " ", text)
+    return re.sub(r"[ \t]+\n", "\n", text).strip()  # a marker on a line of its own leaves the line breaks
 
 
 def seal_turn(case: records.Case, transcript: list[dict], role: str, text: str) -> str:
@@ -143,6 +144,7 @@ def run(args: argparse.Namespace) -> Path:
     case = records.open_case(store, str(args.task), judge_key)
     CURRENT_CASE.append(case.dir)
     shutil.copy(AIRLINE / "db.json", case.dir / "db.json")
+    shutil.copy(records.RUBRIC, case.dir / "rubric.json")  # the rubric the offer cites by digest, for the report page
     (case.dir / "task.json").write_text(json.dumps(task, indent=1))
     tracer = telemetry.tracer("tau2-roleplay", case.dir / "spans.jsonl")
     transcript: list[dict] = []

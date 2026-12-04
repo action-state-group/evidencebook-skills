@@ -36,12 +36,20 @@ HERE = Path(__file__).resolve().parent
 VIEWER = sorted((records.REPO / "demo" / "ard" / "vendor").glob("capsule-viewer-*/history-view.iife.js"))
 
 
-def labels() -> tuple[dict[str, str], dict[str, str]]:
-    """Readable names for the report's row and status values, read where they live, never retyped here:
-    each row's check question from the rubric pack the deal cites (``records.RUBRIC``), and each status's
-    wording from the pinned capsule-viewer's ``card.status.*`` strings. A value with no name stays raw."""
-    rubric = json.loads(records.RUBRIC.read_text())
-    rows = {c["check_id"]: c["check_question"] for c in rubric.get("clauses", []) if c.get("check_question")}
+def labels(case_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
+    """Readable names for the report's row and status values, read where they live, never retyped here.
+
+    Each row's check question comes from the rubric pack the deal cites, and only from a copy whose digest is
+    the offer's ``pack_digest`` (the case's ``rubric.json``, else ``records.RUBRIC``); each status's wording
+    from the pinned capsule-viewer's ``card.status.*`` strings. A value with no name found stays raw."""
+    rows: dict[str, str] = {}
+    offer = case_dir / "offer.json"
+    cited = json.loads(offer.read_text())["agent_input"]["body"].get("pack_digest") if offer.exists() else None
+    for rubric in (case_dir / "rubric.json", records.RUBRIC):
+        if cited and rubric.exists() and records.sha256_file(rubric) == cited:
+            rows = {c["check_id"]: c["check_question"] for c in json.loads(rubric.read_text()).get("clauses", [])
+                    if c.get("check_question")}
+            break
     statuses = dict(re.findall(r'"card\.status\.([a-z_]+)": "([^"]*)"', VIEWER[-1].read_text())) if VIEWER else {}
     return rows, statuses
 
@@ -100,11 +108,20 @@ def page(case_dir: Path, summary: dict) -> str:
     calls = [json.loads(line) for line in (case_dir / "tool_calls.jsonl").read_text().splitlines()] \
         if (case_dir / "tool_calls.jsonl").exists() else []
     acts = [c for c in calls if c.get("perform")]
-    row_names, status_names = labels()
+    row_names, status_names = labels(case_dir)
 
     def named(names: dict[str, str], raw: object) -> str:
         """The readable name beside the raw value, which stays so the page matches the files and verify."""
         return f"{e(names[raw])} <code>{e(raw)}</code>" if raw in names else f"<code>{e(raw)}</code>"
+
+    def status_cell(r: dict) -> str:
+        if not r.get("status"):
+            return e(r.get("value") or json.dumps(r)[:80])
+        # The viewer words a status by its value too (card.status.uncontested.not_met), so a row that has
+        # a value keeps the raw status and value rather than a label that could say the opposite.
+        if r.get("value") is not None:
+            return f"<code>{e(r['status'])}</code> <code>{e(r['value'])}</code>"
+        return named(status_names, r["status"])
 
     def column(level: str) -> str:
         b = summary["bundles"][level]
@@ -112,7 +129,7 @@ def page(case_dir: Path, summary: dict) -> str:
         rows = rep.get("rows") or []
         v = b["verify"]
         rows_html = "".join(f"<tr><td>{named(row_names, r.get('row') or r.get('id'))}</td>"
-                            f"<td>{named(status_names, r.get('status')) if r.get('status') else e(r.get('value') or json.dumps(r)[:80])}</td></tr>"
+                            f"<td>{status_cell(r)}</td></tr>"
                             for r in rows) or f"<tr><td colspan=2><em>rows {e(rep.get('rows_state', 'none'))}</em></td></tr>"
         return f"""<section class="level"><h2>{'The airline’s own view (keep)' if level == 'keep' else 'The judge’s copy (adjudicator)'}</h2>
 <p class="verdict {'ok' if v.get('verdict') == 'VALID' else 'bad'}">capsulectl deal verify: <b>{e(v.get('verdict', 'no verdict'))}</b> (exit {e(v.get('exit_code'))})</p>

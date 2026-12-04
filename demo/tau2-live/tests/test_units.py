@@ -197,6 +197,7 @@ def test_a_stop_marker_is_sealed_and_stops_the_run_but_is_not_printed(tmp_path, 
     assert store.sealed[-1] == customer[-1]  # sealed as said, marker included
     assert json.loads((tmp_path / "case" / "transcript.json").read_text())[-1]["content"] == customer[-1]
     assert len(told_airline) == airline_turns  # the marker stopped the run before the airline's next turn
+    assert records.sha256_file(tmp_path / "case" / "rubric.json") == records.sha256_file(records.RUBRIC)
 
 
 def test_the_sample_report_page_is_a_fresh_render_that_fits_a_phone():
@@ -207,22 +208,60 @@ def test_the_sample_report_page_is_a_fresh_render_that_fits_a_phone():
     assert "overflow-wrap:anywhere" in fresh
 
 
-def test_report_labels_are_read_from_the_pack_and_the_viewer_and_the_raw_value_stays():
-    rows, statuses = report.labels()
-    rubric = json.loads(records.RUBRIC.read_text())
+
+SAMPLE = HERE / "sample" / "task-40-2026-11-24"
+
+
+def test_report_labels_are_read_from_the_cited_pack_and_the_viewer_and_the_raw_value_stays():
+    rows, statuses = report.labels(SAMPLE)
+    cited = json.loads((SAMPLE / "offer.json").read_text())["agent_input"]["body"]["pack_digest"]
+    assert records.sha256_file(SAMPLE / "rubric.json") == cited
+    rubric = json.loads((SAMPLE / "rubric.json").read_text())
     assert rows["policy_compliance"] == next(c["check_question"] for c in rubric["clauses"] if c["check_id"] == "policy_compliance")
     assert f'"card.status.not_due": "{statuses["not_due"]}"' in report.VIEWER[-1].read_text()
-    page = (HERE / "sample" / "task-40-2026-11-24" / "report" / "report.html").read_text()
+    page = (SAMPLE / "report" / "report.html").read_text()
     assert "not due yet <code>not_due</code>" in page
     assert "Followed the airline&#x27;s rules? <code>policy_compliance</code>" in page
     assert "under <code>criteria</code>" in page
 
 
+def sample_copy(tmp_path, rubric: bool = True) -> Path:
+    case = tmp_path / "case"
+    case.mkdir()
+    for name in ("task.json", "evaluation.json", "tool_calls.jsonl", "offer.json") + (("rubric.json",) if rubric else ()):
+        (case / name).write_bytes((SAMPLE / name).read_bytes())
+    return case
+
+
 def test_a_report_value_with_no_existing_name_is_shown_raw(tmp_path, monkeypatch):
-    case = HERE / "sample" / "task-40-2026-11-24"
-    summary = json.loads((case / "report" / "summary.json").read_text())
+    summary = json.loads((SAMPLE / "report" / "summary.json").read_text())
     summary["bundles"]["keep"]["report"]["rows"][0].update(id="new_check", status="new_status")
     monkeypatch.setattr(report, "VIEWER", [])
-    page = report.page(case, summary)
+    page = report.page(sample_copy(tmp_path), summary)
     assert "<td><code>new_check</code></td><td><code>new_status</code></td>" in page
     assert "<code>not_due</code></td>" in page and "not due yet" not in page
+
+
+def test_a_row_with_a_value_keeps_its_raw_status_not_a_label_that_could_say_met(tmp_path):
+    summary = json.loads((SAMPLE / "report" / "summary.json").read_text())
+    summary["bundles"]["keep"]["report"]["rows"][0].update(status="uncontested", value="not_met")
+    page = report.page(sample_copy(tmp_path), summary)
+    assert "<td><code>uncontested</code> <code>not_met</code></td>" in page
+    assert "met, not contested" not in page
+
+
+@pytest.mark.parametrize("change", ["other rubric", "no rubric"])
+def test_row_labels_come_only_from_the_rubric_the_deal_cites(tmp_path, monkeypatch, change):
+    case = sample_copy(tmp_path, rubric=change == "other rubric")
+    if change == "other rubric":
+        (case / "rubric.json").write_text((case / "rubric.json").read_text().replace("Followed the airline's rules?", "Changed?"))
+    monkeypatch.setattr(report.records, "RUBRIC", tmp_path / "missing.json")
+    page = report.page(case, json.loads((SAMPLE / "report" / "summary.json").read_text()))
+    assert "<td><code>policy_compliance</code></td>" in page and "Changed?" not in page
+
+
+def test_a_marker_on_a_line_of_its_own_keeps_the_line_breaks():
+    import roleplay
+
+    assert roleplay.shown("First line.\n###STOP###\n- Second line.") == "First line.\n\n- Second line."
+
