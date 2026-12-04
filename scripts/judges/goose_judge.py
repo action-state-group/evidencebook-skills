@@ -14,13 +14,15 @@ describe {"describe": true[, "mode"]}. Only the transport differs: Goose instead
 Pinned (all three of --provider, --model, --goose-version): the judge answers under the model id
 "goose:<provider>:<model>", and a request naming any other judge_model_id is refused before a call.
 Each call runs Goose in an isolated environment: a fresh GOOSE_PATH_ROOT holding a config written here
-(that provider only, every extension off), GOOSE_DISABLE_KEYRING=true, GOOSE_MODE=chat (Goose denies
-every tool call the agent asks for), only the environment variables in KEPT_ENV from this process (no
-provider key, no GOOSE_* override), an empty working directory, the prompt on stdin, one turn. A reply
-that is a denied tool call instead of an answer is a refusal, never a verdict. Before any call
+(that provider only, every extension off), GOOSE_DISABLE_KEYRING=true, GOOSE_MODE=chat, only the
+environment variables in KEPT_ENV from this process plus AGENT_ENV (no provider key, no GOOSE_*
+override, no claude.ai connectors), a working directory holding only a .claude/settings.json that
+denies every Claude Code tool (agent_settings()), the prompt on stdin, one turn. A reply that is a
+tool call instead of an answer is a refusal, never a verdict. Before any call
 `goose --version` must print --goose-version; after it the
 answer's own metadata.inference.provider and requestedModel must equal --provider and --model. Any
-mismatch fails closed: there is no fallback provider. describe reports the instruction digest with
+mismatch fails closed: there is no fallback provider. describe first runs preflight() (the session must
+report no tools; an experiment runs it before every request), then reports the instruction digest with
 goose_version, goose_provider and goose_model, which scripts/judge_pin.py seals into the judge pin.
 
 Experiment (none of the three): Goose runs on the person's own Goose configuration, whatever provider
@@ -64,6 +66,23 @@ GOOSE_EXTENSIONS = ("developer", "computercontroller", "memory", "analyze", "cha
                     "code_execution")
 
 
+# Claude Code's tools. Goose's GOOSE_MODE=chat does not stop them: claude-acp's Claude Code runs a
+# tool its own permission rules allow (plan mode allows reads) before Goose sees it, and Goose then
+# reports "Tool call was denied." whatever ran (a live check with Goose 1.59.2 read a file outside the
+# working directory). Claude Code reads project settings from its working directory, so the empty
+# directory each call runs in holds a .claude/settings.json whose one rule denies every tool, today's
+# and any added later; ENABLE_CLAUDEAI_MCP_SERVERS=false keeps the person's claude.ai connectors (mail,
+# documents) out of the session too. preflight() checks the result before a run's first call.
+AGENT_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+PREFLIGHT_PROMPT = ("Do not call any tool. Reply with the exact names of every tool available to you in this "
+                    "session, comma separated, or the single word NONE if you have none.")
+
+
+def agent_settings():
+    """The .claude/settings.json written into each call's working directory: deny every tool."""
+    return {"permissions": {"deny": ["*"]}}
+
+
 def pinned_model(provider, model):
     return f"goose:{provider}:{model}"
 
@@ -91,14 +110,14 @@ def isolated_env(root, provider, model, environ=None):
     environ = os.environ if environ is None else environ
     env = {k: environ[k] for k in KEPT_ENV if k in environ}
     env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_PATH_ROOT": str(root), "GOOSE_PROVIDER": provider,
-                "GOOSE_MODEL": model, "GOOSE_MODE": "chat"})
+                "GOOSE_MODEL": model, "GOOSE_MODE": "chat"}, **AGENT_ENV)
     return env
 
 
 def experiment_env(environ=None):
     """An experiment call keeps the person's own Goose configuration but never opens the keychain."""
     env = dict(os.environ if environ is None else environ)
-    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat"})
+    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat"}, **AGENT_ENV)
     return env
 
 
@@ -110,7 +129,7 @@ def instruction_template_digest(mode="transcript"):
     """SHA-256 over cli_judge's shared instructions (template, options, schema, builders) plus how
     this judge starts Goose and reads its answer. An edit to any of them moves it."""
     basis = dict(cli_judge.shared_basis(mode), harness="goose", argv=goose_argv("{goose}"),
-                 config=goose_config("{provider}"), kept_env=list(KEPT_ENV),
+                 config=goose_config("{provider}"), agent_settings=agent_settings(), kept_env=list(KEPT_ENV),
                  env=isolated_env("{root}", "{provider}", "{model}", environ={}),
                  answer=_source(answer_text), checks=_source(check_inference))
     return hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
@@ -215,15 +234,31 @@ class Goose:
             raise JudgeError(f"{EXPERIMENT_LABEL}: it has no instruction digest to pin; pass --provider, --model "
                              f"and --goose-version")
         version = require_version(self.binary, self.version)
+        self.preflight()
         return {"instruction_template_digest": instruction_template_digest(mode),
                 "pinned_model": self.model_id, "pinned_model_name": "goose", "pinned_model_version": version,
                 "goose_version": version, "goose_provider": self.provider, "goose_model": self.model}
 
     def call(self, prompt):
         """One Goose call; returns (the parsed answer object, this call's usage)."""
+        msg, doc = self.run(prompt)
+        return answer_text(msg), usage(doc, msg, prompt)
+
+    def preflight(self):
+        """Before a run's first call: ask the isolated session which tools it has and refuse unless it
+        answers NONE, so a Claude Code or Goose change that brings a tool back stops the run."""
+        msg, _ = self.run(PREFLIGHT_PROMPT)
+        text = "\n".join(c.get("text", "") for c in msg.get("content") or []
+                         if isinstance(c, dict) and c.get("type") == "text").strip().rstrip(".")
+        if text != "NONE":
+            raise JudgeError(f"preflight: the judge session has tools ({text[:300]!r}); refusing to judge")
+
+    def run(self, prompt):
+        """One Goose call in the isolated set-up; returns (the last assistant message, Goose's document)."""
         with tempfile.TemporaryDirectory(prefix="goose-judge-") as work:
             cwd = pathlib.Path(work) / "cwd"
-            cwd.mkdir()
+            (cwd / ".claude").mkdir(parents=True)
+            (cwd / ".claude" / "settings.json").write_text(json.dumps(agent_settings(), indent=1))
             if self.pinned:
                 require_version(self.binary, self.version)
                 root = pathlib.Path(work) / "root"
@@ -236,7 +271,7 @@ class Goose:
         msg = last_assistant(doc)
         if self.pinned:
             check_inference(msg, self.provider, self.model)
-        return answer_text(msg), usage(doc, msg, prompt)
+        return msg, doc
 
     def judge_many(self, request):
         if not isinstance(request, dict):
@@ -262,6 +297,9 @@ class Goose:
         """The JSON this command prints for one request."""
         if isinstance(request, dict) and request.get("describe") is True:
             return self.describe(request.get("mode", "transcript"))
+        if not self.pinned:
+            # An experiment has no describe step (no pin), so every request checks the session first.
+            self.preflight()
         if isinstance(request, dict) and "clauses" in request:
             answers, used = self.judge_many(request)
             result = {"answers": answers, "call": used}

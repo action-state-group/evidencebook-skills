@@ -216,8 +216,9 @@ checks both. What it does not show:
   `--judge-cmd "python3 goose_judge.py --provider claude-acp --model M --goose-version V"` and
   `--judge-model-id goose:claude-acp:M` makes every call check that Goose version, provider and
   model, but the verdict record still states only the model id, not the version or the
-  instruction digest: a Result naming the whole pin comes from `scripts/run_daily.py` or
-  `scripts/run_case_set.py` (`docs/goose-judge.md`). The rubric's jev-1.13.0 judge
+  instruction digest: a Result naming the whole pin comes from `scripts/rollup_day.py` or
+  `scripts/run_case_set.py` (`docs/goose-judge.md`). Either way the judge's session gets no tools
+  and checks that first (one extra call per request). The rubric's jev-1.13.0 judge
   (`scripts/judges/jev_judge.py`) costs money per case; run it with `--judge-cmd` and
   `--judge-model-id`. `--judge mock` uses that script's mock backend, a hash with no model.
   The verdict record names whichever judge ran.

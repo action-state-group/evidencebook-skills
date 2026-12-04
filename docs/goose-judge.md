@@ -49,15 +49,26 @@ The call is isolated from the person's Goose set-up:
   provider, and every Goose extension switched off (Goose hands extensions to an ACP agent as MCP
   servers).
 - `GOOSE_DISABLE_KEYRING=true`, so Goose never opens the keychain (and never raises its dialog).
-- `GOOSE_MODE=chat`: Goose rejects every tool call, and `claude-acp` starts Claude Code in plan
-  mode. Goose's default, `auto`, would start it with `bypassPermissions`. Checked live with Goose
-  1.59.2: asked to read a file outside its folder, Claude Code's Read was denied. When the model
-  reaches for a tool anyway, its reply is the denial, not an answer, and the call is refused (an
-  error, never a verdict).
+- `GOOSE_MODE=chat`. Goose's default, `auto`, would start Claude Code with `bypassPermissions`.
+- No tools. `GOOSE_MODE=chat` is not enough on its own: `claude-acp` starts Claude Code in plan
+  mode, and Claude Code runs a tool its own permission rules allow (plan mode allows reads) before
+  Goose sees the call. Goose then prints "Tool call was denied." whatever ran. In a live check
+  with Goose 1.59.2, Claude Code read a file outside its folder that way, and the session also
+  offered the person's claude.ai connectors (mail, documents) and Claude Code's own session tools.
+  So each call's working directory holds a `.claude/settings.json` whose one rule,
+  `{"permissions": {"deny": ["*"]}}`, denies every tool, including any added later, and
+  `ENABLE_CLAUDEAI_MCP_SERVERS=false` keeps the connectors out. Checked live after the fix: asked
+  for its tools, the session answered `NONE`, and a Read never ran (Claude Code's transcript holds
+  no tool result).
+- A preflight. Before a run's first call, the session is asked which tools it has, and the judge
+  refuses unless the answer is `NONE`. A pinned judge does this in `{"describe": true}`, which
+  `run_daily.py`, `run_case_set.py`, `rollup_day.py` and `judge_agreement.py` call before judging;
+  an experiment does it before every request. It is one extra model call, and it catches a Claude
+  Code or Goose change that brings a tool back.
 - The environment is built, not inherited: `HOME`, `PATH`, `USER`, `LOGNAME`, `LANG` and `TMPDIR`
   (`KEPT_ENV`, so a subscription provider finds its own login and adapter), plus `GOOSE_PROVIDER`,
-  `GOOSE_MODEL`, `GOOSE_MODE`, `GOOSE_DISABLE_KEYRING` and `GOOSE_PATH_ROOT`. No API key and no
-  other `GOOSE_*` setting reaches Goose.
+  `GOOSE_MODEL`, `GOOSE_MODE`, `GOOSE_DISABLE_KEYRING`, `GOOSE_PATH_ROOT` and
+  `ENABLE_CLAUDEAI_MCP_SERVERS`. No API key and no other `GOOSE_*` setting reaches Goose.
 
 After the call the answer's own `metadata.inference.provider` and `requestedModel` must equal
 `--provider` and `--model`, or the answer is refused; there is no fallback provider. The reply
@@ -101,7 +112,8 @@ it. The tau2-live demo's default judge (`demo/tau2-live/goose_judge.py`, a thin 
 one) is this experiment. The demo calls the judge directly and seals only its model id in the
 signed verdict: given the three pin flags, the version, provider and model checks run on every
 call, but the verdict records `goose:<provider>:<model>`, not the Goose version or the instruction
-digest. A Result that names the whole pin comes from `run_daily.py` or `run_case_set.py`.
+digest. A Result that names the whole pin comes from `rollup_day.py` (a day Result over the
+reports `run_daily.py` sealed) or `run_case_set.py` (a case-set Result).
 
 ## Agreement on the EU AI Act rows
 
@@ -114,10 +126,10 @@ per case; see its docstring). The measured run and its numbers are in
 
 - **The model behind a name.** `requestedModel` is the model Goose asked for, not a build the
   provider served; the same name can be re-served.
-- **The agent's own context.** `claude-acp` runs Claude Code, which reads its own user settings
-  and instructions (for example `~/.claude/CLAUDE.md`); the judge cannot switch those off through
-  Goose. Tools stay off (`GOOSE_MODE=chat`), and the prompt tells the model to use only the
-  evidence.
+- **The agent's own context.** `claude-acp` runs Claude Code, which still loads the person's own
+  instructions (for example `~/.claude/CLAUDE.md`, with what it says about them) into the judge's
+  context; the judge cannot switch that off through Goose. It has no tools to act on them, and the
+  prompt tells the model to use only the evidence.
 - **Calibration beyond its cases.** The agreement figures cover the labelled cases only.
 - **Rationale, evidence-only reading, cost and privacy**: as for the [CLI judge](cli-judge.md).
   `cost_usd` is Goose's estimate; on a subscription provider nothing is billed per call.

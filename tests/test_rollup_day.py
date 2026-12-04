@@ -1343,6 +1343,22 @@ class GoosePinInTheDayResult(unittest.TestCase):
         self.assertIn("sealed under no judge pin", json.dumps(summary))
         self.assertFalse(list((self.tmp / "out").rglob("judge-pin.json")), "each pin file is the call's own")
 
+    def test_an_unpinned_judgment_beside_the_pinned_one_is_left_out_before_grouping(self):
+        """A pinless semantic_judgment for the same clause neither conflicts with nor replaces the report
+        sealed under the pin: scoping drops it first, and the case rolls up."""
+        book = json.loads((self.tmp / "book.json").read_text())
+        judged = {c["id"] for c in self.spec["clauses"] if c["tier"] == "judged"}
+        entry = next(e for e in book if e["payload"]["clause_id"] in judged)
+        stray = json.loads(json.dumps(entry))
+        stray["capsule_id"] = "f" * 64
+        stray["payload"].update(verdict="not_met", epistemic_type="semantic_judgment")
+        del stray["payload"]["judge_pin_digest"]
+        (self.tmp / "book.json").write_text(json.dumps(book + [stray]))
+        code, summary = self._main(self.pinned_cmd, self.MODEL)
+        self.assertEqual(code, 0, summary)
+        self.assertEqual(summary["cases_complete"], 1, summary)
+        self.assertNotIn("f" * 64, json.dumps(json.loads(next((self.tmp / "out").glob("result-v0-*.json")).read_text())))
+
     def test_an_unpinned_goose_judge_gets_no_result(self):
         for model in (self.MODEL, self.tg.goose_judge.EXPERIMENT_MODEL_ID):
             code, summary = self._main(self.experiment_cmd, model)

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JUDGE = ROOT / "scripts" / "judges" / "goose_judge.py"
@@ -32,6 +33,18 @@ if sys.argv[1:] == ["--version"]:
     sys.exit(0)
 prompt = sys.stdin.read()
 root = os.environ.get("GOOSE_PATH_ROOT")
+settings = os.path.join(os.getcwd(), ".claude", "settings.json")
+if prompt.startswith("Do not call any tool."):
+    # The preflight: logged apart, so a test counts only judging calls in ctl["log"].
+    with open(ctl["log"] + ".preflight", "a") as f:
+        f.write(json.dumps({{"settings": json.load(open(settings)) if os.path.exists(settings) else None,
+                            "env": dict(os.environ)}}) + "\n")
+    text = ctl.get("tools", "NONE")
+    print(json.dumps({{"messages": [{{"role": "assistant", "content": [{{"type": "text", "text": text}}],
+                                     "metadata": {{"inference": {{"provider": os.environ.get("GOOSE_PROVIDER"),
+                                                                  "requestedModel": os.environ.get("GOOSE_MODEL")}}}}}}],
+                      "metadata": {{}}}}))
+    sys.exit(0)
 cfg = open(os.path.join(root, "config", "config.yaml")).read() if root and os.path.exists(os.path.join(root, "config", "config.yaml")) else None
 with open(ctl["log"], "a") as f:
     f.write(json.dumps({{"argv": sys.argv[1:], "env": dict(os.environ), "cwd": os.getcwd(),
@@ -86,6 +99,10 @@ class FakeGoose(unittest.TestCase):
                               env=env)
         return proc.returncode, (json.loads(proc.stdout) if proc.returncode == 0 else None), proc.stderr
 
+    def preflights(self):
+        path = pathlib.Path(str(self.log) + ".preflight")
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
     def assert_dead(self, pid):
         deadline = time.time() + 10
         while time.time() < deadline:
@@ -108,6 +125,24 @@ class FakeGoose(unittest.TestCase):
 
 
 class Describe(FakeGoose):
+    def test_each_call_runs_where_a_settings_file_denies_every_tool(self):
+        self.assertEqual(goose_judge.agent_settings(), {"permissions": {"deny": ["*"]}})
+        code, _, err = self.run_judge({"describe": True})
+        self.assertEqual(code, 0, err)
+        [pre] = self.preflights()
+        self.assertEqual(pre["settings"], {"permissions": {"deny": ["*"]}})
+        self.assertEqual(pre["env"]["ENABLE_CLAUDEAI_MCP_SERVERS"], "false")
+        self.run_judge(self.batch())
+        [call] = self.calls()
+        self.assertEqual(call["env"]["ENABLE_CLAUDEAI_MCP_SERVERS"], "false")
+
+    def test_a_session_that_still_has_tools_is_refused_before_any_judging(self):
+        self.set(tools="Read, Bash")
+        code, _, err = self.run_judge({"describe": True})
+        self.assertEqual(code, 1)
+        self.assertIn("preflight: the judge session has tools", err)
+        self.assertEqual(self.calls(), [])
+
     def test_a_relative_goose_path_is_found_from_the_temporary_working_directory(self):
         code, out, err = self.run_judge_in(self.tmp, {"describe": True}, goose="./goose")
         self.assertEqual(code, 0, err)
@@ -178,7 +213,7 @@ class Judging(FakeGoose):
         # (PEP 538); nothing else may get through.
         self.assertLessEqual(set(call["env"]) - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"},
                              set(goose_judge.KEPT_ENV) | {"GOOSE_DISABLE_KEYRING", "GOOSE_PATH_ROOT", "GOOSE_PROVIDER",
-                                                          "GOOSE_MODEL", "GOOSE_MODE"})
+                                                          "GOOSE_MODEL", "GOOSE_MODE"} | set(goose_judge.AGENT_ENV))
         for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOSE_ADDITIONAL_CONFIG_FILES"):
             self.assertNotIn(key, call["env"])
         self.assertEqual((call["env"]["GOOSE_PROVIDER"], call["env"]["GOOSE_MODEL"], call["env"]["GOOSE_MODE"],
@@ -186,7 +221,7 @@ class Judging(FakeGoose):
         config = json.loads(call["config"])
         self.assertEqual(config["active_provider"], "claude-acp")
         self.assertTrue(all(not e["enabled"] for e in config["extensions"].values()))
-        self.assertEqual(call["cwd_files"], [])
+        self.assertEqual(call["cwd_files"], [".claude"], "only the settings file that denies every tool")
         self.assertIn("--no-profile", call["argv"])
         self.assertEqual(call["argv"][-2:], ["--instructions", "-"])
         self.assertIn("Please cancel my booking.", call["prompt"])
@@ -260,6 +295,23 @@ class Judging(FakeGoose):
             run_daily._call_judge(cmd, self.batch(), 4)
         self.assert_dead(int(marker.read_text()))
 
+    def test_a_judge_ignoring_sigterm_whose_child_keeps_its_pipes_cannot_hang_the_caller(self):
+        import run_daily
+        judge = self.tmp / "stubborn.py"
+        pidfile = self.tmp / "orphan.pid"
+        judge.write_text(f"""import signal, subprocess, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+open({str(pidfile)!r}, "w").write(str(p.pid))
+time.sleep(60)
+""")
+        start = time.time()
+        with mock.patch.object(run_daily, "JUDGE_GRACE_SECONDS", 1):
+            with self.assertRaisesRegex(EvidenceUnavailable, "did not answer within 2s"):
+                run_daily._call_judge(f"{sys.executable} {judge}", {}, 2)
+        self.assertLess(time.time() - start, 20)
+        os.kill(int(pidfile.read_text()), signal.SIGKILL)
+
     def test_a_timeout_kills_goose_and_a_grandchild_in_its_own_session(self):
         marker = self.tmp / "grandchild.pid"
         self.set(grandchild=str(marker))
@@ -270,6 +322,13 @@ class Judging(FakeGoose):
 
 
 class Experiment(FakeGoose):
+    def test_an_experiment_request_checks_the_session_has_no_tools_first(self):
+        self.set(tools="Read")
+        code, _, err = self.run_judge(self.batch(judge_model_id=goose_judge.EXPERIMENT_MODEL_ID), args=[])
+        self.assertEqual(code, 1)
+        self.assertIn("preflight", err)
+        self.assertEqual(self.calls(), [])
+
     def test_an_unpinned_run_answers_only_under_the_experiment_id_and_labels_every_answer(self):
         code, _, err = self.run_judge(self.batch(), args=[])
         self.assertEqual(code, 1, "a pinned-looking id is refused for an experiment")

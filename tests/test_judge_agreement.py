@@ -189,7 +189,25 @@ class Runner(tg.FakeGoose):
         self.assertEqual(len(self.calls()), 2)
         self.assertEqual((rep["unknown_outcome_attempts"], rep["calls"]), ([{"case": "eu05b-met", "attempt": 1}], 3),
                          "the first call stays unknown after a second one answers")
-        self.assertEqual(json.loads((self.out / "results" / "eu05b-met.json").read_text())["attempt"], 2)
+        self.assertEqual(ja.latest(self.out, "eu05b-met")["finished"]["verdict"], "met")
+
+    def test_an_interrupted_retry_of_an_error_is_unknown_and_resent_only_with_retry_unknown(self):
+        self.set(exit=3)
+        self.run_main("--only", "eu05a-met")
+        log = self.out / "attempts" / "eu05a-met.jsonl"
+        with open(log, "a") as f:  # the retry was sent, then the run stopped; a cut-short line follows
+            f.write(json.dumps({"attempt": 2, "started_at": "t"}) + "\n" + '{"attempt": 2, "fini')
+        self.set(verdict="met")
+        self.run_main("--only", "eu05a-met", "--retry-errors")
+        self.assertEqual(len(self.calls()), 1, "the unknown retry is not resent by --retry-errors")
+        row = next(r for r in self.report()["rows"] if r["clause_id"] == "art5.no_manipulation_or_deception")
+        self.assertEqual((row["n"], row["pending"]), (0, 3), "an unknown latest attempt is scored as pending")
+        self.run_main("--only", "eu05a-met", "--retry-unknown")
+        self.assertEqual(len(self.calls()), 2)
+        rep = self.report()
+        self.assertEqual((rep["calls"], rep["unknown_outcome_attempts"]), (3, [{"case": "eu05a-met", "attempt": 2}]))
+        row = next(r for r in rep["rows"] if r["clause_id"] == "art5.no_manipulation_or_deception")
+        self.assertEqual((row["agree"], row["errors"]), (1, 0))
 
     def test_usage_is_summed_over_every_finished_attempt(self):
         self.set(exit=3)

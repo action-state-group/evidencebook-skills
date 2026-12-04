@@ -31,12 +31,11 @@ Resumable, one checkpoint per case under --out (the paid-batch-runs rules), one 
                      changed.
   reference/         a copy of each reference file, taken when the manifest is frozen; every request
                      names these copies, so every call reads the bytes the manifest names.
-  attempts/<case>.jsonl  a "started" line before each call and a "finished" line (its outcome, error
-                     and usage) after it. A call with no finished line was sent but its outcome is
-                     unknown: a resume does not send that case again unless --retry-unknown.
-  results/<case>.json    written atomically after the call: the latest verdict or error.
-A resume skips every case with a result; a case whose result is an error is rerun only with
---retry-errors. The report (report.json, report.md) counts every attempt as a call and sums the usage
+  attempts/<case>.jsonl  the one record of a case: a "started" line before each call and a "finished"
+                     line (verdict or error, rationale, usage) after it, each one write. A call with
+                     no finished line was sent but its outcome is unknown. The case's result is its
+                     latest attempt: a verdict is kept; an error is sent again only with
+                     --retry-errors; an unknown outcome only with --retry-unknown. The report (report.json, report.md) counts every attempt as a call and sums the usage
 of every finished attempt.
 """
 import argparse
@@ -184,12 +183,39 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
+def _lines(path):
+    """The log's lines; one cut short by a crash mid-write is ignored (its attempt stays unknown)."""
+    out = []
+    for line in path.read_text().splitlines() if path.exists() else []:
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
 def attempts_of(out, name):
     """[{attempt, started_at, finished: the finished line or None}] for one case, in order."""
-    path = out / "attempts" / f"{name}.jsonl"
-    lines = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    lines = _lines(out / "attempts" / f"{name}.jsonl")
     finished = {line["attempt"]: line for line in lines if line.get("finished_at")}
     return [dict(line, finished=finished.get(line["attempt"])) for line in lines if not line.get("finished_at")]
+
+
+def append_line(path, value):
+    """One line in one write(2) on an O_APPEND descriptor, on a line of its own even after a line a
+    crash cut short."""
+    torn = path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n")
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, (("\n" if torn else "") + json.dumps(value) + "\n").encode())
+    finally:
+        os.close(fd)
+
+
+def latest(out, name):
+    """The case's latest attempt (attempts_of()), or None if it has none."""
+    attempts = attempts_of(out, name)
+    return attempts[-1] if attempts else None
 
 
 def hold_lock(out):
@@ -205,16 +231,13 @@ def hold_lock(out):
 
 
 def run_case(out, case, request, clause, judge_cmd, timeout):
-    """One attempt: recorded before the call, its result written atomically after it."""
+    """One attempt: a started line before the call, its finished line after it."""
     name = case["case"]
     (out / "attempts").mkdir(exist_ok=True)
-    (out / "results").mkdir(exist_ok=True)
     attempt = len(attempts_of(out, name)) + 1
     log = out / "attempts" / f"{name}.jsonl"
-    with open(log, "a") as f:
-        f.write(json.dumps({"attempt": attempt, "started_at": now()}) + "\n")
-    result = {"case": name, "clause_id": clause["id"], "rule_id": case.get("rule_id"), "expected": case["expected"],
-              "attempt": attempt, "finished_at": None, "verdict": None, "rationale": None, "error": None,
+    append_line(log, {"attempt": attempt, "started_at": now()})
+    result = {"attempt": attempt, "finished_at": None, "verdict": None, "rationale": None, "error": None,
               "usage": None}
     try:
         parsed = run_daily._call_judge(judge_cmd, request, timeout)
@@ -230,10 +253,7 @@ def run_case(out, case, request, clause, judge_cmd, timeout):
     except EvidenceUnavailable as e:
         result["error"] = str(e)
     result["finished_at"] = now()
-    atomic_write(out / "results" / f"{name}.json", result)
-    with open(log, "a") as f:
-        f.write(json.dumps({"attempt": attempt, "finished_at": result["finished_at"], "verdict": result["verdict"],
-                            "error": result["error"], "usage": result["usage"]}) + "\n")
+    append_line(log, result)
     return result
 
 
@@ -252,8 +272,8 @@ def report(out, cases, manifest):
                 cost += usage["cost_usd"]
             else:
                 cost_missing += 1
-        path = out / "results" / f"{name}.json"
-        result = json.loads(path.read_text()) if path.exists() else None
+        last = attempts[-1] if attempts else None
+        result = last["finished"] if last else None
         row = rows.setdefault(case["clause_id"], {"clause_id": case["clause_id"], "rule_id": case.get("rule_id"),
                                                   "n": 0, "agree": 0, "disagree": 0, "errors": 0, "pending": 0,
                                                   "cases": []})
@@ -261,9 +281,9 @@ def report(out, cases, manifest):
             row["pending"] += 1
             continue
         row["n"] += 1
-        outcome = "error" if result["error"] else ("agree" if result["verdict"] == result["expected"] else "disagree")
+        outcome = "error" if result["error"] else ("agree" if result["verdict"] == case["expected"] else "disagree")
         row[{"error": "errors", "agree": "agree", "disagree": "disagree"}[outcome]] += 1
-        row["cases"].append({"case": name, "expected": result["expected"], "verdict": result["verdict"],
+        row["cases"].append({"case": name, "expected": case["expected"], "verdict": result["verdict"],
                              "outcome": outcome, **({"error": result["error"]} if result["error"] else {})})
     total = {k: sum(r[k] for r in rows.values()) for k in ("n", "agree", "disagree", "errors", "pending")}
     doc = {"judge_model_id": manifest["judge_model_id"], "judge_pin": manifest["judge_pin"],
@@ -334,17 +354,19 @@ def main(argv):
         for case in cases:
             if only and case["case"] not in only:
                 continue
-            path = args.out / "results" / f"{case['case']}.json"
-            if path.exists() and not (args.retry_errors and json.loads(path.read_text())["error"]):
-                continue
-            attempts = attempts_of(args.out, case["case"])
-            if attempts and attempts[-1]["finished"] is None and not args.retry_unknown:
-                print(f"judge_agreement: {case['case']}: its last call's outcome is unknown; not sent again "
-                      f"without --retry-unknown", file=sys.stderr)
-                continue
+            last = latest(args.out, case["case"])
+            if last is not None:
+                if last["finished"] is None:
+                    if not args.retry_unknown:
+                        print(f"judge_agreement: {case['case']}: its last call's outcome is unknown; not sent "
+                              f"again without --retry-unknown", file=sys.stderr)
+                        continue
+                elif not (last["finished"]["error"] and args.retry_errors):
+                    continue
             result = run_case(args.out, case, requests[case["case"]], by_id[case["clause_id"]], args.judge_cmd,
                               args.timeout)
-            print(json.dumps({k: result[k] for k in ("case", "expected", "verdict", "error")}), file=sys.stderr)
+            print(json.dumps({"case": case["case"], "expected": case["expected"], "verdict": result["verdict"],
+                              "error": result["error"]}), file=sys.stderr)
         summary = report(args.out, cases, manifest)
     except (AgreementError, EvidenceUnavailable, OSError, ValueError, KeyError) as e:
         print(f"judge_agreement: {type(e).__name__}: {e}", file=sys.stderr)

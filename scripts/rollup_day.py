@@ -99,6 +99,8 @@ def _in_scope(body, contract, expected_pin, expected_pack):
         return False
     if "judge_pin_digest" in body:
         return expected_pin is None or body["judge_pin_digest"] == expected_pin
+    if expected_pin is not None and body.get("epistemic_type") == "semantic_judgment":
+        return False  # a judgment sealed under no pin is never scoped in by its pack digest
     return expected_pack is None or body.get("pack_source_digest") == expected_pack
 
 

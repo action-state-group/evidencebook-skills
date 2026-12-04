@@ -205,7 +205,13 @@ def _call_judge(cmd, request, timeout):
             proc.communicate(timeout=JUDGE_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             proc.kill()
-            proc.communicate()
+            try:
+                proc.communicate(timeout=JUDGE_GRACE_SECONDS)
+            except subprocess.TimeoutExpired:
+                # A process the judge left behind still holds its pipes; stop reading them.
+                for pipe in (proc.stdout, proc.stderr):
+                    pipe.close()
+                proc.wait()
         if isinstance(e, subprocess.TimeoutExpired):
             raise EvidenceUnavailable(f"judge did not answer within {timeout}s")
         raise
