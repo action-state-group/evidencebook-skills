@@ -111,8 +111,8 @@ uv run python roleplay.py --task 40          # one live case; prints the case di
 CASE=$(ls -dt state/cases/* | head -1)
 uv run python evaluate.py "$CASE"            # the evaluator's signed verdict
 uv run python report.py "$CASE"              # stamps the store, then seals and verifies the report
-capsulectl deal verify --bundle "$CASE/report/bundle-keep.json"          # verdict VALID
-capsulectl deal verify --bundle "$CASE/report/bundle-adjudicator.json"   # verdict VALID
+capsulectl deal verify --bundle "$CASE/report/bundle-keep.json"          # one JSON line; its top-level "verdict":"VALID" sits near the end
+capsulectl deal verify --bundle "$CASE/report/bundle-adjudicator.json"   # one JSON line; its top-level "verdict":"VALID" sits near the end
 open "$CASE/report/report.html"
 uv run python export_walkthrough.py "$CASE"  # then open walkthrough/index.html
 ```
