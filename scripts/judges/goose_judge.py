@@ -100,7 +100,7 @@ def transcript_dirs(cwd):
 
 def tools_that_ran(dirs):
     """(tools, readable): every tool the session asked for or got a result from, read from its own
-    transcript, and whether the transcript held a readable assistant turn at all. A tool use with no
+    transcript, and whether the transcript is readable: every line parses and it holds an assistant turn. A tool use with no
     result counts (the transcript may have stopped before the result was written), and so does a
     result, error or not."""
     ran, used, readable = [], set(), False
@@ -111,7 +111,8 @@ def tools_that_ran(dirs):
                     message = json.loads(line).get("message") or {}
                     content = message.get("content")
                 except (json.JSONDecodeError, AttributeError):
-                    continue
+                    # A line that cannot be read may be the tool use itself: the whole record is unreadable.
+                    return ran, False
                 readable = readable or (message.get("role") == "assistant" and isinstance(content, list))
                 for part in content if isinstance(content, list) else []:
                     if isinstance(part, dict) and part.get("type") == "tool_use":
@@ -123,24 +124,31 @@ def tools_that_ran(dirs):
     return ran, readable
 
 
-MANAGED_SETTINGS = ("/Library/Application Support/ClaudeCode/managed-settings.json",
-                    "/etc/claude-code/managed-settings.json")
+# Every place Claude Code reads managed (organisation) policy from, as its managed-settings docs list
+# them: the managed folders (managed-settings.json, the managed-settings.d/ drop-ins, managed-mcp.json)
+# and the device-management preference files. Managed policy can override the judge's project rules, and
+# its sources keep growing, so a judge host with any managed policy is out of scope: the judge refuses
+# to run if any of these exists, rather than read each one.
+MANAGED_POLICY_PATHS = ("/Library/Application Support/ClaudeCode",
+                        "/Library/Managed Preferences/com.anthropic.claudecode.plist",
+                        f"/Library/Managed Preferences/{os.environ.get('USER', '')}/com.anthropic.claudecode.plist",
+                        "/etc/claude-code",
+                        "C:\\Program Files\\ClaudeCode",
+                        "C:\\ProgramData\\ClaudeCode")
 
 
-def require_project_rules():
-    """Refuse before any call when Claude Code's managed settings make it ignore project permission rules
-    (allowManagedPermissionRulesOnly), the one way the deny-all rule in agent_settings() stops applying."""
-    for path in MANAGED_SETTINGS:
+def require_no_managed_policy():
+    """Refuse before any call if any managed-policy source exists (MANAGED_POLICY_PATHS); a path that
+    cannot be checked counts as existing."""
+    for path in MANAGED_POLICY_PATHS:
         try:
-            managed = json.loads(pathlib.Path(path).read_text())
+            os.lstat(path)
         except FileNotFoundError:
             continue
-        except (OSError, ValueError) as e:
-            raise JudgeError(f"cannot read Claude Code's managed settings {path}: {e}; refusing before any call")
-        if (managed.get("permissions") or {}).get("allowManagedPermissionRulesOnly") or \
-                managed.get("allowManagedPermissionRulesOnly"):
-            raise JudgeError(f"{path} sets allowManagedPermissionRulesOnly: Claude Code would ignore the judge's "
-                             "deny-all rule; refusing before any call")
+        except OSError as e:
+            raise JudgeError(f"cannot check for Claude Code managed policy at {path}: {e}; refusing before any call")
+        raise JudgeError(f"Claude Code managed policy found at {path}: it can override the judge's deny-all rule, "
+                         "and a judge host with managed policy is not supported; refusing before any call")
 
 
 def agent_settings():
@@ -308,7 +316,7 @@ class Goose:
 
     def call(self, prompt):
         """One judging call, after the preflight; returns (the parsed answer object, this call's usage)."""
-        require_project_rules()
+        require_no_managed_policy()
         self.preflight()
         msg, doc = self.run(prompt)
         return answer_text(msg), usage(doc, msg, prompt)

@@ -47,6 +47,8 @@ if ctl.get("projects"):
     body = "\n".join(json.dumps(e) for e in entries) + "\n"
     if ctl.get("transcript") == "malformed" and judging:
         body = "{{not json\n"
+    if ctl.get("transcript") == "torn" and judging:  # a valid turn, then a tool use cut short
+        body += '{{"message": {{"role": "assistant", "content": [{{"type": "tool_use", "na\n'
     if ctl.get("transcript") != "empty" or not judging:
         open(os.path.join(folder, "s.jsonl"), "w").write(body)
 root = os.environ.get("GOOSE_PATH_ROOT")
@@ -182,22 +184,27 @@ class Describe(FakeGoose):
         self.assertIn("ran tools ['Bash']", err)
 
     def test_an_empty_or_unreadable_transcript_is_not_a_clean_one(self):
-        for kind in ("empty", "malformed"):
+        for kind in ("empty", "malformed", "torn"):
             self.set(transcript=kind)
             code, _, err = self.run_judge(self.batch())
             self.assertEqual(code, 1, kind)
             self.assertIn("no readable session transcript", err, kind)
 
-    def test_managed_settings_that_ignore_project_rules_are_refused_before_any_call(self):
-        managed = self.tmp / "managed-settings.json"
-        with mock.patch.object(goose_judge, "MANAGED_SETTINGS", (str(managed), str(self.tmp / "absent.json"))):
-            goose_judge.require_project_rules()
-            managed.write_text(json.dumps({"permissions": {"allowManagedPermissionRulesOnly": True}}))
-            with self.assertRaisesRegex(cli_judge.JudgeError, "allowManagedPermissionRulesOnly"):
-                goose_judge.require_project_rules()
-            managed.write_text("{not json")
-            with self.assertRaisesRegex(cli_judge.JudgeError, "cannot read"):
-                goose_judge.require_project_rules()
+    def test_any_managed_policy_on_the_host_is_refused_before_any_call(self):
+        """A drop-in alone (no managed-settings.json) is enough: the judge does not read policy, it refuses
+        a host that has any."""
+        folder = self.tmp / "ClaudeCode"
+        with mock.patch.object(goose_judge, "MANAGED_POLICY_PATHS", (str(folder),)):
+            goose_judge.require_no_managed_policy()
+            (folder / "managed-settings.d").mkdir(parents=True)
+            (folder / "managed-settings.d" / "10-perms.json").write_text("{}")
+            with self.assertRaisesRegex(cli_judge.JudgeError, "managed policy found"):
+                goose_judge.require_no_managed_policy()
+            code, _, err = self.run_judge(self.batch())
+            self.assertEqual(code, 0, err)  # the subprocess judge reads the real host paths, which have none
+        with mock.patch.object(goose_judge, "MANAGED_POLICY_PATHS", (str(folder / "managed-settings.d" / "10-perms.json" / "x"),)):
+            with self.assertRaisesRegex(cli_judge.JudgeError, "cannot check"):
+                goose_judge.require_no_managed_policy()
 
     def test_with_no_transcript_to_check_a_pinned_answer_is_refused(self):
         self.set(projects=None)

@@ -67,8 +67,8 @@ The call is isolated from the person's Goose set-up:
 - A check of the session itself. The preflight is the model's word, in another session. So after
   each call the judge reads Claude Code's own transcript of that session (under
   `~/.claude/projects/`, named after the call's working directory). It refuses the answer if the
-  session asked for any tool or got any tool result, or if there is no readable transcript (no file,
-  or no assistant turn it can parse), and it then deletes the transcript, which holds the evidence. This check is why a pinned judge accepts only `--provider claude-acp`.
+  session asked for any tool or got any tool result, or if the transcript is not wholly readable
+  (no file, a line it cannot parse, or no assistant turn), and it then deletes the transcript, which holds the evidence. This check is why a pinned judge accepts only `--provider claude-acp`.
 - The environment is built, not inherited: `HOME`, `PATH`, `USER`, `LOGNAME`, `LANG` and `TMPDIR`
   (`KEPT_ENV`, so a subscription provider finds its own login and adapter), plus `GOOSE_PROVIDER`,
   `GOOSE_MODEL`, `GOOSE_MODE`, `GOOSE_DISABLE_KEYRING`, `GOOSE_PATH_ROOT` and
@@ -132,12 +132,13 @@ per case; see its docstring). The measured run and its numbers are in
 
 - **The model behind a name.** `requestedModel` is the model Goose asked for, not a build the
   provider served; the same name can be re-served.
-- **Claude Code's own settings.** Claude Code reads the deny-all rule from the project settings in
-  the call's working directory. Managed settings that make it ignore project rules
-  (`allowManagedPermissionRulesOnly`, in `/Library/Application Support/ClaudeCode/` or
-  `/etc/claude-code/`) are refused before any call. Settings delivered another way (for example a
-  device-management profile) are not read; there the preflight and the transcript check still
-  refuse an answer from a session that used a tool, but only after the evidence was sent.
+- **A host with managed policy.** Claude Code reads the deny-all rule from the project settings in
+  the call's working directory, and an organisation's managed policy can override project rules.
+  Managed policy has many sources (`managed-settings.json`, its `managed-settings.d/` drop-ins, the
+  device-management preference files), so the judge does not read them: it refuses to run on a host
+  where any of them exists (`MANAGED_POLICY_PATHS`), and such a host is out of scope.
+- **A check inside the judging session before the evidence is sent.** Goose offers none: the
+  preflight runs in another session, and the transcript check comes after the call.
 - **The agent's own context.** `claude-acp` runs Claude Code, which still loads the person's own
   instructions (for example `~/.claude/CLAUDE.md`, with what it says about them) into the judge's
   context; the judge cannot switch that off through Goose. It has no tools to act on them, and the
