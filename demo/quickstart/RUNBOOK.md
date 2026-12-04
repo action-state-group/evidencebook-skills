@@ -418,16 +418,23 @@ and a `README.md` that says what each rating means and how to send the ratings
 back. Do not share `./eu-weekly/week-2025-W45` (beside it): it holds the
 judge's verdicts.
 
-**What they send back.** One JSON file, with one entry for every packet:
-`[{"packet_id": "...", "rating": "met"}, ...]`. A packet whose conversation and
-materials do not let them tell is rated `not_evaluable`, not left out. Save it
-as `./eu-ratings.json` and check that it rates every packet before you go on:
+**What they send back.** One JSON file, with one entry for every packet, each
+with the time they rated it:
+`[{"packet_id": "...", "rating": "met", "rated_at": "2026-12-04T14:05:00-06:00"}, ...]`.
+`rated_at` is an RFC 3339 time with its UTC offset (or `Z` for UTC); it is
+sealed as given, and the run refuses one before the packets were written or in
+the future. A packet whose conversation and materials do not let them tell is
+rated `not_evaluable`, not left out. Save the file as `./eu-ratings.json` and
+check that it rates every packet before you go on:
 
 ```console
 $ jq length ./eu-ratings.json
 ```
 
-prints N, the packets drawn. The next command seals the week: once its
+prints N, the packets drawn. A ratings file written before evidencebook-skills#863
+has no `rated_at`: the run now refuses a new rating without one, so add each
+packet's time (ratings already sealed keep theirs and need none). The next
+command seals the week: once its
 ratings are sealed, the week takes no further rating, so a packet left out
 stays a shortfall for good. If a rating is missing, ask the person for it and
 run this check again; the sample stays paused until you do.
@@ -477,6 +484,12 @@ packets the person rated. Each pair is one of
 the week's judged claims and the person's re-grade of the report it rests on,
 and the week's sealed Result cites the re-grades as calibration claims. The
 month, sealed before any rating, states `"state": "none"`.
+
+The calendar draws a re-grade on the day it was rated, and only one where
+both the person and the judge said met or not met. Ratings given now fall
+long after November 2025, outside this page's calendar, so the page draws
+none; `./eu-week/run.json` counts them under `adjudication_rows`
+(`outside_window`, and `left_out` for the rest).
 
 ## 10. What the pages show
 
