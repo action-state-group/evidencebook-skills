@@ -291,12 +291,13 @@ def test_the_sample_judge_line_prints_the_sealed_id_unchanged_and_says_it_is_the
     page = (SAMPLE / "report" / "report.html").read_text()
     verdict = page.split("<h2>The evaluator's verdict")[1].split("<h2>")[0]
     # The sealed value stays as recorded, and the note follows it at once, before the checks table.
-    assert (f"judge <code>{html.escape(SEALED_JUDGE)}</code></p><p class=\"note\">"
-            "This id is the one the demo's default Goose judge records when it runs unpinned") in verdict
-    assert verdict.index("runs unpinned") < verdict.index("<table>")
-    assert page.count("runs unpinned") == 1
+    assert (f"evaluator's model <code>{html.escape(SEALED_JUDGE)}</code></p><p class=\"note\">"
+            "This id marks an unpinned run of the demo's evaluator on Goose") in verdict
+    assert "So this verdict is an experiment, not one by the rubric's pinned judge model." in visible_text(verdict)
+    assert verdict.index("an unpinned run") < verdict.index("<table>")
+    assert page.count("an unpinned run") == 1
     # The format placeholder is escaped, so a reader sees it whole.
-    assert "A pinned Goose judge is recorded as goose:<provider>:<model>." in visible_text(page)
+    assert "A pinned Goose run is recorded as goose:<provider>:<model>." in visible_text(page)
 
 
 # What evaluate.py records today for the default, unpinned Goose judge (goose_judge.MODEL_ID).
@@ -309,7 +310,7 @@ def test_both_unpinned_goose_ids_get_the_note(tmp_path, model_id):
     ev = json.loads((case / "evaluation.json").read_text())
     (case / "evaluation.json").write_text(json.dumps(dict(ev, judge_model_id=model_id)))
     page = report.page(case, json.loads((SAMPLE / "report" / "summary.json").read_text()))
-    assert f"judge <code>{html.escape(model_id)}</code></p><p class=\"note\">This id is" in page
+    assert f"model <code>{html.escape(model_id)}</code></p><p class=\"note\">This id marks" in page
 
 
 @pytest.mark.parametrize("model_id", ["goose:claude-acp:claude-sonnet-4-5", "jev-1.13.0 (mock backend, no model read the evidence)",
@@ -319,8 +320,8 @@ def test_a_pinned_jev_or_mock_judge_gets_no_unpinned_note(tmp_path, model_id):
     ev = json.loads((case / "evaluation.json").read_text())
     (case / "evaluation.json").write_text(json.dumps(dict(ev, judge_model_id=model_id)))
     page = report.page(case, json.loads((SAMPLE / "report" / "summary.json").read_text()))
-    assert f"judge <code>{html.escape(str(model_id))}</code></p>" in page
-    assert "runs unpinned" not in page and PIN_TEXT not in page
+    assert f"evaluator's model <code>{html.escape(str(model_id))}</code></p>" in page
+    assert "an unpinned run" not in page and "experiment, not" not in page and PIN_TEXT not in page
 
 
 def test_the_judges_copy_says_why_its_rows_are_withheld_and_only_there():

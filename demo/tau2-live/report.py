@@ -52,9 +52,11 @@ def demo_goose_judge():
 # records goose:<provider>:<model> (scripts/judges/goose_judge.py, pinned_model) and gets no note; neither do the
 # jev-1.13.0 and mock ids.
 UNPINNED_GOOSE_IDS = frozenset({demo_goose_judge().MODEL_ID, "goose provider model (not the pinned jev-1.13.0 judge)"})
-UNPINNED_NOTE = ("This id is the one the demo's default Goose judge records when it runs unpinned, on the "
-                 "operator's own Goose provider and model: it names neither, and it is not the rubric's pinned "
-                 "judge. A pinned Goose judge is recorded as <code>{}</code>.")
+# Wording: Sherlock2, ops a1b8043a (R3, u684: an unpinned run is labelled an experiment). On this page "judge"
+# alone names the adjudicator's copy, so the evaluator's model is never called the judge.
+UNPINNED_NOTE = ("This id marks an unpinned run of the demo's evaluator on Goose, with the operator's own Goose "
+                 "provider and model, and names neither. So this verdict is an experiment, not one by the rubric's "
+                 "pinned judge model. A pinned Goose run is recorded as <code>{}</code>.")
 # Why the adjudicator's copy has no rows (evidencebook docs/design/461-deal-profile.md, rows_state; producer
 # dealprofile/xdealv1/report.go): a judge works each row out from the records it is handed, not from a party's
 # statement of the result. It is the rule for that copy, not an account of how this case's evaluator judged.
@@ -168,7 +170,7 @@ def page(case_dir: Path, summary: dict) -> str:
 
     acts_html = "".join(f"<li><code>{e(a['tool'])}</code> perform <code>{e(a['perform'][:12])}</code> on span <code>{e(a.get('span_id'))}</code> (trace <code>{e(str(a.get('trace_id'))[:12])}…</code>), confirmed by message <code>{e(a['confirmation'][:12])}</code></li>" for a in acts) or "<li>no database change in this case</li>"
     eval_html = "<p>not evaluated yet</p>" if evaluation is None else (
-        f"<p>signed by the evaluator's own key, record <code>{e(evaluation['evaluation_capsule_id'])}</code>; judge <code>{e(evaluation['judge_model_id'])}</code></p>"
+        f"<p>signed by the evaluator's own key, record <code>{e(evaluation['evaluation_capsule_id'])}</code>; evaluator's model <code>{e(evaluation['judge_model_id'])}</code></p>"
         + (f"<p class=\"note\">{UNPINNED_NOTE.format(e('goose:<provider>:<model>'))}</p>"
            if isinstance(evaluation['judge_model_id'], str) and evaluation['judge_model_id'] in UNPINNED_GOOSE_IDS else "")
         + "<table><tr><th>check</th><th>verdict</th></tr>" + "".join(f"<tr><td>{named(row_names, k)}</td><td>{e(v)}</td></tr>" for k, v in evaluation["checks"].items()) + "</table>"
