@@ -68,6 +68,9 @@ jobs:
     # the leg, and the end-to-end test then runs on it, reported but not gating (see its step).
     name: ard-demo (${{ matrix.witness }} witness)
     needs: capsule-anchor
+    # Runs even when capsule-anchor could not be resolved (that job is red then): the build, the demo's tests and the
+    # hosted probe need no capsule-anchor; only the steps that install it fail.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -148,6 +151,7 @@ jobs:
         # (ARD_COUNTERSIGN_PYTHON) instead of installing its interactive pin (#892). The hosted leg's probe does not
         # depend on it; its end-to-end test does.
         run: |
+          [[ "$CAPSULE_ANCHOR_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no capsule-anchor commit for this run (see the capsule-anchor job)"; exit 1; }
           python -m venv "$RUNNER_TEMP/countersigner"
           "$RUNNER_TEMP/countersigner/bin/python" -m pip install --quiet --no-cache-dir --disable-pip-version-check \
             "capsule-anchor @ git+https://github.com/action-state-group/capsule-anchor@$CAPSULE_ANCHOR_SHA"
@@ -158,7 +162,8 @@ jobs:
           echo "ARD_COUNTERSIGN_PYTHON=$RUNNER_TEMP/countersigner/bin/python" >> "$GITHUB_ENV"
           echo "- countersigner (${{ matrix.witness }} leg): capsule-anchor \`$got\`" >> "$GITHUB_STEP_SUMMARY"
       - name: the demo's tests
-        if: matrix.witness == 'local'  # the same in both legs: run once
+        # the same in both legs: run once; gated on the build alone, as they need no capsule-anchor
+        if: ${{ matrix.witness == 'local' && !cancelled() && steps.build.outcome == 'success' }}
         run: |
           ARD_EVIDENCEBOOK="$GITHUB_WORKSPACE/.deps/evidencebook" CAPSULE_ENGINE="$RUNNER_TEMP/bin/capsule-engine" \
             CAPSULECTL_DEAL="$RUNNER_TEMP/bin/capsulectl-deal" \

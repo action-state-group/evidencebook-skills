@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""evidencebook-skills#342 (carried by #340): the RUNBOOK's header is the one place for the pins, so the set-up script
-(setup.sh, #364), the ard-demo CI job and the code's own pins must agree with it."""
+"""evidencebook-skills#342 (carried by #340): the RUNBOOK's header is the one place for the pins a person's install uses, so
+the set-up script (setup.sh, #364) and the code's own pins must agree with it; the ard-demo CI job and scripts/check.sh pin
+none of ours and follow main instead, recording the commits (#513, #892)."""
 from __future__ import annotations
 
 import importlib.util
@@ -94,6 +95,12 @@ def test_ci_and_the_local_check_follow_capsule_anchor_main_and_the_testbed_keeps
     assert "ARD_COUNTERSIGN_PYTHON=" in cs and "GITHUB_ENV" in cs
     assert "steps.countersigner.outcome == 'success'" in job.split("id: hosted-e2e", 1)[1]
     assert job.index("id: countersigner") < job.index("both deals end to end (the local witness)")
+    # nothing that needs no capsule-anchor waits on it: the job runs after a failed resolve, and the demo's tests and the
+    # hosted probe are gated on the build alone, so a failed install never skips them
+    assert "if: ${{ !cancelled() }}" in job.split("steps:", 1)[0]
+    for step in ("name: the demo's tests", "id: probe"):
+        gate = re.search(r"\n\s+if: (.*)\n", job.split(step, 1)[1].split("run: |", 1)[0]).group(1)
+        assert "!cancelled() && steps.build.outcome == 'success'" in gate and "countersigner" not in gate, step
 
     check = (HERE.parents[1] / "scripts" / "check.sh").read_text()
     body = check.split("\njob_ard_demo() {", 1)[1].split("\n}\n", 1)[0]
@@ -102,8 +109,12 @@ def test_ci_and_the_local_check_follow_capsule_anchor_main_and_the_testbed_keeps
     assert 'ARD_COUNTERSIGN_PYTHON="$cpy/bin/python"' in body and "direct_url.json" in body
     assert "LOCAL_WITNESS" not in check and "ANCHOR_REF" not in check
 
+    # the testbed checks out and starts its own pins, never main
     for pin in (testbed.CAPSULE_ANCHOR_PIN, testbed.LOCAL_WITNESS_START_PIN):
         assert re.fullmatch(r"[0-9a-f]{40}", pin)
+    src = (HERE / "testbed.py").read_text()
+    assert '"checkout", "--quiet", "--detach", CAPSULE_ANCHOR_PIN]' in src
+    assert 'f"{LOCAL_WITNESS_START_PIN}:ci/local-witness/start.sh"' in src
 
 
 def test_tau2_live_follows_the_latest_release_for_readers_and_main_for_ci():
