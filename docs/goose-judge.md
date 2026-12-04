@@ -49,9 +49,12 @@ The call is isolated from the person's Goose set-up:
   provider, and every Goose extension switched off (Goose hands extensions to an ACP agent as MCP
   servers).
 - `GOOSE_DISABLE_KEYRING=true`, so Goose never opens the keychain (and never raises its dialog).
-- `GOOSE_MODE=chat`. Goose's default, `auto`, would start Claude Code with `bypassPermissions`.
-- No tools. `GOOSE_MODE=chat` is not enough on its own: `claude-acp` starts Claude Code in plan
-  mode, and Claude Code runs a tool its own permission rules allow (plan mode allows reads) before
+- `GOOSE_MODE=approve`, so `claude-acp` starts Claude Code in its default permission mode. Goose's
+  default, `auto`, would start it with `bypassPermissions`. `chat` starts it in plan mode, whose
+  reminder to write a plan file led the model to answer a tau2-live case with a plan instead of the
+  verdict (5 of 5 runs; 5 of 5 answered with `approve`).
+- No tools. No `GOOSE_MODE` stops them on its own: with `chat`, `claude-acp` started Claude Code in plan
+  mode, and Claude Code ran a tool its own permission rules allowed (plan mode allows reads) before
   Goose sees the call. Goose then prints "Tool call was denied." whatever ran. In a live check
   with Goose 1.59.2, Claude Code read a file outside its folder that way, and the session also
   offered the person's claude.ai connectors (mail, documents) and Claude Code's own session tools.
@@ -112,11 +115,8 @@ says.
 Without `--provider`, `--model` and `--goose-version` the judge runs on the person's own Goose
 configuration, which Goose reads itself through a link from a throwaway `GOOSE_PATH_ROOT` to the
 folder it would read anyway (`GOOSE_PATH_ROOT/config` when that is absolute, else
-`$XDG_CONFIG_HOME/goose`, else `~/.config/goose`); keychain still closed. It runs with
-`GOOSE_MODE=approve`, which starts Claude Code in its default permission mode rather than plan mode:
-in plan mode, Claude Code's reminder to write a plan file led the model to answer a tau2-live case
-with a plan instead of the verdict (5 of 5 runs). The deny-all rule, the preflight and the transcript
-check apply as before, so no tool runs. A pinned call keeps `GOOSE_MODE=chat`, as measured.
+`$XDG_CONFIG_HOME/goose`, else `~/.config/goose`); keychain still closed and
+`GOOSE_MODE=approve`, as for a pinned call.
 Nothing is copied, and the sessions Goose 1.59 records for claude-acp even with `--no-session` land
 under the throwaway root and are deleted with it. Goose may still write to the linked folder, as it
 does whenever the person runs it. It answers only under

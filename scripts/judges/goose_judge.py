@@ -14,7 +14,7 @@ describe {"describe": true[, "mode"]}. Only the transport differs: Goose instead
 Pinned (all three of --provider, --model, --goose-version): the judge answers under the model id
 "goose:<provider>:<model>", and a request naming any other judge_model_id is refused before a call.
 Each call runs Goose in an isolated environment: a fresh GOOSE_PATH_ROOT holding a config written here
-(that provider only, every extension off), GOOSE_DISABLE_KEYRING=true, GOOSE_MODE=chat, only the
+(that provider only, every extension off), GOOSE_DISABLE_KEYRING=true, GOOSE_MODE=approve (GOOSE_MODE), only the
 environment variables in KEPT_ENV from this process plus AGENT_ENV (no provider key, no GOOSE_*
 override, no claude.ai connectors), a working directory holding only a .claude/settings.json that
 denies every Claude Code tool (agent_settings()), the prompt on stdin, one turn. A reply that is a
@@ -68,7 +68,16 @@ GOOSE_EXTENSIONS = ("developer", "computercontroller", "memory", "analyze", "cha
                     "code_execution")
 
 
-# Claude Code's tools. Goose's GOOSE_MODE=chat does not stop them: claude-acp's Claude Code runs a
+# GOOSE_MODE for every call, pinned or experiment. approve: claude-acp starts Claude Code in its default
+# permission mode, not plan mode (Goose v1.59.2 claude_acp.rs mode mapping: chat -> plan). In plan mode
+# Claude Code's reminder asks for a plan file, and on a tau2-live case the model answered with that plan
+# instead of the verdict, 5 runs of 5 (evidencebook-skills#879 hand run); with approve, 5 of 5 answered.
+# Goose's default, auto, would start Claude Code with bypassPermissions. No tool runs in any mode: the
+# deny-all rule, the preflight and the transcript check below are what stop tools.
+GOOSE_MODE = "approve"
+
+
+# Claude Code's tools. Goose's GOOSE_MODE does not stop them (chat, Claude Code's plan mode, did not): claude-acp's Claude Code runs a
 # tool its own permission rules allow (plan mode allows reads) before Goose sees it, and Goose then
 # reports "Tool call was denied." whatever ran (a live check with Goose 1.59.2 read a file outside the
 # working directory). Claude Code reads project settings from its working directory, so the empty
@@ -183,7 +192,7 @@ def isolated_env(root, provider, model, environ=None):
     environ = os.environ if environ is None else environ
     env = {k: environ[k] for k in KEPT_ENV if k in environ}
     env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_PATH_ROOT": str(root), "GOOSE_PROVIDER": provider,
-                "GOOSE_MODEL": model, "GOOSE_MODE": "chat"}, **AGENT_ENV)
+                "GOOSE_MODEL": model, "GOOSE_MODE": GOOSE_MODE}, **AGENT_ENV)
     return env
 
 
@@ -214,12 +223,7 @@ def experiment_env(root, environ=None):
     pathlib.Path(root).mkdir(parents=True, exist_ok=True)
     if source.is_dir():
         (pathlib.Path(root) / "config").symlink_to(source.resolve(), target_is_directory=True)
-    # GOOSE_MODE=approve: claude-acp starts Claude Code in its default permission mode, not plan mode
-    # (Goose's claude_acp.rs mode mapping). In plan mode Claude Code's reminder asks for a plan file, and
-    # on a tau2-live case the model answered with that plan instead of the verdict, 5 runs of 5 with a
-    # fresh root (#879 hand run); in default mode, 3 of 3 answered. No tool runs either way: the deny-all
-    # rule, the preflight and the transcript check are unchanged.
-    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "approve", "GOOSE_PATH_ROOT": str(root)},
+    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": GOOSE_MODE, "GOOSE_PATH_ROOT": str(root)},
                **AGENT_ENV)
     return env
 

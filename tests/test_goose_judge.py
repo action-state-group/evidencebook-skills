@@ -300,7 +300,7 @@ class Judging(FakeGoose):
         for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOSE_ADDITIONAL_CONFIG_FILES"):
             self.assertNotIn(key, call["env"])
         self.assertEqual((call["env"]["GOOSE_PROVIDER"], call["env"]["GOOSE_MODEL"], call["env"]["GOOSE_MODE"],
-                          call["env"]["GOOSE_DISABLE_KEYRING"]), ("claude-acp", "claude-sonnet-5-5", "chat", "true"))
+                          call["env"]["GOOSE_DISABLE_KEYRING"]), ("claude-acp", "claude-sonnet-5-5", "approve", "true"))
         config = json.loads(call["config"])
         self.assertEqual(config["active_provider"], "claude-acp")
         self.assertTrue(all(not e["enabled"] for e in config["extensions"].values()))
@@ -460,6 +460,14 @@ class Experiment(FakeGoose):
             self.assertEqual(seen["env"]["GOOSE_MODE"], "approve")
         self.assertEqual(pre["settings"], goose_judge.agent_settings())
         self.assertIn(".claude", call["cwd_files"])
+
+    def test_a_pinned_call_also_runs_claude_code_outside_plan_mode(self):
+        code, _, err = self.run_judge(self.batch())
+        self.assertEqual(code, 0, err)
+        [call] = self.calls()
+        [pre] = self.preflights()
+        self.assertEqual((pre["env"]["GOOSE_MODE"], call["env"]["GOOSE_MODE"]), ("approve", "approve"))
+        self.assertEqual(goose_judge.GOOSE_MODE, "approve")
 
     def test_the_link_goes_to_the_folder_goose_would_read_and_nothing_is_copied(self):
         person = self.person()
