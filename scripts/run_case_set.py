@@ -717,20 +717,29 @@ _OTHER_BOOK_REFUSALS = (
 )
 
 
-# A file the build could not read is never one of those refusals, whatever its path spells
-# (capsule-cli cli/seal.go InputFileError, and Go's own open errors).
-_FILE_ERRORS = re.compile(r"input file not found: |cannot read input file: |no such file or directory|permission denied")
+# A file the build could not read is never one of those refusals, whatever its path spells: a diagnostic that
+# starts as capsule-cli's InputFileError (cli/seal.go) or as Go's open error does.
+_FILE_ERROR = re.compile(r"(?:input file not found: |cannot read input file: |(?:--[\w-]+: )?open \S)")
+
+
+def _diagnostics(message):
+    """capsulectl's error lines in `message`, each without the `<name>: ` capsulectl puts before it (capsule-cli
+    cli/narration.go exitTo) and the first without capsulectl_calls.run's `capsulectl ... exited N: `."""
+    text = re.sub(r"\Acapsulectl .*? exited -?\d+: ", "", message)
+    return [re.sub(r"\A[\w.-]+: ", "", line) for line in text.splitlines()]
 
 
 def other_book_refusal(message):
     """(whether `message` holds one of capsulectl's refusals above, the book the build wrote into when the
-    refusal names it, else None)."""
-    if _FILE_ERRORS.search(message):
+    refusal names it, else None). A file error anywhere means it does not."""
+    lines = _diagnostics(message)
+    if any(_FILE_ERROR.match(line) for line in lines):
         return False, None
-    for pattern in _OTHER_BOOK_REFUSALS:
-        found = pattern.search(message)
-        if found:
-            return True, found.groupdict().get("book")
+    for line in lines:
+        for pattern in _OTHER_BOOK_REFUSALS:
+            found = pattern.search(line)
+            if found:
+                return True, found.groupdict().get("book")
     return False, None
 
 

@@ -1224,8 +1224,13 @@ class OtherBookRefusal(unittest.TestCase):
             "the Result is refused: claims[3] cites ab12cd34..., which names no record among the records supplied; "
             "its kind cannot be read": (True, None),
         }
+        # A claim id may say anything, a file error's words too: the refusal is still recognized.
+        cases['claim 2026-12-02::permission denied: no such file or directory cites ab12 as evidence, which is not '
+              'in this book (neither a published capsule nor a record id)'] = (True, None)
         for message, want in cases.items():
-            self.assertEqual(run_case_set.other_book_refusal("capsulectl book exited 2: " + message), want, message)
+            for lead in ("", "capsulectl: "):  # as capsulectl prints it (capsule-cli cli/narration.go exitTo)
+                self.assertEqual(run_case_set.other_book_refusal("capsulectl book exited 2: " + lead + message), want,
+                                 message)
 
     def test_other_errors_are_not(self):
         for message in ("--plan: open /tmp/which is not in this book/plan.json: no such file or directory",
@@ -1233,6 +1238,10 @@ class OtherBookRefusal(unittest.TestCase):
                         "(neither a published capsule nor a record id)/plan.json",
                         "cannot read input file: /tmp/cites ab12cd34..., which names no record among the records "
                         "supplied/plan.json",
+                        "capsulectl book exited 2: capsulectl: open /tmp/--plan reads book \"a\", but this profile's "
+                        "book is \"b\"/plan.json: permission denied",
+                        "capsulectl book exited 2: capsulectl: --plan: open /tmp/claim c1 cites ab as evidence, which "
+                        "is not in this book (neither a published capsule nor a record id): no such file or directory",
                         "claims[0]: the headline does not recompute", ""):
             self.assertEqual(run_case_set.other_book_refusal(message), (False, None), message)
 
