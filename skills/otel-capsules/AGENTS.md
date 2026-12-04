@@ -69,7 +69,7 @@ compares them, with what each record proves and does not prove; the
 claims agent. In short:
 
 - **N, native `seal()`**: your code seals the decision and each effect where they happen, inside the open
-  span. The only option whose records hold what was decided.
+  span. The only option whose records commit to what was decided (by its digest).
 - **1, span exporter**: one `CapsuleOTelSpanExporter` on the `TracerProvider` seals each effect span as it
   ends. No change to the app's logic.
 - **2, OTLP backfill**: `seal_otlp_file` seals the effect spans of a Collector `file` export after the fact.
@@ -213,8 +213,9 @@ its `import_batch`.
 ### Option 3: seal the export file's digest
 
 Follow its quickstart README in capsule-examples `otel/3-export-digest` and the options page. Its record
-carries the file's name and SHA-256 and no OpenTelemetry block; verify it by recomputing the file's SHA-256,
-as `sh otel/run.sh 3` does.
+commits, by digest, to the file's name and SHA-256 and carries no OpenTelemetry block; verify it by
+recomputing the file's SHA-256 and passing the same input to `verify_input_digest`, as `sh otel/run.sh 3`
+does.
 
 ## Step 4: verify what was sealed
 

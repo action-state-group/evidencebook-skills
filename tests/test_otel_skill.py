@@ -21,13 +21,12 @@ _ON = r"""\s*['"]?\s*[=:]\s*['"]?\s*(?:true|1|yes|on|span_only|event_only|span_a
 ENABLING = (
     re.compile(r"CAPTURE_MESSAGE_CONTENT" + _ON, re.I),
     re.compile(r"capture_(?:message_)?content" + _ON, re.I),
-    re.compile(r"clear_trace_context\s*=\s*(?!False\b|0\b|None\b)\w"),
+    re.compile(r"clear_trace_context\s*=\s*(?!False\b)"),
     re.compile(r"admit_conditional\s*=\s*(?!frozenset\(\s*\))[^\s,)]"),
 )
-# GenAI content attributes and events: no code an agent copies may read or seal them.
-CONTENT_NAMES = re.compile(
-    r"gen_ai\.[a-z_.]*(?:prompt|completion|messages|instructions|arguments|result|definitions|query\.text"
-    r"|content)\b")
+# No code an agent copies names a GenAI attribute at all: the content ones (messages, instructions, tool
+# arguments and results, retrieval documents, memory records and those to come) are not a closed list.
+CONTENT_NAMES = re.compile(r"gen_ai\.[a-z]")
 
 RULES = (
     "Never turn on content capture.",
@@ -67,7 +66,8 @@ class DigestOnly(unittest.TestCase):
                      "OpenAIInstrumentor(capture_content=True)",
                      "CapsuleOTelSpanExporter(clear_trace_context=True)",
                      "seal_otlp_file(path, admit_conditional=frozenset({'gen_ai.agent.id'}))",
-                     '{"capture_content": true}', "CapsuleOTelSpanExporter(clear_trace_context=1)"):
+                     '{"capture_content": true}', "CapsuleOTelSpanExporter(clear_trace_context=1)",
+                     "build_otel_block(name, clear_trace_context=(True))", 'clear_trace_context="yes"'):
             self.assertEqual(enabling_lines(line), [line], line)
         for line in ("leave `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` as it is",
                      "CAPTURE_MESSAGE_CONTENT=false", "admit_conditional=frozenset()",
@@ -76,7 +76,9 @@ class DigestOnly(unittest.TestCase):
         self.assertTrue(code_naming_content("```python\nseal(span.attributes['gen_ai.input.messages'])\n```\n"))
         self.assertTrue(code_naming_content("```python\nq = attrs['gen_ai.retrieval.query.text']\n```\n"))
         self.assertFalse(code_naming_content("```python\nseal(decision)\n```\n"))
-        self.assertFalse(code_naming_content("```python\nattrs['gen_ai.operation.name']\n```\n"))
+        self.assertTrue(code_naming_content("```python\nseal(attrs['gen_ai.retrieval.documents'])\n```\n"))
+        self.assertTrue(code_naming_content("```python\nseal(attrs['gen_ai.memory.records'])\n```\n"))
+        self.assertFalse(code_naming_content("The span's `gen_ai.operation.name` is outside a code block.\n"))
 
 
 if __name__ == "__main__":
