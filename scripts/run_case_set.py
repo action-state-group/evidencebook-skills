@@ -299,9 +299,8 @@ def run_report_spec(args, work):
     """The no-judge path end to end; returns what main() logs."""
     spec = report_spec.load_spec(args.spec)
     check_spec_reads_a_case_set(spec)
-    before = window_now(args.capsulectl, args.profile)
+    before_seal = window_now(args.capsulectl, args.profile)
     final, records, conversations = collect_conversations(args.capsulectl, args)
-    sealed_in = sealed_window(before, window_now(args.capsulectl, args.profile))
     document, group = build_spec_document(spec, args, final, records, conversations)
     log = {"case_set": final["set"], "cases": len(records), "metrics": group["metrics"],
            **({"not_evaluable": group["not_evaluable"]} if group.get("not_evaluable") else {}),
@@ -311,7 +310,7 @@ def run_report_spec(args, work):
     result.write_text(json.dumps(document, indent=2))
     card = args.card or (spec.get("presentation") or {}).get("card") or "outcome"
     log.update(publish_report(args.capsulectl, args, result, None, card, work, args.out / "report.html",
-                              sealed_in=sealed_in))
+                              window_before_seal=before_seal))
     return log
 
 
@@ -707,30 +706,39 @@ def wire(args, spec_path, document, work):
     return sealed, candidate, args.card or json.loads(done.stdout)["card"]
 
 
-# capsulectl's refusals of a Result, or its calendar plan, that names a book other than the one the build writes
-# into (evidencebook capsulectl/internal/book/resultbuild.go resolveResultCitations, resultplan.go).
-_OTHER_BOOK_REFUSALS = ("which is not in this book", "--plan reads book")
+# capsulectl's refusals of a Result that cites, or a calendar plan that reads, what the book `book result build`
+# writes into does not hold: evidencebook capsulectl/internal/book/resultbuild.go (resolveResultCitations),
+# resultplan.go (the plan's book; it names the book written into), and the calibration gate the build runs
+# (agent-action-capsule go/evidenceresult/rules.go).
+_OTHER_BOOK_REFUSALS = (
+    re.compile(r"cites \S+ as .+?, which is not in this book \(neither a published capsule nor a record id\)"),
+    re.compile(r'--plan reads book "[^"]*", but this profile\'s book is "(?P<book>[^"]*)"'),
+    re.compile(r"cites \S+, which names no record among the records supplied"),
+)
+
+
+def other_book_refusal(message):
+    """(whether `message` holds one of capsulectl's refusals above, the book the build wrote into when the
+    refusal names it, else None)."""
+    for pattern in _OTHER_BOOK_REFUSALS:
+        found = pattern.search(message)
+        if found:
+            return True, found.groupdict().get("book")
+    return False, None
 
 
 def window_now(ctl, profile):
-    """The profile's newest window (calendar_rows.current_book), or None when there is none or it cannot be read:
-    this read only names a window roll (#864), so it never stops a run that would otherwise go on."""
+    """The profile's newest window (calendar_rows.current_book), or None when the store has none or it cannot be
+    read: this read only names a window roll (#864), so it never stops a run that would otherwise go on."""
     try:
         return calendar_rows.current_book(ctl, profile)
-    except EvidenceUnavailable:
+    except (EvidenceUnavailable, OSError):
         return None
 
 
-def sealed_window(before, after):
-    """The window the case set was sealed in, `before` and `after` being the newest window read on either side of
-    the seal: windows only move forward, so it is known when the two agree. None when they differ (another
-    write, or the seal itself, opened a new window meanwhile) or the store is not split by window."""
-    return after if before is not None and before == after else None
-
-
-def publish_report(ctl, args, result_path, presentation, card, work, out, plan=None, sealed_in=None):
-    """Step 5: Result, checkpoint, one bundle, its check, the page, the third-party check. `sealed_in` is the
-    window the case set was sealed in (sealed_window), when known."""
+def publish_report(ctl, args, result_path, presentation, card, work, out, plan=None, window_before_seal=None):
+    """Step 5: Result, checkpoint, one bundle, its check, the page, the third-party check. `window_before_seal` is
+    the profile's newest window read just before the case set was sealed (window_now), if any."""
     sealed = work / "result-sealed.json"
     # capsulectl will not write over a file an earlier run left (`disclose` and `report build` refuse with
     # an unreadable "operation failed"), so each output of this run starts from none.
@@ -741,17 +749,19 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
                     "--out", str(sealed), *(["--plan", str(plan)] if plan else []))
     except EvidenceUnavailable as e:
         # The build writes into the current window and resolves the Result's citations and its plan there only.
-        # When the window rolled since the seal, by an earlier write or by the build's own first write (a writing
-        # open opens the current window, evidencebook capsulectl/internal/book/window.go), the case set is in the
-        # earlier window's book: name that, so the operator reruns (#864). Any other failure is raised unchanged.
-        now = window_now(ctl, args.profile) if sealed_in else None
-        if now is None or now == sealed_in or not any(r in str(e) for r in _OTHER_BOOK_REFUSALS):
+        # When the window rolled since the seal, by any write or by the build's own first write (a writing open
+        # opens the current window, evidencebook capsulectl/internal/book/window.go), what the run sealed and read
+        # is in an earlier window's book: name that, so the operator reruns (#864). The window read before the
+        # seal is the earliest the set can be in (windows only move forward). Any other failure is raised as it was.
+        refused, built_in = other_book_refusal(str(e))
+        now = (built_in or window_now(ctl, args.profile)) if refused and window_before_seal else None
+        if now is None or now == window_before_seal:
             raise
         raise EvidenceUnavailable(
-            f"the store's window rolled between the case set seal and the Result build: the case set was sealed in "
-            f"window {sealed_in}, and `book result build` writes into window {now}, whose book does not hold it, so "
-            f"this run built no Result and no page. Rerun scripts/run_case_set.py: it seals the case set again in "
-            f"the current window. capsulectl said: {e}") from e
+            f"the store's window rolled during this run: it was {window_before_seal} before the case set was sealed, "
+            f"and `book result build` writes into {now}, whose book does not hold the case set and the records this "
+            f"run read before the roll, so this run built no Result and no page. Rerun scripts/run_case_set.py: it "
+            f"seals the case set again in the current window. capsulectl said: {e}") from e
     record_id = built.get("record_id")
     if not record_id:
         raise EvidenceUnavailable("book result build printed no record_id")
@@ -872,9 +882,8 @@ def main(argv):
             return 0
         spec = json.loads(args.spec.read_text())
         with shelf_lock(args.profile):  # no other run judges these books between our read and our publish
-            before = window_now(args.capsulectl, args.profile)
+            before_seal = window_now(args.capsulectl, args.profile)
             final, records, bodies, pin, pin_input, days, sealed, conversations = collect(args.capsulectl, args, spec, work)
-            sealed_in = sealed_window(before, window_now(args.capsulectl, args.profile))
         log.update(case_set=final["set"], cases=len(records), judge_pin_digest=pin, reports_new=sealed)
         document, skipped, report_of = build_document(spec, args, final, records, bodies, pin, pin_input)
         log["cases_skipped"] = skipped
@@ -900,7 +909,7 @@ def main(argv):
         log["human_regrades"] = document["x-human-regrades"]["state"]
         result_path, presentation, card = wire(args, args.spec, document, work)
         log.update(publish_report(args.capsulectl, args, result_path, presentation, card or "outcome", work,
-                                  args.out / "report.html", plan, sealed_in=sealed_in))
+                                  args.out / "report.html", plan, window_before_seal=before_seal))
     except (EvidenceUnavailable, RollupError, report_spec.ReportSpecError, KeyError, TypeError) as e:
         log["evidence_unavailable"] = str(e) if not isinstance(e, (KeyError, TypeError)) else f"malformed input: missing or mistyped {e}"
         # This run built no page. Say so, and which page (if any) is still in --out from an earlier run, so
