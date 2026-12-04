@@ -12,7 +12,8 @@ Compiled per pack by `pack_compile.py` from the `pack-source.yaml` that `outcome
 compiler specialises, not something a customer edits by hand. Runs weekly, and
 **pauses for the rater the user designates** — it is the one point in the whole cron contract
 that waits on a rater, and that rater's ratings are the approval. Who rates is the user's
-responsibility, not this skill's. This skill never fills a rating in on the rater's behalf, never infers a rating from a timeout, and never proceeds past the sample
+responsibility, not this skill's; the word "expert" in the skill's name is historical, and the
+rater's qualification is the user's to state. This skill never fills a rating in on the rater's behalf, never infers a rating from a timeout, and never proceeds past the sample
 with fewer ratings than were drawn without reporting the shortfall.
 
 Runnable with `capsulectl` built from `capsule-cli` main and its `capsulectl-book` plugin, over the
@@ -110,7 +111,9 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
 - Present the packet to the rater the user designates (who rates is the user's responsibility);
   record their rating (`met`, `not_met`,
   `not_evaluable`, or `out_of_scope` when the contract allows it) as `human-rating/v1`
-  (epistemic type `human_report`, the designated rater's report; `blind: true`), whose `case` cites the
+  (epistemic type `human_report`, which AAC's judge record family defines as asserted by a
+  human: when the user's designated rater is not a person, the record still says `human_report`, and
+  the report that cites it states who or what rated; `blind: true`), whose `case` cites the
   `clause-report/v1` Capsule it audits (`citation_purpose: rated_case`, the report's
   digest), via `publish`. The ratings file is `[{packet_id, rating, rated_at, rater_ref?}]`, one
   entry per packet; a `packet_id` outside this sample is refused. `rated_at` is when the rater

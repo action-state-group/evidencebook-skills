@@ -44,7 +44,9 @@ is the user's responsibility, not this tool's: the tool records the ratings that
 The grader rates blind to the judge's verdict, and no rating is filled in from a timeout. Each
 report states in its text the grader's role and what the user says qualifies them for that pack
 (for example, "airline support lead" or "EU AI Act counsel"). A `human-rating/v1` names the
-rater only by an opaque `rater_ref`, never a name; no sealed record carries the role or the
+rater only by an opaque `rater_ref`, never a name, and its epistemic type is always
+`human_report`, which AAC defines as asserted by a human: when the designated rater is not a
+person, the report says who or what rated. No sealed record carries the role or the
 qualification yet (see [Not yet run](#not-yet-run)).
 
 The grader receives the packets directory and nothing else. A packet carries the case and
