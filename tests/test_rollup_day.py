@@ -1292,7 +1292,8 @@ class RecoveryAfterThePackBump(unittest.TestCase):
         self.assertEqual(argv[argv.index("--spec") + 1], str(self.current_spec))
         self.assertEqual(argv[argv.index("--date") + 1], self.DAY)
 
-        self._run_daily([*argv[:2], sys.executable, *argv[3:]])
+        rerun_reports = set(self._run_daily([*argv[:2], sys.executable, *argv[3:]])["reports"])
+        self.assertFalse(rerun_reports & old_reports)
         summary = self._rollup(self.tmp / "second", self.current_spec)
         self.assertEqual((summary["reports_skipped"], summary["rerun"], summary["cases_conflicting"]), ([], [], []))
         self.assertEqual((summary["cases_judged"], summary["cases_complete"]), (1, 1))
@@ -1301,7 +1302,7 @@ class RecoveryAfterThePackBump(unittest.TestCase):
         RESULT_SCHEMA.validate(doc)
         claim = next(c for c in doc["claims"] if c["requirement_ref"] == self.ART50)
         self.assertTrue(claim["evidence"])
-        self.assertNotIn(claim["evidence"][0]["digest"], old_reports)
+        self.assertIn(claim["evidence"][0]["digest"], rerun_reports)
 
 
 class RerunCommands(unittest.TestCase):
