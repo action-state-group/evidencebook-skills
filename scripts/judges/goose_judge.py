@@ -99,23 +99,48 @@ def transcript_dirs(cwd):
 
 
 def tools_that_ran(dirs):
-    """The tools the session ran with a result that was not an error, read from its own transcript."""
-    ran, names = [], {}
+    """(tools, readable): every tool the session asked for or got a result from, read from its own
+    transcript, and whether the transcript held a readable assistant turn at all. A tool use with no
+    result counts (the transcript may have stopped before the result was written), and so does a
+    result, error or not."""
+    ran, used, readable = [], set(), False
     for folder in dirs:
         for path in sorted(folder.glob("*.jsonl")):
             for line in path.read_text().splitlines():
                 try:
-                    content = (json.loads(line).get("message") or {}).get("content")
+                    message = json.loads(line).get("message") or {}
+                    content = message.get("content")
                 except (json.JSONDecodeError, AttributeError):
                     continue
+                readable = readable or (message.get("role") == "assistant" and isinstance(content, list))
                 for part in content if isinstance(content, list) else []:
-                    if not isinstance(part, dict):
-                        continue
-                    if part.get("type") == "tool_use":
-                        names[part.get("id")] = part.get("name")
-                    elif part.get("type") == "tool_result" and not part.get("is_error"):
-                        ran.append(names.get(part.get("tool_use_id"), "?"))
-    return ran
+                    if isinstance(part, dict) and part.get("type") == "tool_use":
+                        ran.append(part.get("name") or "?")
+                        used.add(part.get("id"))
+                    elif isinstance(part, dict) and part.get("type") == "tool_result" \
+                            and part.get("tool_use_id") not in used:
+                        ran.append("tool_result")
+    return ran, readable
+
+
+MANAGED_SETTINGS = ("/Library/Application Support/ClaudeCode/managed-settings.json",
+                    "/etc/claude-code/managed-settings.json")
+
+
+def require_project_rules():
+    """Refuse before any call when Claude Code's managed settings make it ignore project permission rules
+    (allowManagedPermissionRulesOnly), the one way the deny-all rule in agent_settings() stops applying."""
+    for path in MANAGED_SETTINGS:
+        try:
+            managed = json.loads(pathlib.Path(path).read_text())
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as e:
+            raise JudgeError(f"cannot read Claude Code's managed settings {path}: {e}; refusing before any call")
+        if (managed.get("permissions") or {}).get("allowManagedPermissionRulesOnly") or \
+                managed.get("allowManagedPermissionRulesOnly"):
+            raise JudgeError(f"{path} sets allowManagedPermissionRulesOnly: Claude Code would ignore the judge's "
+                             "deny-all rule; refusing before any call")
 
 
 def agent_settings():
@@ -283,6 +308,7 @@ class Goose:
 
     def call(self, prompt):
         """One judging call, after the preflight; returns (the parsed answer object, this call's usage)."""
+        require_project_rules()
         self.preflight()
         msg, doc = self.run(prompt)
         return answer_text(msg), usage(doc, msg, prompt)
@@ -316,13 +342,13 @@ class Goose:
             finally:
                 # The session's own record of what it did; then removed, as it holds the evidence.
                 dirs = transcript_dirs(cwd)
-                ran = tools_that_ran(dirs)
+                ran, readable = tools_that_ran(dirs)
                 for folder in dirs:
                     shutil.rmtree(folder, ignore_errors=True)
         if ran:
             raise JudgeError(f"the judge session ran tools {sorted(set(ran))}; its answer is refused")
-        if self.pinned and not dirs:
-            raise JudgeError("no session transcript to check for tool use; refusing the answer")
+        if self.pinned and not readable:
+            raise JudgeError("no readable session transcript to check for tool use; refusing the answer")
         msg = last_assistant(doc)
         if self.pinned:
             check_inference(msg, self.provider, self.model)

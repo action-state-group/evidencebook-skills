@@ -38,10 +38,17 @@ if ctl.get("projects"):
     folder = os.path.join(ctl["projects"], re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
     os.makedirs(folder, exist_ok=True)
     entries = [{{"message": {{"role": "assistant", "content": [{{"type": "text", "text": "x"}}]}}}}]
-    if ctl.get("ran_tool") and not prompt.startswith("Do not call any tool."):
+    judging = not prompt.startswith("Do not call any tool.")
+    if ctl.get("ran_tool") and judging:
         entries += [{{"message": {{"role": "assistant", "content": [{{"type": "tool_use", "id": "t1", "name": "Read"}}]}}}},
                     {{"message": {{"role": "user", "content": [{{"type": "tool_result", "tool_use_id": "t1", "content": "x"}}]}}}}]
-    open(os.path.join(folder, "s.jsonl"), "w").write("\n".join(json.dumps(e) for e in entries) + "\n")
+    if ctl.get("asked_tool") and judging:  # a tool use whose result was never written
+        entries += [{{"message": {{"role": "assistant", "content": [{{"type": "tool_use", "id": "t1", "name": "Bash"}}]}}}}]
+    body = "\n".join(json.dumps(e) for e in entries) + "\n"
+    if ctl.get("transcript") == "malformed" and judging:
+        body = "{{not json\n"
+    if ctl.get("transcript") != "empty" or not judging:
+        open(os.path.join(folder, "s.jsonl"), "w").write(body)
 root = os.environ.get("GOOSE_PATH_ROOT")
 settings = os.path.join(os.getcwd(), ".claude", "settings.json")
 if prompt.startswith("Do not call any tool."):
@@ -168,11 +175,35 @@ class Describe(FakeGoose):
         self.assertIn("ran tools ['Read']", err)
         self.assertEqual(list(self.projects.iterdir()), [], "the transcript holding the evidence is removed")
 
+    def test_a_tool_use_with_no_result_is_refused(self):
+        self.set(asked_tool=True)
+        code, _, err = self.run_judge(self.batch())
+        self.assertEqual(code, 1)
+        self.assertIn("ran tools ['Bash']", err)
+
+    def test_an_empty_or_unreadable_transcript_is_not_a_clean_one(self):
+        for kind in ("empty", "malformed"):
+            self.set(transcript=kind)
+            code, _, err = self.run_judge(self.batch())
+            self.assertEqual(code, 1, kind)
+            self.assertIn("no readable session transcript", err, kind)
+
+    def test_managed_settings_that_ignore_project_rules_are_refused_before_any_call(self):
+        managed = self.tmp / "managed-settings.json"
+        with mock.patch.object(goose_judge, "MANAGED_SETTINGS", (str(managed), str(self.tmp / "absent.json"))):
+            goose_judge.require_project_rules()
+            managed.write_text(json.dumps({"permissions": {"allowManagedPermissionRulesOnly": True}}))
+            with self.assertRaisesRegex(cli_judge.JudgeError, "allowManagedPermissionRulesOnly"):
+                goose_judge.require_project_rules()
+            managed.write_text("{not json")
+            with self.assertRaisesRegex(cli_judge.JudgeError, "cannot read"):
+                goose_judge.require_project_rules()
+
     def test_with_no_transcript_to_check_a_pinned_answer_is_refused(self):
         self.set(projects=None)
         code, _, err = self.run_judge(self.batch())
         self.assertEqual(code, 1)
-        self.assertIn("no session transcript", err)
+        self.assertIn("no readable session transcript", err)
 
     def test_a_pinned_provider_whose_session_cannot_be_checked_is_refused(self):
         code, _, err = self.run_judge(self.batch(judge_model_id="goose:chatgpt_codex:gpt-x"),
