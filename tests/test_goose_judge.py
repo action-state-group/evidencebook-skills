@@ -419,10 +419,11 @@ class Experiment(FakeGoose):
         [call] = self.calls()
         self.assertEqual((call["env"]["GOOSE_DISABLE_KEYRING"], call["env"]["GOOSE_MODE"]), ("true", "chat"))
 
-    def test_an_experiment_runs_on_a_copy_of_the_persons_config_and_leaves_no_session_in_it(self):
+    def test_an_experiment_reads_the_persons_config_and_leaves_no_session_in_it(self):
         person = self.tmp / "person-goose"
         (person / "config").mkdir(parents=True)
         (person / "config" / "config.yaml").write_text("GOOSE_PROVIDER: claude-acp\n")
+        (person / "config" / "secrets.yaml").write_text("KEY: s3cret\n")
         env = dict(os.environ, GOOSE_PATH_ROOT=str(person))
         code, _, err = self.run_judge(self.batch(judge_model_id=goose_judge.EXPERIMENT_MODEL_ID), args=[], env=env)
         self.assertEqual(code, 0, err)
@@ -434,7 +435,27 @@ class Experiment(FakeGoose):
             self.assertNotEqual(root, person)
             self.assertFalse(root.exists(), "the throwaway root, with its sessions, is removed")
         self.assertEqual(sorted(str(f.relative_to(person)) for f in person.rglob("*")),
-                         ["config", "config/config.yaml"], "nothing is added to the person's own Goose")
+                         ["config", "config/config.yaml", "config/secrets.yaml"],
+                         "nothing is added to or removed from the person's own Goose")
+        self.assertEqual((person / "config" / "secrets.yaml").read_text(), "KEY: s3cret\n")
+
+    def test_an_experiment_never_copies_the_persons_config_or_its_secrets(self):
+        person = self.tmp / "person-goose"
+        (person / "config").mkdir(parents=True)
+        (person / "config" / "secrets.yaml").write_text("KEY: s3cret\n")
+        root = self.tmp / "throwaway"
+        env = goose_judge.experiment_env(root, {"HOME": "/nowhere", "GOOSE_PATH_ROOT": str(person)})
+        self.assertEqual(env["GOOSE_PATH_ROOT"], str(root))
+        self.assertTrue((root / "config").is_symlink())
+        self.assertEqual((root / "config").resolve(), (person / "config").resolve())
+        shutil.rmtree(root)
+        self.assertEqual((person / "config" / "secrets.yaml").read_text(), "KEY: s3cret\n")
+
+    def test_an_experiment_without_a_person_config_starts_from_an_empty_root(self):
+        root = self.tmp / "throwaway"
+        env = goose_judge.experiment_env(root, {"HOME": str(self.tmp / "no-home")})
+        self.assertEqual(env["GOOSE_PATH_ROOT"], str(root))
+        self.assertFalse((root / "config").exists())
 
     def test_an_experiment_finds_the_persons_config_at_goose_default_without_a_root(self):
         self.assertEqual(goose_judge.person_goose_config({"HOME": "/h"}), pathlib.Path("/h/.config/goose"))

@@ -196,14 +196,17 @@ def person_goose_config(environ=None):
 
 
 def experiment_env(root, environ=None):
-    """An experiment call runs on a copy of the person's own Goose configuration in a throwaway
+    """An experiment call reads the person's own Goose configuration through a symlink from a throwaway
     GOOSE_PATH_ROOT, and never opens the keychain. Goose 1.59 records a claude-acp session even with
-    --no-session, so without the copy every preflight and judging call would leave a session in the
-    person's own Goose (seen in the evidencebook-skills#879 hand run)."""
+    --no-session, so on the person's own root every preflight and judging call would leave a session
+    there (seen in the evidencebook-skills#879 hand run); here the sessions land under the throwaway
+    root, which the caller deletes. A link, not a copy: no credential file (secrets.yaml) is ever
+    duplicated, and shutil.rmtree removes a link without following it."""
     env = dict(os.environ if environ is None else environ)
     source = person_goose_config(env)
     if source.is_dir():
-        shutil.copytree(source, pathlib.Path(root) / "config", symlinks=True)
+        pathlib.Path(root).mkdir(parents=True, exist_ok=True)
+        (pathlib.Path(root) / "config").symlink_to(source.resolve(), target_is_directory=True)
     env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat", "GOOSE_PATH_ROOT": str(root)}, **AGENT_ENV)
     return env
 
