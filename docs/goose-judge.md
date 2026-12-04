@@ -137,6 +137,11 @@ per case; see its docstring). The measured run and its numbers are in
   Managed policy has many sources (`managed-settings.json`, its `managed-settings.d/` drop-ins, the
   device-management preference files), so the judge does not read them: it refuses to run on a host
   where any of them exists (`MANAGED_POLICY_PATHS`), and such a host is out of scope.
+- **An account with server-managed policy.** Claude Code can also fetch an organisation's policy
+  from the server through the signed-in account, with no local file. A judge account with
+  server-managed Claude Code policy is out of scope. There, the preflight before every judging call
+  (which runs on the same account, so under the same policy) and the transcript check refuse any
+  tool use, the latter only after the call.
 - **A check inside the judging session before the evidence is sent.** Goose offers none: the
   preflight runs in another session, and the transcript check comes after the call.
 - **The agent's own context.** `claude-acp` runs Claude Code, which still loads the person's own
