@@ -421,8 +421,8 @@ judge's verdicts.
 **What they send back.** One JSON file, with one entry for every packet, each
 with the time they rated it:
 `[{"packet_id": "...", "rating": "met", "rated_at": "2026-12-04T14:05:00-06:00"}, ...]`.
-`rated_at` is an RFC 3339 time with its UTC offset (or `Z` for UTC); it is
-sealed as given, and the run refuses one before the packets were written or in
+`rated_at` is an RFC 3339 time with its UTC offset (or `Z` for UTC), in whole
+seconds or with at most six digits after the point; it is sealed as given, and the run refuses one before the packets were written or in
 the future. A packet whose conversation and materials do not let them tell is
 rated `not_evaluable`, not left out. Save the file as `./eu-ratings.json` and
 check that it rates every packet before you go on:
@@ -485,7 +485,7 @@ the week's judged claims and the person's re-grade of the report it rests on,
 and the week's sealed Result cites the re-grades as calibration claims. The
 month, sealed before any rating, states `"state": "none"`.
 
-The calendar draws a re-grade on the day it was rated, and only one where
+The calendar draws a re-grade on the UTC day it was rated, and only one where
 both the person and the judge said met or not met. Ratings given now fall
 long after November 2025, outside this page's calendar, so the page draws
 none; `./eu-week/run.json` counts them under `adjudication_rows`
