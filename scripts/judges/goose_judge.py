@@ -188,26 +188,54 @@ def isolated_env(root, provider, model, environ=None):
 
 
 def person_goose_config(environ=None):
-    """The person's own Goose config folder: under GOOSE_PATH_ROOT when set, else Goose's default."""
+    """The person's own Goose config folder, found as Goose 1.59.2 finds it (crates/goose/src/config/
+    paths.rs): GOOSE_PATH_ROOT/config when that is an absolute path (a relative one is ignored), else
+    the XDG config folder, $XDG_CONFIG_HOME/goose when that is absolute, else ~/.config/goose."""
     env = os.environ if environ is None else environ
-    if env.get("GOOSE_PATH_ROOT"):
-        return pathlib.Path(env["GOOSE_PATH_ROOT"]) / "config"
+    root = env.get("GOOSE_PATH_ROOT")
+    if root and os.path.isabs(root):
+        return pathlib.Path(root) / "config"
+    xdg = env.get("XDG_CONFIG_HOME")
+    if xdg and os.path.isabs(xdg):
+        return pathlib.Path(xdg) / "goose"
     return pathlib.Path(env.get("HOME") or pathlib.Path.home()) / ".config" / "goose"
 
 
+def person_goose_choice(environ=None):
+    """The provider and model the person's own Goose would use: GOOSE_PROVIDER and GOOSE_MODEL from the
+    environment, else the top-level keys of their config.yaml. Only these two values are read."""
+    env = os.environ if environ is None else environ
+    found = {}
+    config = person_goose_config(env) / "config.yaml"
+    if config.is_file():
+        for line in config.read_text(errors="replace").splitlines():
+            m = re.match(r"^(GOOSE_PROVIDER|GOOSE_MODEL)\s*:\s*(.*?)\s*$", line)
+            if m:
+                found[m.group(1)] = m.group(2).strip("'\"")
+    provider = env.get("GOOSE_PROVIDER") or found.get("GOOSE_PROVIDER")
+    model = env.get("GOOSE_MODEL") or found.get("GOOSE_MODEL")
+    return provider or None, model or None
+
+
 def experiment_env(root, environ=None):
-    """An experiment call reads the person's own Goose configuration through a symlink from a throwaway
-    GOOSE_PATH_ROOT, and never opens the keychain. Goose 1.59 records a claude-acp session even with
-    --no-session, so on the person's own root every preflight and judging call would leave a session
-    there (seen in the evidencebook-skills#879 hand run); here the sessions land under the throwaway
-    root, which the caller deletes. A link, not a copy: no credential file (secrets.yaml) is ever
-    duplicated, and shutil.rmtree removes a link without following it."""
+    """An experiment call runs on the person's own provider and model, in a throwaway GOOSE_PATH_ROOT
+    whose config the judge writes as for a pinned call, and never opens the keychain. Nothing of the
+    person's Goose folder is copied, linked or written: Goose 1.59 records a claude-acp session even with
+    --no-session (seen in the evidencebook-skills#879 hand run), and here it lands in the throwaway root,
+    which the caller deletes. The rest of the environment is kept, so a key the person passes there
+    still reaches their provider; a credential Goose keeps in its own files does not."""
     env = dict(os.environ if environ is None else environ)
-    source = person_goose_config(env)
-    if source.is_dir():
-        pathlib.Path(root).mkdir(parents=True, exist_ok=True)
-        (pathlib.Path(root) / "config").symlink_to(source.resolve(), target_is_directory=True)
-    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat", "GOOSE_PATH_ROOT": str(root)}, **AGENT_ENV)
+    provider, model = person_goose_choice(env)
+    if not provider:
+        raise JudgeError(f"no Goose provider is configured (GOOSE_PROVIDER, or {person_goose_config(env)}"
+                         "/config.yaml); run `goose configure` first")
+    (pathlib.Path(root) / "config").mkdir(parents=True, exist_ok=True)
+    (pathlib.Path(root) / "config" / "config.yaml").write_text(json.dumps(goose_config(provider), indent=1))
+    env.pop("GOOSE_MODEL", None)
+    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat", "GOOSE_PATH_ROOT": str(root),
+                "GOOSE_PROVIDER": provider}, **AGENT_ENV)
+    if model:
+        env["GOOSE_MODEL"] = model
     return env
 
 

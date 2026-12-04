@@ -108,7 +108,12 @@ class FakeGoose(unittest.TestCase):
         self.goose.write_text(FAKE.format(python=sys.executable, control=str(self.control)))
         self.goose.chmod(0o755)
         self.projects = self.tmp / "projects"
-        env = mock.patch.dict(os.environ, {"GOOSE_JUDGE_CLAUDE_PROJECTS": str(self.projects)})
+        # An experiment reads the person's Goose choice; never the real home's, here.
+        own = self.tmp / "own-goose"
+        (own / "config").mkdir(parents=True)
+        (own / "config" / "config.yaml").write_text("GOOSE_PROVIDER: claude-acp\n")
+        env = mock.patch.dict(os.environ, {"GOOSE_JUDGE_CLAUDE_PROJECTS": str(self.projects),
+                                           "GOOSE_PATH_ROOT": str(own)})
         env.start()
         self.addCleanup(env.stop)
         self.set()
@@ -419,48 +424,66 @@ class Experiment(FakeGoose):
         [call] = self.calls()
         self.assertEqual((call["env"]["GOOSE_DISABLE_KEYRING"], call["env"]["GOOSE_MODE"]), ("true", "chat"))
 
-    def test_an_experiment_reads_the_persons_config_and_leaves_no_session_in_it(self):
+    def person(self, config="GOOSE_PROVIDER: claude-acp\nGOOSE_MODEL: claude-sonnet-5-5\n"):
         person = self.tmp / "person-goose"
         (person / "config").mkdir(parents=True)
-        (person / "config" / "config.yaml").write_text("GOOSE_PROVIDER: claude-acp\n")
+        (person / "config" / "config.yaml").write_text(config)
         (person / "config" / "secrets.yaml").write_text("KEY: s3cret\n")
+        return person
+
+    def snapshot(self, folder):
+        return {str(f.relative_to(folder)): f.read_bytes() for f in sorted(folder.rglob("*")) if f.is_file()}
+
+    def test_an_experiment_uses_the_persons_provider_in_a_private_root_and_leaves_their_goose_as_it_was(self):
+        person = self.person()
+        before = self.snapshot(person)
         env = dict(os.environ, GOOSE_PATH_ROOT=str(person))
+        env.pop("GOOSE_PROVIDER", None)
+        env.pop("GOOSE_MODEL", None)
         code, _, err = self.run_judge(self.batch(judge_model_id=goose_judge.EXPERIMENT_MODEL_ID), args=[], env=env)
         self.assertEqual(code, 0, err)
         [call] = self.calls()
         [pre] = self.preflights()
-        self.assertEqual(call["config"], "GOOSE_PROVIDER: claude-acp\n")
+        self.assertEqual((call["env"]["GOOSE_PROVIDER"], call["env"]["GOOSE_MODEL"]), ("claude-acp", "claude-sonnet-5-5"))
+        self.assertEqual(json.loads(call["config"]), goose_judge.goose_config("claude-acp"))
+        self.assertNotIn("s3cret", call["config"])
         for seen in (call, pre):
             root = pathlib.Path(seen["env"]["GOOSE_PATH_ROOT"])
             self.assertNotEqual(root, person)
             self.assertFalse(root.exists(), "the throwaway root, with its sessions, is removed")
-        self.assertEqual(sorted(str(f.relative_to(person)) for f in person.rglob("*")),
-                         ["config", "config/config.yaml", "config/secrets.yaml"],
-                         "nothing is added to or removed from the person's own Goose")
-        self.assertEqual((person / "config" / "secrets.yaml").read_text(), "KEY: s3cret\n")
+        self.assertEqual(self.snapshot(person), before, "nothing in the person's own Goose is added or changed")
 
-    def test_an_experiment_never_copies_the_persons_config_or_its_secrets(self):
-        person = self.tmp / "person-goose"
-        (person / "config").mkdir(parents=True)
-        (person / "config" / "secrets.yaml").write_text("KEY: s3cret\n")
-        root = self.tmp / "throwaway"
-        env = goose_judge.experiment_env(root, {"HOME": "/nowhere", "GOOSE_PATH_ROOT": str(person)})
-        self.assertEqual(env["GOOSE_PATH_ROOT"], str(root))
-        self.assertTrue((root / "config").is_symlink())
-        self.assertEqual((root / "config").resolve(), (person / "config").resolve())
-        shutil.rmtree(root)
-        self.assertEqual((person / "config" / "secrets.yaml").read_text(), "KEY: s3cret\n")
+    def test_an_experiment_with_no_provider_is_refused_before_any_call(self):
+        person = self.person(config="")
+        env = dict(os.environ, GOOSE_PATH_ROOT=str(person))
+        env.pop("GOOSE_PROVIDER", None)
+        code, _, err = self.run_judge(self.batch(judge_model_id=goose_judge.EXPERIMENT_MODEL_ID), args=[], env=env)
+        self.assertEqual(code, 1)
+        self.assertIn("no Goose provider", err)
+        self.assertEqual((self.calls(), self.preflights()), ([], []))
 
-    def test_an_experiment_without_a_person_config_starts_from_an_empty_root(self):
-        root = self.tmp / "throwaway"
-        env = goose_judge.experiment_env(root, {"HOME": str(self.tmp / "no-home")})
-        self.assertEqual(env["GOOSE_PATH_ROOT"], str(root))
-        self.assertFalse((root / "config").exists())
-
-    def test_an_experiment_finds_the_persons_config_at_goose_default_without_a_root(self):
-        self.assertEqual(goose_judge.person_goose_config({"HOME": "/h"}), pathlib.Path("/h/.config/goose"))
-        self.assertEqual(goose_judge.person_goose_config({"HOME": "/h", "GOOSE_PATH_ROOT": "/r"}),
+    def test_the_persons_config_is_found_where_goose_finds_it(self):
+        find = goose_judge.person_goose_config
+        self.assertEqual(find({"HOME": "/h"}), pathlib.Path("/h/.config/goose"))
+        self.assertEqual(find({"HOME": "/h", "GOOSE_PATH_ROOT": "/r"}), pathlib.Path("/r/config"))
+        self.assertEqual(find({"HOME": "/h", "GOOSE_PATH_ROOT": "rel"}), pathlib.Path("/h/.config/goose"),
+                         "Goose ignores a relative GOOSE_PATH_ROOT")
+        self.assertEqual(find({"HOME": "/h", "XDG_CONFIG_HOME": "/x"}), pathlib.Path("/x/goose"))
+        self.assertEqual(find({"HOME": "/h", "XDG_CONFIG_HOME": "rel"}), pathlib.Path("/h/.config/goose"))
+        self.assertEqual(find({"HOME": "/h", "GOOSE_PATH_ROOT": "/r", "XDG_CONFIG_HOME": "/x"}),
                          pathlib.Path("/r/config"))
+
+    def test_the_environment_overrides_the_persons_config_and_only_two_keys_are_read(self):
+        person = self.person(config="GOOSE_PROVIDER: 'openai'\nGOOSE_MODEL: \"gpt-x\"\nOPENAI_API_KEY: k\n")
+        base = {"HOME": "/h", "GOOSE_PATH_ROOT": str(person)}
+        self.assertEqual(goose_judge.person_goose_choice(base), ("openai", "gpt-x"))
+        self.assertEqual(goose_judge.person_goose_choice(dict(base, GOOSE_PROVIDER="claude-acp")),
+                         ("claude-acp", "gpt-x"))
+        root = self.tmp / "throwaway"
+        env = goose_judge.experiment_env(root, base)
+        self.assertFalse((root / "config").is_symlink())
+        self.assertNotIn("OPENAI_API_KEY", (root / "config" / "config.yaml").read_text())
+        self.assertEqual(env["GOOSE_PATH_ROOT"], str(root))
 
     def test_the_demo_entry_is_the_same_judge_and_its_default_is_the_experiment(self):
         import importlib.util
