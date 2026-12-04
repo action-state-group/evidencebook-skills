@@ -292,7 +292,7 @@ def test_the_sample_judge_line_prints_the_sealed_id_unchanged_and_says_it_is_the
     verdict = page.split("<h2>The evaluator's verdict")[1].split("<h2>")[0]
     # The sealed value stays as recorded, and the note follows it at once, before the checks table.
     assert (f"evaluator's model <code>{html.escape(SEALED_JUDGE)}</code></p><p class=\"note\">"
-            "This id marks an unpinned run of the demo's evaluator on Goose") in verdict
+            "This model id marks an unpinned run of the demo's evaluator on Goose") in verdict
     assert "So this verdict is an experiment, not one by the rubric's pinned judge model." in visible_text(verdict)
     assert verdict.index("an unpinned run") < verdict.index("<table>")
     assert page.count("an unpinned run") == 1
@@ -310,7 +310,7 @@ def test_both_unpinned_goose_ids_get_the_note(tmp_path, model_id):
     ev = json.loads((case / "evaluation.json").read_text())
     (case / "evaluation.json").write_text(json.dumps(dict(ev, judge_model_id=model_id)))
     page = report.page(case, json.loads((SAMPLE / "report" / "summary.json").read_text()))
-    assert f"model <code>{html.escape(model_id)}</code></p><p class=\"note\">This id marks" in page
+    assert f"model <code>{html.escape(model_id)}</code></p><p class=\"note\">This model id marks" in page
 
 
 @pytest.mark.parametrize("model_id", ["goose:claude-acp:claude-sonnet-4-5", "jev-1.13.0 (mock backend, no model read the evidence)",

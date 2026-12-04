@@ -54,14 +54,14 @@ def demo_goose_judge():
 UNPINNED_GOOSE_IDS = frozenset({demo_goose_judge().MODEL_ID, "goose provider model (not the pinned jev-1.13.0 judge)"})
 # Wording: Sherlock2, ops a1b8043a (R3, u684: an unpinned run is labelled an experiment). On this page "judge"
 # alone names the adjudicator's copy, so the evaluator's model is never called the judge.
-UNPINNED_NOTE = ("This id marks an unpinned run of the demo's evaluator on Goose, with the operator's own Goose "
+UNPINNED_NOTE = ("This model id marks an unpinned run of the demo's evaluator on Goose, with the operator's own Goose "
                  "provider and model, and names neither. So this verdict is an experiment, not one by the rubric's "
                  "pinned judge model. A pinned Goose run is recorded as <code>{}</code>.")
 # Why the adjudicator's copy has no rows (evidencebook docs/design/461-deal-profile.md, rows_state; producer
 # dealprofile/xdealv1/report.go): a judge works each row out from the records it is handed, not from a party's
 # statement of the result. It is the rule for that copy, not an account of how this case's evaluator judged.
 WITHHELD_NOTE = ("a judge's copy leaves the row statuses out, since a judge works each row out from the records "
-                 "it is handed, not from one party's statement of the result")
+                 "it is handed, not from one party's statement of the result.")
 
 
 def labels(case_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
