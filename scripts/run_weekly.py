@@ -321,7 +321,10 @@ def rated_instant(value, what):
     the microsecond at most. A sealed capsule keeps its time to the microsecond, and so does the datetime a
     re-run compares, so a finer value could differ from the sealed one and still compare equal: refused
     (ValueError)."""
-    at = rfc3339(value, what)
+    try:
+        at = rfc3339(value, what)
+    except ValueError as e:
+        raise ValueError(f"{e} (such as 2026-11-03T14:05:00-06:00)") from None
     if len(value[19:].split("Z")[0].split("+")[0].split("-")[0]) > 7:  # the "." and up to six digits
         raise ValueError(f"{what} is finer than a microsecond: {value!r}")
     return at
