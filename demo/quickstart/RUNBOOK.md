@@ -359,12 +359,12 @@ second prints `"page":"mismatch"` and exits with code 5 and the line
 (evidencebook#1267 is to say plainly that the page differs): that file is not
 the page the book issued.
 
-## 9. The EU AI Act report, with a person's re-grades
+## 9. The EU AI Act report, with a rater's re-grades
 
 Same shelf, same command, the shipped pack (an example pack, not a supported
 one). The EU pages keep the default
 `--payloads none`, so the conversation text stays out of them. Between the
-month and the week, a person re-grades a sample of the week's judged
+month and the week, the rater re-grades a sample of the week's judged
 requirements without seeing the judge's verdicts, and the week's report then
 pairs each of those re-grades with the verdict it re-grades.
 
@@ -388,11 +388,11 @@ The month's bundle is about 11.7 MiB, over the old 8 MiB limit, so it needs a
 month judges every conversation of the week below, so the week judges nothing
 again.
 
-### A person re-grades a sample of the week
+### The rater re-grades a sample of the week
 
 The weekly blind check (`skills/weekly-blind-expert`) draws a sample of the
 week's judged requirements and seals the draw before anyone sees a case, writes
-one blind packet for each, and stops until a person has rated them:
+one blind packet for each, and stops until the rater has rated them:
 
 ```console
 $ python3 scripts/run_weekly.py --profile tau2 \
@@ -444,18 +444,21 @@ has no `rated_at`: the run now refuses a new rating without one, so add each
 packet's time (ratings already sealed keep theirs and need none). The next
 command seals the week: once its
 ratings are sealed, the week takes no further rating, so a packet left out
-stays a shortfall for good. If a rating is missing, ask the person for it and
+stays a shortfall for good. If a rating is missing, ask the rater for it and
 run this check again; the sample stays paused until you do.
 
 **Where the rater's qualification is stated.** No sealed record and no page
-states yet who rated or why that person is qualified for this pack
+states yet who rated or why that rater is qualified for this pack
 (`docs/blind-sample-method.md`, "Not yet run"; evidencebook-skills#36 adds it to
 the sealed rating). Each rating carries an opaque reference, its own `rater_ref` or
 the one you pass as `--rater-ref`, never a name. When you share the week's report, state the
-rater's role and qualification in the text you share it with.
+rater's role and qualification in the text you share it with. In the quickstart demo
+these ratings are sealed as human ratings (`human-rating/v1`, and the Result's
+`x-human-regrades`) although a model session made them: say so whenever you show
+the week's report.
 
 Then seal the ratings, the week's calibration summary and the week's Close.
-`eu-rater-1` is an opaque reference of your choosing for the person who rated:
+`eu-rater-1` is an opaque reference of your choosing for the rater:
 
 ```console
 $ python3 scripts/run_weekly.py --profile tau2 \
@@ -465,16 +468,16 @@ $ python3 scripts/run_weekly.py --profile tau2 \
 
 It exits with code 0. In its JSON, `"rated"` counts the ratings sealed,
 `"shortfall"` counts the packets nobody rated, and `"agreement"` gives, for the
-judge pin, `k` of `n`: of the re-graded requirements where both the person and
+judge pin, `k` of `n`: of the re-graded requirements where both the rater and
 the judge said met or not met, how many times they agreed. An empty
 `"agreement": []` means no such requirement was in the sample (for example,
 every rating was `not_evaluable`); the run is still complete when `"rated"` is
 N and `"shortfall"` is 0. On the mock path the
-judge's verdicts are a hash of the request, so the agreement compares a person
+judge's verdicts are a hash of the request, so the agreement compares the rater
 with a hash and says nothing about any judge. Neither the ratings nor the
 agreement is a finding that the agent complies, or does not comply, with the
 EU AI Act. They record
-one person's reading of a sample of the judge's work.
+one rater's reading of a sample of the judge's work.
 
 ### The week
 
@@ -489,13 +492,13 @@ $ jq '."x-human-regrades" | {state, pairs: (.pairs | length)}' ./eu-week/work/re
 ```
 
 The last command shows `"state": "rated"`, and `"pairs"` is N, the number of
-packets the person rated. Each pair is one of
-the week's judged claims and the person's re-grade of the report it rests on,
+packets the rater rated. Each pair is one of
+the week's judged claims and the rater's re-grade of the report it rests on,
 and the week's sealed Result cites the re-grades as calibration claims. The
 month, sealed before any rating, states `"state": "none"`.
 
 The calendar draws a re-grade on the UTC day it was rated, and only one where
-both the person and the judge said met or not met. Ratings given now fall
+both the rater and the judge said met or not met. Ratings given now fall
 long after November 2025, outside this page's calendar, so the page draws
 none; `./eu-week/run.json` counts them under `adjudication_rows`
 (`outside_window`, and `left_out` for the rest).

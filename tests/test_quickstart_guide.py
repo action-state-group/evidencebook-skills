@@ -126,7 +126,7 @@ class GuideAndScript(unittest.TestCase):
         self.assertNotIn("stub_rater", GUIDE)
 
     def test_the_guide_says_who_rates_and_where_the_qualification_is_stated(self):
-        for words in ("**Who rates.**", "who the rater is, and why they are qualified, stays your responsibility", "In the quickstart demo the rater is a dedicated model session given the packets folder alone", "**What they are given.**", "./eu-weekly/week-2025-W45-blind-packets",
+        for words in ("**Who rates.**", "who the rater is, and why they are qualified, stays your responsibility", "In the quickstart demo the rater is a dedicated model session given the packets folder alone", "although a model session made them: say so whenever you show the week's report", "**What they are given.**", "./eu-weekly/week-2025-W45-blind-packets",
                       "**Where the rater's qualification is stated.**", "evidencebook-skills#36",
                       '"state": "rated"', "is a finding that the agent complies, or does not comply, with the EU AI Act",
                       "not a finding that any agent complies, or does not comply, with the EU AI Act",
