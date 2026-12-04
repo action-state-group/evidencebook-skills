@@ -212,9 +212,12 @@ checks both. What it does not show:
   the repository's Goose judge (`scripts/judges/goose_judge.py`): the model your own Goose
   configuration names reads the conversation and the policy and answers each of the nine
   criteria with a rationale. Run this way it names no Goose version, provider or model, so the
-  verdict record names it an experiment and no Result can be built from it. To pin it, pass
-  `--judge-cmd "python3 goose_judge.py --provider P --model M --goose-version V"` and
-  `--judge-model-id goose:P:M` (`docs/goose-judge.md`). The rubric's jev-1.13.0 judge
+  verdict record names it an experiment and no Result can be built from it. Passing
+  `--judge-cmd "python3 goose_judge.py --provider claude-acp --model M --goose-version V"` and
+  `--judge-model-id goose:claude-acp:M` makes every call check that Goose version, provider and
+  model, but the verdict record still states only the model id, not the version or the
+  instruction digest: a Result naming the whole pin comes from `scripts/run_daily.py` or
+  `scripts/run_case_set.py` (`docs/goose-judge.md`). The rubric's jev-1.13.0 judge
   (`scripts/judges/jev_judge.py`) costs money per case; run it with `--judge-cmd` and
   `--judge-model-id`. `--judge mock` uses that script's mock backend, a hash with no model.
   The verdict record names whichever judge ran.

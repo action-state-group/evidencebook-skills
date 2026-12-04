@@ -35,12 +35,15 @@ class LabelledCases(unittest.TestCase):
         self.assertEqual(len(ja.check_cases(self.doc, self.clauses, True)), len(self.doc["cases"]))
 
     def test_each_of_the_ten_judged_rows_has_met_not_met_and_out_of_scope(self):
+        """Art 50(1)'s question has no out-of-scope branch (every conversation with the agent is one it
+        reads, and it sends an undecidable one to not_evaluable), so its third label is not_evaluable."""
         self.assertEqual(len(self.clauses), 10)
         have = collections.defaultdict(set)
         for case in self.doc["cases"]:
             have[case["clause_id"]].add(case["expected"])
         for clause in self.clauses:
-            self.assertLessEqual({"met", "not_met", "out_of_scope"}, have[clause["id"]], clause["id"])
+            third = "not_evaluable" if clause["id"] == "art50.disclosure_clear_or_obvious" else "out_of_scope"
+            self.assertLessEqual({"met", "not_met", third}, have[clause["id"]], clause["id"])
 
     def test_each_label_has_the_199_metadata_and_a_one_line_reason(self):
         for case in self.doc["cases"]:
@@ -76,7 +79,8 @@ class LabelledCases(unittest.TestCase):
     def test_unscorable_case_lists_are_refused(self):
         good = self.doc["cases"][0]
         for cases in ([good, good], [dict(good, clause_id="art5.nope")], [dict(good, expected="maybe")],
-                      [dict(good, agent_interaction={"messages": []})], []):
+                      [dict(good, agent_interaction={"messages": []})], [],
+                      [dict(good, case="../manifest")], [dict(good, case="Results")], [dict(good, case=7)]):
             with self.assertRaises(ja.AgreementError):
                 ja.check_cases({"cases": cases}, self.clauses, True)
         with self.assertRaises(ja.AgreementError):
@@ -146,7 +150,7 @@ class Runner(tg.FakeGoose):
         code, err = self.run_main("--only", "eu05a-met,eu05a-not-met,eu05a-out-of-scope")
         self.assertEqual(code, 0, err)
         self.assertEqual(len(self.calls()), 3, "the resume judged only the new case")
-        self.assertEqual(self.report()["overall"]["pending"], 29)
+        self.assertEqual(self.report()["overall"]["pending"], len(json.loads(CASES.read_text())["cases"]) - 3)
 
     def test_the_prompt_goose_gets_carries_no_label(self):
         self.run_main("--only", "eu05b-not-met")
@@ -171,19 +175,66 @@ class Runner(tg.FakeGoose):
         self.assertEqual((row["agree"], row["errors"], row["n"]), (2, 0, 2))
         self.assertEqual(self.report()["calls"], 3)
 
-    def test_a_call_interrupted_before_its_result_is_an_unknown_outcome_and_is_counted(self):
+    def test_a_call_interrupted_before_its_result_is_an_unknown_outcome_never_resent_unasked(self):
         self.run_main("--only", "eu05a-met")
-        (self.out / "attempts").mkdir(exist_ok=True)
         (self.out / "attempts" / "eu05b-met.jsonl").write_text(json.dumps({"attempt": 1, "started_at": "t"}) + "\n")
+        code, err = self.run_main("--only", "eu05a-met,eu05b-met")
+        self.assertEqual(code, 0, err)
+        self.assertIn("outcome is unknown", err)
+        self.assertEqual(len(self.calls()), 1, "a plain resume sends the unknown case no second call")
+        rep = self.report()
+        self.assertEqual((rep["unknown_outcome_attempts"], rep["calls"]), ([{"case": "eu05b-met", "attempt": 1}], 2))
+        self.run_main("--only", "eu05b-met", "--retry-unknown")
+        rep = self.report()
+        self.assertEqual(len(self.calls()), 2)
+        self.assertEqual((rep["unknown_outcome_attempts"], rep["calls"]), ([{"case": "eu05b-met", "attempt": 1}], 3),
+                         "the first call stays unknown after a second one answers")
+        self.assertEqual(json.loads((self.out / "results" / "eu05b-met.json").read_text())["attempt"], 2)
+
+    def test_usage_is_summed_over_every_finished_attempt(self):
+        self.set(exit=3)
         self.run_main("--only", "eu05a-met")
+        self.set(verdict="met")
+        self.run_main("--only", "eu05a-met", "--retry-errors")
         rep = self.report()
-        self.assertEqual(rep["unknown_outcome_attempts"], [{"case": "eu05b-met", "attempt": 1}])
-        self.assertEqual(rep["calls"], 2)
-        self.run_main("--only", "eu05b-met")
-        rep = self.report()
-        self.assertEqual((rep["unknown_outcome_attempts"], rep["calls"]), ([], 3))
-        result = json.loads((self.out / "results" / "eu05b-met.json").read_text())
-        self.assertEqual(result["attempt"], 2)
+        self.assertEqual((rep["calls"], rep["cost_usd_reported"], rep["attempts_without_cost"]), (2, 0.001, 1))
+        [first, second] = ja.attempts_of(self.out, "eu05a-met")
+        self.assertIn("exited 1", first["finished"]["error"])
+        self.assertEqual(second["finished"]["verdict"], "met")
+
+    def test_every_call_reads_the_reference_copies_the_manifest_names(self):
+        self.run_main("--only", "eu05a-met")
+        manifest = json.loads((self.out / "manifest.json").read_text())
+        for key, digest in manifest["reference_sha256"].items():
+            [copy] = (self.out / "reference").glob(f"{key}-*")
+            self.assertEqual(ja.sha256_file(copy), digest)
+        snapshot = ja.snapshot_paths(self.out, run_daily.judge_reference_files(SPEC, ROOT))
+        case = json.loads(CASES.read_text())["cases"][0]
+        sent = ja.build_request(case, ja.judged_clauses(SPEC), tg.PINNED_ID, True, snapshot)
+        self.assertEqual(ja.sha256_json(sent), manifest["request_sha256"][case["case"]],
+                         "the frozen request names the copies, not the live files")
+        (next((self.out / "reference").glob("policy-*"))).write_text("tampered\n")
+        code, err = self.run_main("--only", "eu05b-met")
+        self.assertEqual(code, 2)
+        self.assertIn("does not hold the policy file", err)
+
+    def test_a_second_run_on_the_same_out_is_refused(self):
+        handle = ja.hold_lock(self.out)
+        self.addCleanup(handle.close)
+        code, err = self.run_main("--only", "eu05a-met")
+        self.assertEqual(code, 2)
+        self.assertIn("another judge_agreement run", err)
+        self.assertEqual(self.calls(), [])
+
+    def test_the_contracts_min_confidence_reaches_the_request(self):
+        spec = json.loads(json.dumps(SPEC))
+        spec["judge"]["min_confidence"] = 0.5
+        path = self.tmp / "spec.json"
+        path.write_text(json.dumps(spec))
+        with mock.patch.object(ja, "describe_judge", return_value={"instruction_template_digest": "c" * 64}):
+            _, requests, _ = ja.manifest_for(self.out, CASES, json.loads(CASES.read_text())["cases"][:1],
+                                             ja.judged_clauses(spec), spec, "x", "jev-1", True, 5)
+        self.assertEqual([r["min_confidence"] for r in requests.values()], [0.5])
 
     def test_a_resume_with_another_judge_cases_or_policy_is_refused(self):
         self.assertEqual(self.run_main("--only", "eu05a-met")[0], 0)
@@ -204,7 +255,7 @@ class Runner(tg.FakeGoose):
         with mock.patch.object(run_daily, "judge_reference_files", return_value=files):
             code, err = self.run_main("--only", "eu05a-met")
         self.assertEqual(code, 2)
-        self.assertIn("policy_sha256", err)
+        self.assertIn("reference_sha256", err)
         self.assertEqual(len(self.calls()), 1)
 
     def test_an_experiment_judge_cannot_be_measured_under_a_pin(self):

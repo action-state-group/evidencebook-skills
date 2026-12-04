@@ -1329,6 +1329,20 @@ class GoosePinInTheDayResult(unittest.TestCase):
             if claim["tier"] != "judged":
                 self.assertNotIn("pin", claim.get("x-judge-pin", {}))
 
+    def test_a_judged_report_without_the_pin_is_never_stated_under_it(self):
+        """A report carrying no judge pin is scoped in by its pack digest alone; when its clause's claim
+        would be judged, the case is skipped rather than stated under the current Goose pin."""
+        book = json.loads((self.tmp / "book.json").read_text())
+        judged = {c["id"] for c in self.spec["clauses"] if c["tier"] == "judged"}
+        entry = next(e for e in book if e["payload"]["clause_id"] in judged)
+        del entry["payload"]["judge_pin_digest"]
+        (self.tmp / "book.json").write_text(json.dumps(book))
+        code, summary = self._main(self.pinned_cmd, self.MODEL)
+        self.assertEqual(code, 0, summary)
+        self.assertFalse(list((self.tmp / "out").glob("result-v0-*.json")))
+        self.assertIn("sealed under no judge pin", json.dumps(summary))
+        self.assertFalse(list((self.tmp / "out").rglob("judge-pin.json")), "each pin file is the call's own")
+
     def test_an_unpinned_goose_judge_gets_no_result(self):
         for model in (self.MODEL, self.tg.goose_judge.EXPERIMENT_MODEL_ID):
             code, summary = self._main(self.experiment_cmd, model)

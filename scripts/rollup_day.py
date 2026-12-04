@@ -63,7 +63,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 from capsulectl_calls import (EvidenceUnavailable, case_books, list_capsules, payload,  # noqa: E402
                               provenance_mode_of, run)
-from case_shelf import read_shelf  # noqa: E402
+from case_shelf import judge_pin_digest, read_shelf  # noqa: E402
 from judge_pin import DEFAULT_JUDGE_TIMEOUT, describe_judge, pin_input  # noqa: E402
 from result_v0 import (CASE_SEPARATOR, build_result_v0, build_result_v0_for_day, contract_dates,  # noqa: E402
                        headline_from_result, report_title, resolve_contract_ref)
@@ -307,10 +307,8 @@ def resolve_pin(capsulectl, spec, judge_model_id, judge_cmd, root, work, timeout
     if not judge_cmd:
         raise EvidenceUnavailable("--judge-cmd is required to recompute the judge pin "
                                   "(the pin covers the instruction template the judge reports)")
-    pin_path = work / "judge-pin.json"
     built = pin_input(spec, root, judge_model_id, describe_judge(judge_cmd, timeout))
-    pin_path.write_text(json.dumps(built))
-    return run(capsulectl, "judge", "pin", str(pin_path))["judge_pin_digest"], built
+    return judge_pin_digest(capsulectl, built, work), built
 
 
 def resolve_expected_pin(capsulectl, spec, judge_model_id, judge_cmd, root, work, timeout=DEFAULT_JUDGE_TIMEOUT):
@@ -352,6 +350,15 @@ def report_determinations(capsule_bodies):
     return {capsule_id: body["epistemic_type"] for capsule_id, body in capsule_bodies
             if is_clause_report(body)
             and body.get("epistemic_type") is not None}
+
+
+def report_pins(capsule_bodies, expected_pin):
+    """The capsule ids of the clause reports sealed under `expected_pin` (day_document()'s
+    pinned_reports), or None when there is no pin."""
+    if expected_pin is None:
+        return None
+    return {capsule_id for capsule_id, body in capsule_bodies
+            if is_clause_report(body) and body.get("judge_pin_digest") == expected_pin}
 
 
 def report_gate_records(capsule_bodies, gated_clauses):
@@ -438,7 +445,7 @@ REASON_CONFLICTING = "conflicting verdicts under one pin"
 def day_document(period, day_cases, generated_at, all_criteria, contract_ref, tiers,
                  allow_out_of_scope=False, never_out_of_scope=frozenset(), determinations=None,
                  conflicting=None, informational=frozenset(), case_provenance=None,
-                 out_of_scope_allowed=frozenset(), gate_records=None, judge_pin=None):
+                 out_of_scope_allowed=frozenset(), gate_records=None, judge_pin=None, pinned_reports=None):
     """Pure: one day's Result v0 over every case that can be rolled up, plus the
     list of cases left out and why -- nothing is dropped silently. Returns
     (document or None, skipped). `determinations` (report_determinations())
@@ -452,7 +459,10 @@ def day_document(period, day_cases, generated_at, all_criteria, contract_ref, ti
     verdicts are claims (scripts/result_v0.py). `gate_records` (report_gate_records()) gives a
     claim whose report a gate decided its `x-gate` member (gate_extras()). `judge_pin`, the
     (digest, pin input) pair resolve_pin() recomputed, is stated on every judged claim as its
-    `x-judge-pin` (pin_digest and pin); a gated or recomputed claim states none."""
+    `x-judge-pin` (pin_digest and pin); a gated or recomputed claim states none. `pinned_reports`
+    (report_pins()) are the reports sealed under that pin: a case with a judged claim citing any
+    other report (one scoped in by pack digest alone) is skipped, never stated under a pin its
+    report did not carry."""
     pin_digest, pin = judge_pin if judge_pin else (None, None)
     case_rollups, skipped, source_capsule_ids, extras = [], [], {}, {}
     for case_id, clauses in sorted((conflicting or {}).items()):
@@ -469,6 +479,12 @@ def day_document(period, day_cases, generated_at, all_criteria, contract_ref, ti
         case_extras = gate_extras(current, gate_records)
         try:
             this_case_tiers = case_tiers(current, tiers, determinations)
+            if pin_digest and pinned_reports is not None:
+                unpinned = sorted(cid for cid, tier in this_case_tiers.items()
+                                  if tier == "judged" and cid in digests and digests[cid] not in pinned_reports)
+                if unpinned:
+                    raise RollupError(f"judged claims {unpinned} cite reports sealed under no judge pin; "
+                                      "the current pin is not theirs to state")
             build_result_v0_for_day(period, [(case_id, verdicts, digests, this_case_tiers)], generated_at,
                                     all_criteria, contract_ref, allow_out_of_scope, never_out_of_scope,
                                     source_capsule_ids={case_id: case_sources}, informational=informational,
@@ -559,7 +575,7 @@ def conflicting_cases_by_day(capsule_bodies, contract, expected_pin, expected_pa
 def day_results(capsule_bodies, contract, expected_pin, expected_pack, conflicts, generated_at, all_criteria,
                 contract_ref, tiers, allow_out_of_scope=False, never_out_of_scope=frozenset(),
                 determinations=None, informational=frozenset(), case_provenance=None,
-                out_of_scope_allowed=frozenset(), gate_records=None, judge_pin=None):
+                out_of_scope_allowed=frozenset(), gate_records=None, judge_pin=None, pinned_reports=None):
     """Pure: [(period, day document or None, cases_skipped)] for every period
     the book carries an in-scope report for. `conflicts` is the record
     collect_reports() already filled (per case, across days); the per-day
@@ -572,7 +588,7 @@ def day_results(capsule_bodies, contract, expected_pin, expected_pack, conflicts
         doc, skipped = day_document(period, by_day.get(period, {}), generated_at, all_criteria, contract_ref,
                                     tiers, allow_out_of_scope, never_out_of_scope, determinations,
                                     conflicted.get(period), informational, case_provenance, out_of_scope_allowed,
-                                    gate_records, judge_pin)
+                                    gate_records, judge_pin, pinned_reports)
         out.append((period, doc, skipped))
     return out
 
@@ -672,7 +688,8 @@ def main(argv):
         days = day_results(bodies, contract, expected_pin, expected_pack, conflicts, args.generated_at,
                            all_criteria, contract_ref, tiers, allow_out_of_scope, never_oos, determinations, informational,
                            case_provenance_of(args.capsulectl, args.profile, by_case), granted, gate_records,
-                           (expected_pin, expected_pin_input) if expected_pin else None)
+                           (expected_pin, expected_pin_input) if expected_pin else None,
+                           report_pins(bodies, expected_pin))
     except (EvidenceUnavailable, RollupError) as e:
         print(json.dumps({"evidence_unavailable": str(e)}, indent=2))
         return 2

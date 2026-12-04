@@ -86,12 +86,35 @@ class FakeGoose(unittest.TestCase):
                               env=env)
         return proc.returncode, (json.loads(proc.stdout) if proc.returncode == 0 else None), proc.stderr
 
+    def assert_dead(self, pid):
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.2)
+        os.kill(pid, signal.SIGKILL)
+        self.fail("the grandchild Goose started in its own session outlived the judge")
+
+    def run_judge_in(self, cwd, request, goose):
+        proc = subprocess.run([sys.executable, str(JUDGE), "--goose", goose, *PINNED], input=json.dumps(request),
+                              capture_output=True, text=True, timeout=60, cwd=cwd)
+        return proc.returncode, (json.loads(proc.stdout) if proc.returncode == 0 else None), proc.stderr
+
     def batch(self, **extra):
         return dict({"clauses": CLAUSES, "case": {"task_id": "t-1"}, "agent_interaction": {"messages": MESSAGES},
                      "judge_model_id": PINNED_ID, "allow_out_of_scope": True}, **extra)
 
 
 class Describe(FakeGoose):
+    def test_a_relative_goose_path_is_found_from_the_temporary_working_directory(self):
+        code, out, err = self.run_judge_in(self.tmp, {"describe": True}, goose="./goose")
+        self.assertEqual(code, 0, err)
+        code, out, err = self.run_judge_in(self.tmp, self.batch(), goose="./goose")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.calls()), 1)
+
     def test_pinned_describe_names_version_provider_model_and_digest(self):
         code, out, err = self.run_judge({"describe": True})
         self.assertEqual(code, 0, err)
@@ -226,23 +249,24 @@ class Judging(FakeGoose):
         self.assertEqual(code, 1)
         self.assertIn("exited 3", err)
 
+    def test_a_caller_deadline_shorter_than_the_judges_still_cleans_up(self):
+        """run_daily's --judge-timeout below the judge's own: the caller sends SIGTERM first, so the judge
+        kills Goose and its ACP adapter before it exits (and SIGINT, Ctrl-C, takes the same path)."""
+        import run_daily
+        marker = self.tmp / "grandchild.pid"
+        self.set(grandchild=str(marker))
+        cmd = f"{sys.executable} {JUDGE} --goose {self.goose} " + " ".join(PINNED)
+        with self.assertRaisesRegex(EvidenceUnavailable, "did not answer within 4s"):
+            run_daily._call_judge(cmd, self.batch(), 4)
+        self.assert_dead(int(marker.read_text()))
+
     def test_a_timeout_kills_goose_and_a_grandchild_in_its_own_session(self):
         marker = self.tmp / "grandchild.pid"
         self.set(grandchild=str(marker))
         code, _, err = self.run_judge(self.batch(), args=PINNED + ["--timeout", "3"])
         self.assertEqual(code, 1)
         self.assertIn("did not answer within", err)
-        pid = int(marker.read_text())
-        deadline = time.time() + 10
-        while time.time() < deadline:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.2)
-        else:
-            os.kill(pid, signal.SIGKILL)
-            self.fail("the grandchild Goose started in its own session outlived the judge's timeout")
+        self.assert_dead(int(marker.read_text()))
 
 
 class Experiment(FakeGoose):

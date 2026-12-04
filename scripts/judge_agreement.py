@@ -4,13 +4,14 @@
   python3 scripts/judge_agreement.py --judge-cmd CMD --judge-model-id ID --out DIR \
       [--cases packs/eu-ai-act-obligations/fixtures/cases.json] \
       [--spec packs/eu-ai-act-obligations/compiled/compiled.json] [--only CASE,...] [--retry-errors]
+      [--retry-unknown]
 
 Each labelled case (the #199 form: case, rule_id, clause_id, why, expected, plus the conversation in
 agent_interaction) becomes the request scripts/run_daily.py sends for one conversation with
-judge_batch on: every judged clause of the contract, effective claim wording, one call
-(run_daily._judge_request, judge_batch's shape). Only the labelled clause is scored. The label never
-reaches the judge: the request carries the conversation, the contract's clauses, the policy path and
-an opaque case header, never the case name, why or expected.
+judge_batch on: every judged clause of the contract, effective claim wording, the contract's
+min_confidence, one call (run_daily._judge_request, judge_batch's shape). Only the labelled clause is
+scored. The label never reaches the judge: the request carries the conversation, the contract's
+clauses, the reference file paths and an opaque case header, never the case name, why or expected.
 
 Calibration, not production: the declared precondition's gate (recompute.applies_gate) and the
 recompute pre-checks are not run, so every judged clause, the high-risk-gated ones included, goes to
@@ -21,26 +22,32 @@ Agreement is an exact verdict match, so a not_evaluable answer to a not_evaluabl
 that gives no valid answer (the judge failed, timed out or answered outside the contract) is an error:
 reported apart and counted in the denominator as a disagreement.
 
-Resumable, one checkpoint per case under --out (the paid-batch-runs rules):
+Resumable, one checkpoint per case under --out (the paid-batch-runs rules), one run at a time
+(.lock; a second run on the same --out is refused):
   manifest.json      frozen before the first call: the case list digest, the judge pin input (from the
-                     judge's own description, scripts/judge_pin.py) and its digest, the policy file's
-                     digest and each case's full request digest. A resume whose cases, judge, policy or
-                     requests differ is refused, naming what changed.
-  attempts/<case>.jsonl  one line written before each call, so a call that was sent but never written
-                     back is seen as an unknown outcome, never silently repeated as a first call.
-  results/<case>.json    written atomically after the call: the verdict or the error, and the call's
-                     usage as the judge reported it (Goose: tokens and cost_usd).
+                     judge's own description, scripts/judge_pin.py) and its digest, each reference
+                     file's digest (policy, booking db) and each case's full request digest. A resume
+                     whose cases, judge, reference files or requests differ is refused, naming what
+                     changed.
+  reference/         a copy of each reference file, taken when the manifest is frozen; every request
+                     names these copies, so every call reads the bytes the manifest names.
+  attempts/<case>.jsonl  a "started" line before each call and a "finished" line (its outcome, error
+                     and usage) after it. A call with no finished line was sent but its outcome is
+                     unknown: a resume does not send that case again unless --retry-unknown.
+  results/<case>.json    written atomically after the call: the latest verdict or error.
 A resume skips every case with a result; a case whose result is an error is rerun only with
---retry-errors. The report (report.json, report.md) counts every attempt as a call.
+--retry-errors. The report (report.json, report.md) counts every attempt as a call and sums the usage
+of every finished attempt.
 """
 import argparse
 import datetime
 import hashlib
 import json
+import fcntl
 import os
+import re
+import shutil
 import pathlib
-import shlex
-import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -52,6 +59,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 DEFAULT_CASES = REPO / "packs" / "eu-ai-act-obligations" / "fixtures" / "cases.json"
 DEFAULT_SPEC = REPO / "packs" / "eu-ai-act-obligations" / "compiled" / "compiled.json"
 LABEL_KEYS = ("case", "rule_id", "clause_id", "why", "expected")
+CASE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")  # a case id is a file name under --out, nothing more
 CALIBRATION_NOTE = ("calibration: every judged clause goes to the judge in one batch per case; the declared "
                     "precondition's gate and the recompute pre-checks are not run, so the high-risk-gated "
                     "clauses are judged as if the precondition were high_risk")
@@ -86,8 +94,9 @@ def check_cases(doc, clauses, allow_out_of_scope):
     seen = set()
     for case in cases:
         name = case.get("case")
-        if not isinstance(name, str) or not name or name in seen:
-            raise AgreementError(f"case id {name!r} is missing or repeated")
+        if not isinstance(name, str) or not CASE_ID.fullmatch(name) or name in seen:
+            raise AgreementError(f"case id {name!r} is missing, repeated or not lowercase letters, digits and "
+                                 f"hyphens (it names files under --out)")
         seen.add(name)
         clause = by_id.get(case.get("clause_id"))
         if clause is None:
@@ -106,10 +115,10 @@ def opaque_case(case):
             "task_id": "labelled-" + hashlib.sha256(case["case"].encode()).hexdigest()[:12], "trial": 0}
 
 
-def build_request(case, clauses, judge_model_id, allow_out_of_scope, reference_files):
+def build_request(case, clauses, judge_model_id, allow_out_of_scope, reference_files, min_confidence=None):
     body = {"case": opaque_case(case), "agent_interaction": case["agent_interaction"]}
-    request = dict(run_daily._judge_request(body, REPO, judge_model_id, allow_out_of_scope, None, reference_files),
-                   clauses=clauses)
+    request = dict(run_daily._judge_request(body, REPO, judge_model_id, allow_out_of_scope, min_confidence,
+                                            reference_files), clauses=clauses)
     sent = json.dumps(request)
     leaked = [k for k in LABEL_KEYS if k in ("case", "why") and json.dumps(case[k])[1:-1] in sent]
     if leaked:
@@ -117,19 +126,39 @@ def build_request(case, clauses, judge_model_id, allow_out_of_scope, reference_f
     return request
 
 
-def manifest_for(cases_path, cases, clauses, spec, judge_cmd, judge_model_id, allow_out_of_scope, timeout):
+def snapshot_paths(out, reference_files):
+    """Where each reference file's copy lives under --out (the paths every request names)."""
+    return {key: str((out / "reference" / f"{key}-{pathlib.Path(path).name}").resolve())
+            for key, path in reference_files.items()}
+
+
+def take_snapshot(out, reference_files, manifest):
+    """Copy each reference file once, then check every copy holds the bytes the manifest names."""
+    for key, copy in snapshot_paths(out, reference_files).items():
+        copy = pathlib.Path(copy)
+        if not copy.exists():
+            copy.parent.mkdir(exist_ok=True)
+            shutil.copyfile(reference_files[key], copy.with_name(copy.name + ".tmp"))
+            os.replace(copy.with_name(copy.name + ".tmp"), copy)
+        if sha256_file(copy) != manifest["reference_sha256"][key]:
+            raise AgreementError(f"{copy} does not hold the {key} file the manifest names; use a new --out")
+
+
+def manifest_for(out, cases_path, cases, clauses, spec, judge_cmd, judge_model_id, allow_out_of_scope, timeout):
     reference_files = run_daily.judge_reference_files(spec, REPO)
     pin = pin_input(spec, REPO, judge_model_id, describe_judge(judge_cmd, timeout))
-    requests = {c["case"]: build_request(c, clauses, judge_model_id, allow_out_of_scope, reference_files)
+    snapshot = snapshot_paths(out, reference_files)
+    min_confidence = (spec.get("judge") or {}).get("min_confidence")
+    requests = {c["case"]: build_request(c, clauses, judge_model_id, allow_out_of_scope, snapshot, min_confidence)
                 for c in cases}
     return {"cases_file": str(pathlib.Path(cases_path).resolve().relative_to(REPO))
             if pathlib.Path(cases_path).resolve().is_relative_to(REPO) else str(cases_path),
             "cases_sha256": sha256_file(cases_path),
             "contract": spec.get("contract"), "contract_version": spec.get("contract_version"),
             "judge_model_id": judge_model_id, "judge_pin": pin, "judge_pin_sha256": sha256_json(pin),
-            "policy_sha256": sha256_file(reference_files["policy"]),
+            "reference_sha256": {key: sha256_file(path) for key, path in reference_files.items()},
             "request_sha256": {name: sha256_json(r) for name, r in requests.items()},
-            "note": CALIBRATION_NOTE}, requests
+            "note": CALIBRATION_NOTE}, requests, reference_files
 
 
 def freeze(out, manifest):
@@ -156,37 +185,23 @@ def now():
 
 
 def attempts_of(out, name):
+    """[{attempt, started_at, finished: the finished line or None}] for one case, in order."""
     path = out / "attempts" / f"{name}.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    lines = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    finished = {line["attempt"]: line for line in lines if line.get("finished_at")}
+    return [dict(line, finished=finished.get(line["attempt"])) for line in lines if not line.get("finished_at")]
 
 
-def call_judge(cmd, request, timeout):
-    """run_daily._call_judge's contract, but an interrupt or timeout first sends the judge SIGTERM and
-    waits, so a judge that cleans up (scripts/judges/goose_judge.py kills Goose and its ACP adapter)
-    can, before it is killed outright."""
+def hold_lock(out):
+    """One run per --out: an exclusive lock held until this process exits."""
+    out.mkdir(parents=True, exist_ok=True)
+    handle = open(out / ".lock", "w")
     try:
-        proc = subprocess.Popen(shlex.split(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
-    except OSError as e:
-        raise EvidenceUnavailable(f"judge command could not run: {e}")
-    try:
-        out, err = proc.communicate(json.dumps(request), timeout=timeout)
-    except BaseException as e:
-        proc.terminate()
-        try:
-            proc.communicate(timeout=20)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
-        if isinstance(e, subprocess.TimeoutExpired):
-            raise EvidenceUnavailable(f"judge did not answer within {timeout}s")
-        raise
-    if proc.returncode != 0:
-        raise EvidenceUnavailable(f"judge exited {proc.returncode}: {err.strip()}")
-    try:
-        return json.loads(out)
-    except json.JSONDecodeError as e:
-        raise EvidenceUnavailable(f"judge output is not JSON: {e}")
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        raise AgreementError(f"another judge_agreement run holds {out / '.lock'}; wait for it to finish")
+    return handle
 
 
 def run_case(out, case, request, clause, judge_cmd, timeout):
@@ -195,13 +210,14 @@ def run_case(out, case, request, clause, judge_cmd, timeout):
     (out / "attempts").mkdir(exist_ok=True)
     (out / "results").mkdir(exist_ok=True)
     attempt = len(attempts_of(out, name)) + 1
-    with open(out / "attempts" / f"{name}.jsonl", "a") as f:
+    log = out / "attempts" / f"{name}.jsonl"
+    with open(log, "a") as f:
         f.write(json.dumps({"attempt": attempt, "started_at": now()}) + "\n")
     result = {"case": name, "clause_id": clause["id"], "rule_id": case.get("rule_id"), "expected": case["expected"],
               "attempt": attempt, "finished_at": None, "verdict": None, "rationale": None, "error": None,
               "usage": None}
     try:
-        parsed = call_judge(judge_cmd, request, timeout)
+        parsed = run_daily._call_judge(judge_cmd, request, timeout)
         if isinstance(parsed, dict):
             result["usage"] = parsed.get("call")
         if not isinstance(parsed, dict) or not isinstance(parsed.get("answers"), dict):
@@ -215,6 +231,9 @@ def run_case(out, case, request, clause, judge_cmd, timeout):
         result["error"] = str(e)
     result["finished_at"] = now()
     atomic_write(out / "results" / f"{name}.json", result)
+    with open(log, "a") as f:
+        f.write(json.dumps({"attempt": attempt, "finished_at": result["finished_at"], "verdict": result["verdict"],
+                            "error": result["error"], "usage": result["usage"]}) + "\n")
     return result
 
 
@@ -224,21 +243,23 @@ def report(out, cases, manifest):
         name = case["case"]
         attempts = attempts_of(out, name)
         calls += len(attempts)
+        for a in attempts:
+            if a["finished"] is None:
+                unknown.append({"case": name, "attempt": a["attempt"]})
+                continue
+            usage = a["finished"].get("usage") or {}
+            if isinstance(usage.get("cost_usd"), (int, float)):
+                cost += usage["cost_usd"]
+            else:
+                cost_missing += 1
         path = out / "results" / f"{name}.json"
         result = json.loads(path.read_text()) if path.exists() else None
-        finished = result["attempt"] if result else 0
-        unknown += [{"case": name, "attempt": a["attempt"]} for a in attempts if a["attempt"] > finished]
         row = rows.setdefault(case["clause_id"], {"clause_id": case["clause_id"], "rule_id": case.get("rule_id"),
                                                   "n": 0, "agree": 0, "disagree": 0, "errors": 0, "pending": 0,
                                                   "cases": []})
         if result is None:
             row["pending"] += 1
             continue
-        usage = result.get("usage") or {}
-        if isinstance(usage.get("cost_usd"), (int, float)):
-            cost += usage["cost_usd"]
-        else:
-            cost_missing += 1
         row["n"] += 1
         outcome = "error" if result["error"] else ("agree" if result["verdict"] == result["expected"] else "disagree")
         row[{"error": "errors", "agree": "agree", "disagree": "disagree"}[outcome]] += 1
@@ -250,7 +271,7 @@ def report(out, cases, manifest):
            "contract": manifest["contract"], "contract_version": manifest["contract_version"],
            "note": manifest["note"], "rows": list(rows.values()), "overall": total,
            "calls": calls, "unknown_outcome_attempts": unknown,
-           "cost_usd_reported": round(cost, 6), "results_without_cost": cost_missing}
+           "cost_usd_reported": round(cost, 6), "attempts_without_cost": cost_missing}
     atomic_write(out / "report.json", doc)
     (out / "report.md").write_text(markdown(doc))
     return doc
@@ -271,7 +292,8 @@ def markdown(doc):
     lines.append(f"| **overall** | | **{rate(o['agree'], o['n'])}** | {o['errors']} |")
     lines += ["", f"Calls: {doc['calls']} (unknown outcomes: {len(doc['unknown_outcome_attempts'])}); "
                   f"cost Goose reported: ${doc['cost_usd_reported']} "
-                  f"({doc['results_without_cost']} results reported none). Pending: {o['pending']}.", ""]
+                  f"over every finished attempt ({doc['attempts_without_cost']} reported none). "
+                  f"Pending: {o['pending']}.", ""]
     misses = [c for r in doc["rows"] for c in r["cases"] if c["outcome"] != "agree"]
     if misses:
         lines += ["Disagreements and errors:", ""]
@@ -289,8 +311,11 @@ def main(argv):
     ap.add_argument("--spec", type=pathlib.Path, default=DEFAULT_SPEC)
     ap.add_argument("--only", help="comma-separated case ids: run only these (the rest stay pending)")
     ap.add_argument("--retry-errors", action="store_true", help="rerun cases whose last result is an error")
+    ap.add_argument("--retry-unknown", action="store_true",
+                    help="send again a case whose last call's outcome is unknown (sent, never written back)")
     ap.add_argument("--timeout", type=int, default=DEFAULT_JUDGE_TIMEOUT)
     args = ap.parse_args(argv)
+    lock = None
     try:
         spec = json.loads(args.spec.read_text())
         allow = bool((spec.get("switches") or {}).get("out_of_scope_verdict"))
@@ -300,15 +325,22 @@ def main(argv):
         only = set(args.only.split(",")) if args.only else None
         if only and only - {c["case"] for c in cases}:
             raise AgreementError(f"--only names unknown cases: {sorted(only - {c['case'] for c in cases})}")
-        manifest, requests = manifest_for(args.cases, cases, clauses, spec, args.judge_cmd, args.judge_model_id,
-                                          allow, args.timeout)
+        lock = hold_lock(args.out)
+        manifest, requests, reference_files = manifest_for(args.out, args.cases, cases, clauses, spec, args.judge_cmd,
+                                                           args.judge_model_id, allow, args.timeout)
         freeze(args.out, manifest)
+        take_snapshot(args.out, reference_files, manifest)
         by_id = {c["id"]: c for c in clauses}
         for case in cases:
             if only and case["case"] not in only:
                 continue
             path = args.out / "results" / f"{case['case']}.json"
             if path.exists() and not (args.retry_errors and json.loads(path.read_text())["error"]):
+                continue
+            attempts = attempts_of(args.out, case["case"])
+            if attempts and attempts[-1]["finished"] is None and not args.retry_unknown:
+                print(f"judge_agreement: {case['case']}: its last call's outcome is unknown; not sent again "
+                      f"without --retry-unknown", file=sys.stderr)
                 continue
             result = run_case(args.out, case, requests[case["case"]], by_id[case["clause_id"]], args.judge_cmd,
                               args.timeout)
@@ -321,6 +353,9 @@ def main(argv):
         print("judge_agreement: interrupted; the call in flight is an unknown outcome. Run the same command "
               "to resume", file=sys.stderr)
         return 130
+    finally:
+        if lock:
+            lock.close()
     print(json.dumps({"overall": summary["overall"], "calls": summary["calls"],
                       "unknown_outcome_attempts": len(summary["unknown_outcome_attempts"]),
                       "report": str(args.out / "report.md")}, indent=1))

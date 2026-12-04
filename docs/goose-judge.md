@@ -29,9 +29,12 @@ names the binary (default: `goose` on `PATH`, else the one inside Goose.app). `-
 `--judge-backend live` only stops `report.sh` and `run_case_set.py` from stamping the id as a
 mock's.
 
-Use a provider that runs on a subscription you already have (`claude-acp`, Goose's
-`chatgpt_codex` or `gemini_oauth`): the judge passes Goose no API key (below), so a provider
-that needs one fails rather than billing it.
+Use `claude-acp`, the provider this judge was measured with: it runs on a Claude subscription
+you already have, signed in through Claude Code, and the judge passes Goose no API key (below), so
+a provider that needs one fails rather than billing it. Goose's own OAuth providers
+(`chatgpt_codex`, `gemini_oauth`) keep their sign-in under Goose's config folder, which a pinned
+call replaces with an empty one: they would ask to sign in again on every call, so they are not
+supported here.
 
 ## How Goose is called
 
@@ -47,7 +50,10 @@ The call is isolated from the person's Goose set-up:
   servers).
 - `GOOSE_DISABLE_KEYRING=true`, so Goose never opens the keychain (and never raises its dialog).
 - `GOOSE_MODE=chat`: Goose rejects every tool call, and `claude-acp` starts Claude Code in plan
-  mode. Goose's default, `auto`, would start it with `bypassPermissions`.
+  mode. Goose's default, `auto`, would start it with `bypassPermissions`. Checked live with Goose
+  1.59.2: asked to read a file outside its folder, Claude Code's Read was denied. When the model
+  reaches for a tool anyway, its reply is the denial, not an answer, and the call is refused (an
+  error, never a verdict).
 - The environment is built, not inherited: `HOME`, `PATH`, `USER`, `LOGNAME`, `LANG` and `TMPDIR`
   (`KEPT_ENV`, so a subscription provider finds its own login and adapter), plus `GOOSE_PROVIDER`,
   `GOOSE_MODEL`, `GOOSE_MODE`, `GOOSE_DISABLE_KEYRING` and `GOOSE_PATH_ROOT`. No API key and no
@@ -92,7 +98,10 @@ configuration (keychain still closed, `GOOSE_MODE=chat`). It answers only under
 `experiment`. Its `{"describe": true}` exits non-zero, so `run_daily.py`, `run_case_set.py` and
 `rollup_day.py` cannot build a pin for it: nothing is sealed under it and no Result is built from
 it. The tau2-live demo's default judge (`demo/tau2-live/goose_judge.py`, a thin entry onto this
-one) is this experiment.
+one) is this experiment. The demo calls the judge directly and seals only its model id in the
+signed verdict: given the three pin flags, the version, provider and model checks run on every
+call, but the verdict records `goose:<provider>:<model>`, not the Goose version or the instruction
+digest. A Result that names the whole pin comes from `run_daily.py` or `run_case_set.py`.
 
 ## Agreement on the EU AI Act rows
 

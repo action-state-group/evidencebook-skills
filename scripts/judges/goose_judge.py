@@ -14,9 +14,11 @@ describe {"describe": true[, "mode"]}. Only the transport differs: Goose instead
 Pinned (all three of --provider, --model, --goose-version): the judge answers under the model id
 "goose:<provider>:<model>", and a request naming any other judge_model_id is refused before a call.
 Each call runs Goose in an isolated environment: a fresh GOOSE_PATH_ROOT holding a config written here
-(that provider only, every extension off), GOOSE_DISABLE_KEYRING=true, only the environment variables
-in KEPT_ENV from this process (no provider key, no GOOSE_* override), an empty working directory, the
-prompt on stdin, one turn. Before any call `goose --version` must print --goose-version; after it the
+(that provider only, every extension off), GOOSE_DISABLE_KEYRING=true, GOOSE_MODE=chat (Goose denies
+every tool call the agent asks for), only the environment variables in KEPT_ENV from this process (no
+provider key, no GOOSE_* override), an empty working directory, the prompt on stdin, one turn. A reply
+that is a denied tool call instead of an answer is a refusal, never a verdict. Before any call
+`goose --version` must print --goose-version; after it the
 answer's own metadata.inference.provider and requestedModel must equal --provider and --model. Any
 mismatch fails closed: there is no fallback provider. describe reports the instruction digest with
 goose_version, goose_provider and goose_model, which scripts/judge_pin.py seals into the judge pin.
@@ -67,7 +69,8 @@ def pinned_model(provider, model):
 
 
 def goose_binary(path=None):
-    return path or shutil.which("goose") or GOOSE_APP
+    """An explicit path is made absolute here: Goose runs from a temporary working directory."""
+    return os.path.abspath(path) if path else shutil.which("goose") or GOOSE_APP
 
 
 def goose_argv(binary):
