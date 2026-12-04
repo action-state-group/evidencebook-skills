@@ -121,7 +121,7 @@ judge below reads `compiled/compiled.json`.
 
 The second pack checks the same conversations against the EU AI Act
 obligations (36 requirements: 10 judged, 26 recomputed on the record itself). It is
-the standard pack this repository ships, so nothing is compiled: the judge
+the example pack this repository ships, so nothing is compiled: the judge
 reads `packs/eu-ai-act-obligations/compiled/compiled.json` as it is.
 `packs/eu-ai-act-obligations/README.md` lists what a transcript can and cannot
 show, and the clauses the report marks "could not be checked".
@@ -361,7 +361,8 @@ the page the book issued.
 
 ## 9. The EU AI Act report, with a person's re-grades
 
-Same shelf, same command, the shipped pack. The EU pages keep the default
+Same shelf, same command, the shipped pack (an example pack, not a supported
+one). The EU pages keep the default
 `--payloads none`, so the conversation text stays out of them. Between the
 month and the week, a person re-grades a sample of the week's judged
 requirements without seeing the judge's verdicts, and the week's report then
@@ -369,7 +370,8 @@ pairs each of those re-grades with the verdict it re-grades.
 
 These pages check imported benchmark conversations against an example pack. A
 met or not-met line is the judge's reading of one requirement for one
-conversation, not a finding that any agent complies with the EU AI Act.
+conversation, not a finding that any agent complies, or does not comply, with
+the EU AI Act.
 
 ### The month
 
@@ -468,7 +470,8 @@ every rating was `not_evaluable`); the run is still complete when `"rated"` is
 N and `"shortfall"` is 0. On the mock path the
 judge's verdicts are a hash of the request, so the agreement compares a person
 with a hash and says nothing about any judge. Neither the ratings nor the
-agreement is a finding that the agent complies with the EU AI Act. They record
+agreement is a finding that the agent complies, or does not comply, with the
+EU AI Act. They record
 one person's reading of a sample of the judge's work.
 
 ### The week

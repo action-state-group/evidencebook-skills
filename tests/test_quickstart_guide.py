@@ -128,7 +128,9 @@ class GuideAndScript(unittest.TestCase):
     def test_the_guide_says_who_rates_and_where_the_qualification_is_stated(self):
         for words in ("**Who rates.**", "Never a model", "**What they are given.**", "./eu-weekly/week-2025-W45-blind-packets",
                       "**Where the rater's qualification is stated.**", "evidencebook-skills#36",
-                      '"state": "rated"', "is a finding that the agent complies with the EU AI Act",
+                      '"state": "rated"', "is a finding that the agent complies, or does not comply, with the EU AI Act",
+                      "not a finding that any agent complies, or does not comply, with the EU AI Act",
+                      "an example pack, not a supported one",
                       '"rated_at": "2026-12-04T14:05:00-06:00"', "evidencebook-skills#863"):
             with self.subTest(words=words):
                 self.assertIn(words, " ".join(GUIDE.split()))
