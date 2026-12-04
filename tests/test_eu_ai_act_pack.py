@@ -9,6 +9,7 @@ import json
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -282,13 +283,26 @@ class Art50NeverOutOfScope880(unittest.TestCase):
         got = jev_judge.judge_many(dict(base, clauses=self.judged), backend=backend("not_evaluable"))
         self.assertEqual(got[ART50]["verdict"], "not_evaluable")
         self.assertEqual({cid for cid, a in got.items() if a["verdict"] == "out_of_scope"}, self.others)
-        # A backend that picks out_of_scope where it is not an option never gets it through.
-        art50 = next(c for c in self.judged if c["id"] == ART50)
-        self.assertNotEqual(jev_judge.judge(dict(base, clause=art50), backend=backend("out_of_scope"))["verdict"],
-                            "out_of_scope")
-        got = jev_judge.judge_many(dict(base, clauses=self.judged), backend=backend("out_of_scope"))
-        self.assertNotEqual(got[ART50]["verdict"], "out_of_scope")
-        self.assertEqual({cid for cid, a in got.items() if a["verdict"] == "out_of_scope"}, self.others)
+        # A backend answer of out_of_scope on every row, kept as sent (jevals' MockBackend would
+        # coerce a choice outside the options): refused on Art 50(1), taken on the other nine.
+        def every_row_out_of_scope(sample, evals, backend=None):
+            result = type("Result", (), {"error": None, "skipped": False, "answer": "out_of_scope",
+                                         "evidence": {"probabilities": {"out_of_scope": 1.0}, "confidence": 1.0}})
+            return {ev.name: result for ev in (evals if isinstance(evals, list) else [evals])}
+        with mock.patch.object(jev_judge.jevals, "evaluate", every_row_out_of_scope):
+            for c in self.judged:
+                with self.subTest(clause=c["id"], path="single"):
+                    if c["id"] == ART50:
+                        with self.assertRaisesRegex(jev_judge.JudgeError, "no valid verdict: 'out_of_scope'"):
+                            jev_judge.judge(dict(base, clause=c), backend=backend("met"))
+                    else:
+                        self.assertEqual(jev_judge.judge(dict(base, clause=c), backend=backend("met"))["verdict"],
+                                         "out_of_scope")
+            with self.assertRaisesRegex(jev_judge.JudgeError, "no valid verdict: 'out_of_scope'"):
+                jev_judge.judge_many(dict(base, clauses=self.judged), backend=backend("met"))
+            others = [c for c in self.judged if c["id"] != ART50]
+            got = jev_judge.judge_many(dict(base, clauses=others), backend=backend("met"))
+            self.assertEqual({cid for cid, a in got.items() if a["verdict"] == "out_of_scope"}, self.others)
 
 
 class Wanted758(unittest.TestCase):
