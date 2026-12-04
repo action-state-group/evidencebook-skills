@@ -176,7 +176,14 @@ def main() -> None:
         sys.path.insert(0, str(REPO / "scripts" / "judges"))
         import jev_judge
         model_id = jev_judge.sealed_model_id(jev_judge.PINNED_MODEL)
-    print(json.dumps(evaluate(records.Store(state=a.state.resolve()), a.case_dir.resolve(), judge_cmd, model_id), indent=1))
+    from capsulectl_calls import EvidenceUnavailable
+    try:
+        result = evaluate(records.Store(state=a.state.resolve()), a.case_dir.resolve(), judge_cmd, model_id)
+    except EvidenceUnavailable as e:
+        # A judge that refuses (no verdict, a tool in its session, a non-JSON answer) is a reason for the
+        # person to read, not a Python traceback. Nothing was published before the judge answered.
+        sys.exit(f"evaluate.py: the judge gave no verdict, so nothing was sealed.\n{e}")
+    print(json.dumps(result, indent=1))
 
 
 if __name__ == "__main__":
