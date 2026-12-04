@@ -123,6 +123,7 @@ if argv[:3] == ["book", "record", "append"]:
     # A row already held answers with the book and seq it was written at, as capsulectl does.
     out({"book_id": st["rows"][n]["book"], "seq": 100 + n, "record_id": h(json.dumps(row)), "already_recorded": held})
 if argv[:3] == ["book", "window", "list"]:
+    roll_on("list")  # stands for another process's write just before this read
     st["window_list_calls"] = st.get("window_list_calls", 0) + 1
     if st["window_list_calls"] in st.get("window_list_fail", []):
         sys.stderr.write("the store is locked\n")
@@ -729,9 +730,22 @@ class NoJudgeSpec(unittest.TestCase):
         self.save(st)
         code, log = self.run_case_set("run")
         self.assertEqual(code, 2, log)
-        for part in ("window rolled", "it was p/2026-12-02 before", "writes into p/2026-12-03",
+        for part in ("window rolled", "it was p/2026-12-02 before", "the newest window is p/2026-12-03",
                      "which is not in this book"):
             self.assertIn(part, log["evidence_unavailable"])
+
+    def test_a_refusal_that_names_no_book_says_only_the_newest_window_seen(self):
+        # The build refuses in p/2026-12-03, and another write opens p/2026-12-04 before the run reads the window
+        # again: the refusal does not say which book the build wrote into, so none is claimed.
+        st = self.load()
+        st.update(windowed=True, current_book="p/2026-12-02",
+                  rolls=[{"on": "build", "to": "p/2026-12-03"}, {"on": "list", "to": "p/2026-12-04"}])
+        self.save(st)
+        code, log = self.run_case_set("run")
+        self.assertEqual(code, 2, log)
+        message = log["evidence_unavailable"]
+        self.assertIn("after `book result build` refused, the newest window is p/2026-12-04", message)
+        self.assertNotIn("wrote into", message)
 
     def test_a_person_selection_is_not_titled_the_whole_shelf_nor_by_the_person(self):
         code, log = self.run_case_set("run", "--cases", "person=p1")
@@ -1120,7 +1134,7 @@ class WindowRoll(ShelfFixture):
         self.assertEqual(code, 2, log)
         self.assertIsNone(log["page_of_this_run"])
         message = log["evidence_unavailable"]
-        for part in ("window rolled", "it was p/2026-12-02 before the case set was sealed", "writes into p/2026-12-03",
+        for part in ("window rolled", "it was p/2026-12-02 before the case set was sealed", "p/2026-12-03",
                      "Rerun", "no Result and no page", refusal):
             self.assertIn(part, message)
         self.assertIn("window rolled", self.stderr)
@@ -1179,7 +1193,7 @@ class WindowRoll(ShelfFixture):
         self.save(st)
         code, log = self.run_case_set("run")
         self.assertEqual(code, 2, log)
-        for part in ("it was p/2026-12-01 before the case set was sealed", "writes into p/2026-12-03",
+        for part in ("it was p/2026-12-01 before the case set was sealed", "`book result build` wrote into p/2026-12-03",
                      '--plan reads book "p/2026-12-02"'):
             self.assertIn(part, log["evidence_unavailable"])
 
@@ -1215,6 +1229,10 @@ class OtherBookRefusal(unittest.TestCase):
 
     def test_other_errors_are_not(self):
         for message in ("--plan: open /tmp/which is not in this book/plan.json: no such file or directory",
+                        "input file not found: /tmp/claim c1 cites ab12 as evidence, which is not in this book "
+                        "(neither a published capsule nor a record id)/plan.json",
+                        "cannot read input file: /tmp/cites ab12cd34..., which names no record among the records "
+                        "supplied/plan.json",
                         "claims[0]: the headline does not recompute", ""):
             self.assertEqual(run_case_set.other_book_refusal(message), (False, None), message)
 

@@ -717,9 +717,16 @@ _OTHER_BOOK_REFUSALS = (
 )
 
 
+# A file the build could not read is never one of those refusals, whatever its path spells
+# (capsule-cli cli/seal.go InputFileError, and Go's own open errors).
+_FILE_ERRORS = re.compile(r"input file not found: |cannot read input file: |no such file or directory|permission denied")
+
+
 def other_book_refusal(message):
     """(whether `message` holds one of capsulectl's refusals above, the book the build wrote into when the
     refusal names it, else None)."""
+    if _FILE_ERRORS.search(message):
+        return False, None
     for pattern in _OTHER_BOOK_REFUSALS:
         found = pattern.search(message)
         if found:
@@ -757,11 +764,15 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
         now = (built_in or window_now(ctl, args.profile)) if refused and window_before_seal else None
         if now is None or now == window_before_seal:
             raise
+        # Only the plan refusal names the book the build wrote into; otherwise the window read after the refusal
+        # is the newest seen, which another write may have moved on again.
+        where = (f"`book result build` wrote into {now}" if built_in else
+                 f"after `book result build` refused, the newest window is {now}")
         raise EvidenceUnavailable(
             f"the store's window rolled during this run: it was {window_before_seal} before the case set was sealed, "
-            f"and `book result build` writes into {now}, whose book does not hold the case set and the records this "
-            f"run read before the roll, so this run built no Result and no page. Rerun scripts/run_case_set.py: it "
-            f"seals the case set again in the current window. capsulectl said: {e}") from e
+            f"and {where}; the build's book does not hold the case set and the records this run read in an earlier "
+            f"window, so this run built no Result and no page. Rerun scripts/run_case_set.py: it seals the case set "
+            f"again in the current window. capsulectl said: {e}") from e
     record_id = built.get("record_id")
     if not record_id:
         raise EvidenceUnavailable("book result build printed no record_id")
