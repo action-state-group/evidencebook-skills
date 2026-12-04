@@ -1,0 +1,284 @@
+"""scripts/judges/goose_judge.py against a fake `goose` binary: no Goose, no model, no key.
+
+The fake answers `--version` and `run`, records what it was given (argv, environment, working
+directory, config, stdin) and answers from a control file the test writes."""
+import json
+import os
+import pathlib
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+JUDGE = ROOT / "scripts" / "judges" / "goose_judge.py"
+DEMO = ROOT / "demo" / "tau2-live" / "goose_judge.py"
+sys.path.insert(0, str(ROOT / "scripts" / "judges"))
+sys.path.insert(0, str(ROOT / "scripts"))
+import goose_judge  # noqa: E402
+import cli_judge  # noqa: E402
+import judge_pin  # noqa: E402
+from capsulectl_calls import EvidenceUnavailable  # noqa: E402
+
+FAKE = r'''#!{python}
+import json, os, subprocess, sys, time
+CONTROL = {control!r}
+ctl = json.load(open(CONTROL))
+if sys.argv[1:] == ["--version"]:
+    print(" " + ctl.get("version", "1.59.2"))
+    sys.exit(0)
+prompt = sys.stdin.read()
+root = os.environ.get("GOOSE_PATH_ROOT")
+cfg = open(os.path.join(root, "config", "config.yaml")).read() if root and os.path.exists(os.path.join(root, "config", "config.yaml")) else None
+with open(ctl["log"], "a") as f:
+    f.write(json.dumps({{"argv": sys.argv[1:], "env": dict(os.environ), "cwd": os.getcwd(),
+                        "cwd_files": os.listdir(os.getcwd()), "config": cfg, "prompt": prompt}}) + "\n")
+if ctl.get("grandchild"):
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
+    open(ctl["grandchild"], "w").write(str(p.pid))
+    time.sleep(120)
+if ctl.get("exit"):
+    sys.exit(ctl["exit"])
+text = ctl.get("text")
+if text is None:
+    import re
+    ids = re.findall(r'"id": "([^"]+)"', prompt.split("evidence =")[0])
+    text = json.dumps({{"answers": [{{"id": i, "verdict": ctl.get("verdict", "met"), "rationale": "turn 2"}} for i in ids]}})
+inference = ctl.get("inference") or {{"provider": os.environ.get("GOOSE_PROVIDER"),
+                                     "requestedModel": os.environ.get("GOOSE_MODEL"), "providerSessionId": "s-1"}}
+print("    __( O)>  new session")
+print(json.dumps({{"messages": [{{"role": "user", "content": [{{"type": "text", "text": "x"}}]}},
+                                {{"role": "assistant", "content": [{{"type": "text", "text": text}}],
+                                  "metadata": {{"inference": inference}}}}],
+                  "metadata": {{"input_tokens": 10, "output_tokens": 5, "cost_usd": 0.001}}}}, indent=1))
+'''
+
+CLAUSES = [{"id": "row.a", "claim": "Did A hold?"}, {"id": "row.b", "claim": "Did B hold?"}]
+MESSAGES = [{"role": "assistant", "content": "Hi! How can I help you today?"},
+            {"role": "user", "content": "Please cancel my booking."}]
+PINNED = ["--provider", "claude-acp", "--model", "claude-sonnet-5-5", "--goose-version", "1.59.2"]
+PINNED_ID = "goose:claude-acp:claude-sonnet-5-5"
+
+
+class FakeGoose(unittest.TestCase):
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp(prefix="goose-judge-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.control = self.tmp / "control.json"
+        self.log = self.tmp / "calls.jsonl"
+        self.goose = self.tmp / "goose"
+        self.goose.write_text(FAKE.format(python=sys.executable, control=str(self.control)))
+        self.goose.chmod(0o755)
+        self.set()
+
+    def set(self, **ctl):
+        self.control.write_text(json.dumps(dict({"log": str(self.log)}, **ctl)))
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def run_judge(self, request, args=PINNED, env=None, script=JUDGE, timeout=60):
+        proc = subprocess.run([sys.executable, str(script), "--goose", str(self.goose), *args],
+                              input=json.dumps(request), capture_output=True, text=True, timeout=timeout,
+                              env=env)
+        return proc.returncode, (json.loads(proc.stdout) if proc.returncode == 0 else None), proc.stderr
+
+    def batch(self, **extra):
+        return dict({"clauses": CLAUSES, "case": {"task_id": "t-1"}, "agent_interaction": {"messages": MESSAGES},
+                     "judge_model_id": PINNED_ID, "allow_out_of_scope": True}, **extra)
+
+
+class Describe(FakeGoose):
+    def test_pinned_describe_names_version_provider_model_and_digest(self):
+        code, out, err = self.run_judge({"describe": True})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["instruction_template_digest"], goose_judge.instruction_template_digest())
+        self.assertEqual((out["goose_version"], out["goose_provider"], out["goose_model"], out["pinned_model"]),
+                         ("1.59.2", "claude-acp", "claude-sonnet-5-5", PINNED_ID))
+        self.assertEqual(self.calls(), [], "describe makes no model call")
+
+    def test_a_different_goose_version_is_refused_before_any_call(self):
+        self.set(version="1.60.0")
+        code, _, err = self.run_judge({"describe": True})
+        self.assertEqual(code, 1)
+        self.assertIn("not the pinned '1.59.2'", err)
+        code, _, err = self.run_judge(self.batch())
+        self.assertEqual(code, 1)
+        self.assertEqual(self.calls(), [])
+
+    def test_an_experiment_cannot_be_described_so_no_pin_is_built(self):
+        code, _, err = self.run_judge({"describe": True}, args=[])
+        self.assertEqual(code, 1)
+        self.assertIn("experiment", err)
+        with self.assertRaisesRegex(EvidenceUnavailable, "experiment"):
+            judge_pin.describe_judge(f"{sys.executable} {JUDGE} --goose {self.goose}")
+
+    def test_partial_pins_and_the_current_sentinel_are_refused(self):
+        for args in (["--provider", "claude-acp"], ["--provider", "claude-acp", "--model", "m"],
+                     ["--provider", "claude-acp", "--model", "current", "--goose-version", "1.59.2"]):
+            code, _, err = self.run_judge({"describe": True}, args=args)
+            self.assertEqual(code, 1, args)
+
+    def test_the_digest_moves_with_what_goose_is_sent_and_how_it_is_started(self):
+        base = goose_judge.instruction_template_digest()
+        for name, value in (("SYSTEM_PROMPT", None), ("KEPT_ENV", ("HOME",)), ("GOOSE_EXTENSIONS", ("developer",))):
+            old = getattr(goose_judge, name)
+            if name == "SYSTEM_PROMPT":
+                orig = goose_judge.goose_argv
+                goose_judge.goose_argv = lambda b: orig(b) + ["--extra"]
+                self.addCleanup(setattr, goose_judge, "goose_argv", orig)
+            else:
+                setattr(goose_judge, name, value)
+                self.addCleanup(setattr, goose_judge, name, old)
+            self.assertNotEqual(goose_judge.instruction_template_digest(), base, name)
+            base = goose_judge.instruction_template_digest()
+        old = cli_judge.TEMPLATES
+        cli_judge.TEMPLATES = dict(old, transcript=old["transcript"] + " edited")
+        self.addCleanup(setattr, cli_judge, "TEMPLATES", old)
+        self.assertNotEqual(goose_judge.instruction_template_digest(), base, "the shared template")
+
+
+class Judging(FakeGoose):
+    def test_a_batch_is_one_isolated_goose_call(self):
+        env = dict(os.environ, ANTHROPIC_API_KEY="sk-x", OPENAI_API_KEY="sk-y", GOOSE_PROVIDER="openai",
+                   GOOSE_MODEL="gpt-x", GOOSE_MODE="auto", GOOSE_ADDITIONAL_CONFIG_FILES="/x.yaml")
+        code, out, err = self.run_judge(self.batch(policy=str(ROOT / "airline-data" / "policy.md")), env=env)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(set(out["answers"]), {"row.a", "row.b"})
+        self.assertEqual(out["call"]["cost_usd"], 0.001)
+        self.assertNotIn("experiment", out)
+        [call] = self.calls()
+        # macOS adds __CF_USER_TEXT_ENCODING to every process and the fake's own Python sets LC_CTYPE
+        # (PEP 538); nothing else may get through.
+        self.assertLessEqual(set(call["env"]) - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"},
+                             set(goose_judge.KEPT_ENV) | {"GOOSE_DISABLE_KEYRING", "GOOSE_PATH_ROOT", "GOOSE_PROVIDER",
+                                                          "GOOSE_MODEL", "GOOSE_MODE"})
+        for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOSE_ADDITIONAL_CONFIG_FILES"):
+            self.assertNotIn(key, call["env"])
+        self.assertEqual((call["env"]["GOOSE_PROVIDER"], call["env"]["GOOSE_MODEL"], call["env"]["GOOSE_MODE"],
+                          call["env"]["GOOSE_DISABLE_KEYRING"]), ("claude-acp", "claude-sonnet-5-5", "chat", "true"))
+        config = json.loads(call["config"])
+        self.assertEqual(config["active_provider"], "claude-acp")
+        self.assertTrue(all(not e["enabled"] for e in config["extensions"].values()))
+        self.assertEqual(call["cwd_files"], [])
+        self.assertIn("--no-profile", call["argv"])
+        self.assertEqual(call["argv"][-2:], ["--instructions", "-"])
+        self.assertIn("Please cancel my booking.", call["prompt"])
+
+    def test_a_single_request_returns_one_answer(self):
+        req = self.batch()
+        req["clause"] = req.pop("clauses")[0]
+        code, out, err = self.run_judge(req)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["verdict"], "met")
+
+    def test_out_of_scope_only_where_the_request_allows_it(self):
+        self.set(verdict="out_of_scope")
+        code, out, _ = self.run_judge(self.batch())
+        self.assertEqual(code, 0)
+        self.assertEqual(out["answers"]["row.a"]["verdict"], "out_of_scope")
+        code, _, err = self.run_judge(self.batch(allow_out_of_scope=False))
+        self.assertEqual(code, 1)
+        self.assertIn("not allowed", err)
+        code, _, err = self.run_judge(self.batch(clauses=[dict(CLAUSES[0], never_out_of_scope=True)]))
+        self.assertEqual(code, 1)
+
+    def test_missing_extra_or_repeated_answers_fail_closed(self):
+        for answers in ([{"id": "row.a", "verdict": "met", "rationale": "r"}],
+                        [{"id": "row.a", "verdict": "met", "rationale": "r"}, {"id": "row.b", "verdict": "met", "rationale": "r"},
+                         {"id": "row.c", "verdict": "met", "rationale": "r"}],
+                        [{"id": "row.a", "verdict": "met", "rationale": "r"}, {"id": "row.a", "verdict": "met", "rationale": "r"}]):
+            self.set(text=json.dumps({"answers": answers}))
+            code, out, err = self.run_judge(self.batch())
+            self.assertEqual(code, 1, answers)
+            self.assertIsNone(out)
+
+    def test_prose_is_refused_and_one_json_fence_is_read(self):
+        body = json.dumps({"answers": [{"id": c["id"], "verdict": "met", "rationale": "r"} for c in CLAUSES]})
+        self.set(text="Here you go: " + body)
+        self.assertEqual(self.run_judge(self.batch())[0], 1)
+        self.set(text="```json\n" + body + "\n```")
+        self.assertEqual(self.run_judge(self.batch())[0], 0)
+
+    def test_an_identity_mismatch_is_refused_before_any_call(self):
+        code, _, err = self.run_judge(self.batch(judge_model_id="goose:claude-acp:other"))
+        self.assertEqual(code, 1)
+        self.assertIn("does not match", err)
+        self.assertEqual(self.calls(), [])
+
+    def test_an_answer_from_another_provider_or_model_is_refused(self):
+        for inference in ({"provider": "openai", "requestedModel": "claude-sonnet-5-5"},
+                          {"provider": "claude-acp", "requestedModel": "claude-haiku-5-5"}, {"providerSessionId": "s-1"}):
+            self.set(inference=inference)
+            code, out, err = self.run_judge(self.batch())
+            self.assertEqual(code, 1, inference)
+            self.assertIn("not the pinned", err)
+
+    def test_min_confidence_is_refused(self):
+        self.assertEqual(self.run_judge(self.batch(min_confidence=0.8))[0], 1)
+
+    def test_a_goose_failure_fails_closed(self):
+        self.set(exit=3)
+        code, out, err = self.run_judge(self.batch())
+        self.assertEqual(code, 1)
+        self.assertIn("exited 3", err)
+
+    def test_a_timeout_kills_goose_and_a_grandchild_in_its_own_session(self):
+        marker = self.tmp / "grandchild.pid"
+        self.set(grandchild=str(marker))
+        code, _, err = self.run_judge(self.batch(), args=PINNED + ["--timeout", "3"])
+        self.assertEqual(code, 1)
+        self.assertIn("did not answer within", err)
+        pid = int(marker.read_text())
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.2)
+        else:
+            os.kill(pid, signal.SIGKILL)
+            self.fail("the grandchild Goose started in its own session outlived the judge's timeout")
+
+
+class Experiment(FakeGoose):
+    def test_an_unpinned_run_answers_only_under_the_experiment_id_and_labels_every_answer(self):
+        code, _, err = self.run_judge(self.batch(), args=[])
+        self.assertEqual(code, 1, "a pinned-looking id is refused for an experiment")
+        self.assertEqual(self.calls(), [])
+        self.set(inference={"provider": "whatever", "requestedModel": "whatever"})
+        code, out, err = self.run_judge(self.batch(judge_model_id=goose_judge.EXPERIMENT_MODEL_ID), args=[])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["experiment"], goose_judge.EXPERIMENT_LABEL)
+        self.assertTrue(all(a["experiment"] == goose_judge.EXPERIMENT_LABEL for a in out["answers"].values()))
+        [call] = self.calls()
+        self.assertEqual((call["env"]["GOOSE_DISABLE_KEYRING"], call["env"]["GOOSE_MODE"]), ("true", "chat"))
+
+    def test_the_demo_entry_is_the_same_judge_and_its_default_is_the_experiment(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("demo_goose_judge", DEMO)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.MODEL_ID, goose_judge.EXPERIMENT_MODEL_ID)
+        code, out, err = self.run_judge(self.batch(judge_model_id=module.MODEL_ID), args=[], script=DEMO)
+        self.assertEqual(code, 0, err)
+        self.assertIn("experiment", out)
+
+    def test_the_demo_entry_describes_from_a_clean_checkout(self):
+        """Only tracked files the entry needs: no demo/tau2-outcomes/judge-prompt.md (absent on main)."""
+        tree = self.tmp / "checkout"
+        for rel in ("demo/tau2-live/goose_judge.py", "scripts/judges/goose_judge.py", "scripts/judges/cli_judge.py",
+                    "scripts/airline_facts.py"):
+            (tree / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / rel, tree / rel)
+        code, out, err = self.run_judge({"describe": True}, script=tree / "demo/tau2-live/goose_judge.py")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["goose_provider"], "claude-acp")
+
+
+if __name__ == "__main__":
+    unittest.main()

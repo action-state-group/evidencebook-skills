@@ -12,10 +12,15 @@ up into the three checks, and publishes one signed verdict record in its own boo
 The airline's journal then cites that record by its capsule id: the airline holds
 the verdict, it does not restate it as its own.
 
-The default judge is goose_judge.py: the model Goose is configured with reads the
-case. It is not the rubric's pinned judge (jev-1.13.0), which costs money per call
-(``--judge-cmd`` runs it). ``--judge mock`` uses jev_judge.py's mock backend, a hash
-of the request with no model. The verdict record names whichever judge ran.
+The default judge is goose_judge.py, the repository's Goose judge
+(scripts/judges/goose_judge.py) run as an experiment: the model your own Goose
+configuration names reads the case, and the verdict record names it
+goose_judge.MODEL_ID, an unpinned experiment. To judge under a pin, pass
+``--judge-cmd "python3 goose_judge.py --provider P --model M --goose-version V"``
+with ``--judge-model-id goose:P:M`` (docs/goose-judge.md); ``--judge-cmd`` also runs
+the rubric's jev-1.13.0 judge, which costs money per call. ``--judge mock`` uses
+jev_judge.py's mock backend, a hash of the request with no model. The verdict
+record names whichever judge ran.
 """
 from __future__ import annotations
 
@@ -149,7 +154,8 @@ def main() -> None:
     p.add_argument("case_dir", type=Path)
     p.add_argument("--state", type=Path, default=HERE / "state")
     p.add_argument("--judge", choices=("goose", "mock"), default="goose",
-                   help="goose: a model through Goose reads the case (default); mock: jev_judge.py's hash, no model")
+                   help="goose: a model through Goose reads the case, an unpinned experiment (default); "
+                        "mock: jev_judge.py's hash, no model")
     p.add_argument("--judge-cmd", default=None, help="any run_daily.py judge command instead (with --judge-model-id)")
     p.add_argument("--judge-model-id", default=None)
     p.add_argument("--allow-incomplete", action="store_true", help="evaluate a case whose role-play did not complete")

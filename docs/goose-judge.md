@@ -1,0 +1,114 @@
+# The Goose judge (`scripts/judges/goose_judge.py`)
+
+`goose_judge.py` is a `--judge-cmd` that asks a model through Goose. It is the
+[CLI judge](cli-judge.md) with Goose as the transport: the same request shapes (single,
+batch, `{"describe": true}`), the same prompt, verdict options and `out_of_scope` rule,
+the same identity check and the same answer checks, imported from `cli_judge.py`, not
+copied. This page says what differs. Steven's ruling of 2026-12-01 (ops u687) accepts
+Goose as the judge harness and model, pinned and named in the Result
+(asg-agent-team-ethan#705, evidencebook-skills#711).
+
+## Use it, pinned
+
+Name the provider, the model and the Goose version, and pass the matching judge id:
+
+```console
+$ scripts/report.sh --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+    --profile tau2 --date "$DAY" --out report.html --capsulectl capsulectl \
+    --judge-backend live \
+    --judge-cmd "python3 scripts/judges/goose_judge.py --provider claude-acp --model claude-sonnet-5-5 --goose-version 1.59.2" \
+    --judge-model-id "goose:claude-acp:claude-sonnet-5-5"
+```
+
+All three of `--provider`, `--model` and `--goose-version` are required together. The judge
+answers only under `goose:<provider>:<model>` and refuses any other `judge_model_id` before it
+calls Goose. `--model current` is refused: Goose's ACP providers treat it as "keep the agent's
+own model" and never send it, so the pin would not name the model that judged. `--goose PATH`
+names the binary (default: `goose` on `PATH`, else the one inside Goose.app). `--timeout`
+(default 500 seconds) stays below `run_daily.py`'s 600-second `--judge-timeout`.
+`--judge-backend live` only stops `report.sh` and `run_case_set.py` from stamping the id as a
+mock's.
+
+Use a provider that runs on a subscription you already have (`claude-acp`, Goose's
+`chatgpt_codex` or `gemini_oauth`): the judge passes Goose no API key (below), so a provider
+that needs one fails rather than billing it.
+
+## How Goose is called
+
+Every request is one `goose run --no-profile --no-session --max-turns 1 --output-format json
+--system <the CLI judge's system prompt> --instructions -` with the prompt on stdin, in an empty
+temporary working directory, under the timeout. Before the call `goose --version` must print
+`--goose-version`.
+
+The call is isolated from the person's Goose set-up:
+
+- `GOOSE_PATH_ROOT` is a fresh temporary folder holding a config written for this call: the one
+  provider, and every Goose extension switched off (Goose hands extensions to an ACP agent as MCP
+  servers).
+- `GOOSE_DISABLE_KEYRING=true`, so Goose never opens the keychain (and never raises its dialog).
+- `GOOSE_MODE=chat`: Goose rejects every tool call, and `claude-acp` starts Claude Code in plan
+  mode. Goose's default, `auto`, would start it with `bypassPermissions`.
+- The environment is built, not inherited: `HOME`, `PATH`, `USER`, `LOGNAME`, `LANG` and `TMPDIR`
+  (`KEPT_ENV`, so a subscription provider finds its own login and adapter), plus `GOOSE_PROVIDER`,
+  `GOOSE_MODEL`, `GOOSE_MODE`, `GOOSE_DISABLE_KEYRING` and `GOOSE_PATH_ROOT`. No API key and no
+  other `GOOSE_*` setting reaches Goose.
+
+After the call the answer's own `metadata.inference.provider` and `requestedModel` must equal
+`--provider` and `--model`, or the answer is refused; there is no fallback provider. The reply
+must be one JSON object (optionally in one ```` ```json ```` fence), then `cli_judge.py`'s checks
+apply: every requested criterion answered once, none extra, each verdict one that criterion may
+take, a rationale for each. Any failure is a refusal: non-zero exit, the reason on stderr, nothing
+on stdout.
+
+On a timeout or an interrupt the judge kills Goose's process group and every descendant it can
+find in the process table, which reaches the ACP adapter Goose starts in its own process group.
+A judge killed outright (SIGKILL) cannot clean up, so `--timeout` stays below the caller's.
+
+Each answer carries `call`: Goose's session id, input and output tokens, the `cost_usd` Goose
+reports, and the SHA-256 of the request sent. These are per-call evidence, not part of the pin.
+
+## What the pin covers
+
+`{"describe": true}` returns `instruction_template_digest`, `pinned_model`
+(`goose:<provider>:<model>`), and `goose_version`, `goose_provider` and `goose_model`.
+`scripts/judge_pin.py` folds all of them into the judge pin: the three Goose fields ride in
+`sampling_params` beside the digest, so the pin input every judged report seals, and every judged
+claim of the Result states as `x-judge-pin.pin` (case-set and day Results alike), names the Goose
+version, provider and model and the instruction digest. `judge_pin.py` refuses a description with
+only some of the three, an empty one, model `current`, or a model id that is not
+`goose:<provider>:<model>` on both sides. A judge that describes none of them pins exactly as before.
+
+The digest covers what `cli_judge.py` hashes for its own prompt (template, options, system prompt,
+answer schema, the source of the prompt and state builders and of `scripts/airline_facts.py`) plus
+how this judge starts Goose and reads it: the argv, the config it writes, the environment it builds
+and the source of its answer and provider checks. It does not depend on the provider or model,
+which the pin names on their own.
+
+## An unpinned run is an experiment
+
+Without `--provider`, `--model` and `--goose-version` the judge runs on the person's own Goose
+configuration (keychain still closed, `GOOSE_MODE=chat`). It answers only under
+`goose:experiment (unpinned: ...)` (`EXPERIMENT_MODEL_ID`) and labels the output and every answer
+`experiment`. Its `{"describe": true}` exits non-zero, so `run_daily.py`, `run_case_set.py` and
+`rollup_day.py` cannot build a pin for it: nothing is sealed under it and no Result is built from
+it. The tau2-live demo's default judge (`demo/tau2-live/goose_judge.py`, a thin entry onto this
+one) is this experiment.
+
+## Agreement on the EU AI Act rows
+
+`packs/eu-ai-act-obligations/fixtures/cases.json` holds labelled cases for the pack's ten judged
+rows, and `scripts/judge_agreement.py` measures a judge against them (resumable, one checkpoint
+per case; see its docstring). The measured run and its numbers are in
+[the pack README](../packs/eu-ai-act-obligations/README.md#judge-agreement).
+
+## What the Goose judge does not promise
+
+- **The model behind a name.** `requestedModel` is the model Goose asked for, not a build the
+  provider served; the same name can be re-served.
+- **The agent's own context.** `claude-acp` runs Claude Code, which reads its own user settings
+  and instructions (for example `~/.claude/CLAUDE.md`); the judge cannot switch those off through
+  Goose. Tools stay off (`GOOSE_MODE=chat`), and the prompt tells the model to use only the
+  evidence.
+- **Calibration beyond its cases.** The agreement figures cover the labelled cases only.
+- **Rationale, evidence-only reading, cost and privacy**: as for the [CLI judge](cli-judge.md).
+  `cost_usd` is Goose's estimate; on a subscription provider nothing is billed per call.

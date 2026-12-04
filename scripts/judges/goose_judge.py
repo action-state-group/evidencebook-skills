@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Goose judge: a --judge-cmd that asks a model through Goose, speaking the contract
+scripts/judges/jev_judge.py's docstring states and scripts/run_daily.py calls:
+
+  python3 scripts/judges/goose_judge.py --provider P --model M --goose-version V [--goose PATH] [--timeout S]
+  python3 scripts/judges/goose_judge.py [--goose PATH] [--timeout S]          (an experiment, never pinned)
+
+The request shapes, prompt, verdict options (out_of_scope where the request allows it), the identity
+check and the answer checks are scripts/judges/cli_judge.py's, reused, not copied: single
+{"clause", ...} -> {"verdict", "rationale"}; batch {"clauses": [...]} -> {"answers": {id: ...}};
+describe {"describe": true[, "mode"]}. Only the transport differs: Goose instead of `claude -p` or
+`codex exec`.
+
+Pinned (all three of --provider, --model, --goose-version): the judge answers under the model id
+"goose:<provider>:<model>", and a request naming any other judge_model_id is refused before a call.
+Each call runs Goose in an isolated environment: a fresh GOOSE_PATH_ROOT holding a config written here
+(that provider only, every extension off), GOOSE_DISABLE_KEYRING=true, only the environment variables
+in KEPT_ENV from this process (no provider key, no GOOSE_* override), an empty working directory, the
+prompt on stdin, one turn. Before any call `goose --version` must print --goose-version; after it the
+answer's own metadata.inference.provider and requestedModel must equal --provider and --model. Any
+mismatch fails closed: there is no fallback provider. describe reports the instruction digest with
+goose_version, goose_provider and goose_model, which scripts/judge_pin.py seals into the judge pin.
+
+Experiment (none of the three): Goose runs on the person's own Goose configuration, whatever provider
+and model it names. Every answer carries "experiment" and the model id is EXPERIMENT_MODEL_ID. Its
+describe exits non-zero, so no judge pin can be built for it: scripts/run_daily.py,
+scripts/run_case_set.py and scripts/rollup_day.py refuse to seal reports or build a Result from it.
+
+Any failure exits non-zero with the reason on stderr and prints nothing on stdout. What Goose cannot be
+made to promise is in docs/goose-judge.md.
+"""
+import argparse
+import hashlib
+import inspect
+import json
+import os
+import pathlib
+import shutil
+import signal
+import sys
+import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import cli_judge  # noqa: E402
+from cli_judge import JudgeError, SYSTEM_PROMPT, checked_answers, prepare, run_child  # noqa: E402
+
+GOOSE_APP = "/Applications/Goose.app/Contents/Resources/bin/goose"
+ACP_CURRENT_MODEL = "current"
+DEFAULT_TIMEOUT = cli_judge.DEFAULT_TIMEOUT
+EXPERIMENT_MODEL_ID = "goose:experiment (unpinned: the person's own Goose provider and model, not a pinned judge)"
+EXPERIMENT_LABEL = ("experiment: an unpinned Goose run (no --provider, --model and --goose-version); "
+                    "no judge pin names it and no Result may be built from it")
+
+# The only variables a pinned call inherits. HOME and PATH let a subscription provider (claude-acp, the
+# chatgpt_codex and gemini oauth providers) find its own login and adapter; nothing else passes.
+KEPT_ENV = ("HOME", "PATH", "USER", "LOGNAME", "LANG", "TMPDIR")
+
+# Goose's own extensions, each switched off in the config a pinned call writes: the judge reads its
+# request and answers; it is given no tool.
+GOOSE_EXTENSIONS = ("developer", "computercontroller", "memory", "analyze", "chatrecall", "scheduler",
+                    "skills", "summon", "todo", "extensionmanager", "apps", "tom", "orchestrator",
+                    "code_execution")
+
+
+def pinned_model(provider, model):
+    return f"goose:{provider}:{model}"
+
+
+def goose_binary(path=None):
+    return path or shutil.which("goose") or GOOSE_APP
+
+
+def goose_argv(binary):
+    return [binary, "run", "--no-profile", "--no-session", "--max-turns", "1", "--output-format", "json",
+            "--system", SYSTEM_PROMPT, "--instructions", "-"]
+
+
+def goose_config(provider):
+    """config.yaml for one pinned call (JSON is YAML): the one provider, every extension off."""
+    return {"active_provider": provider, "GOOSE_PROVIDER": provider,
+            "providers": {provider: {"enabled": True, "configured": True}},
+            "GOOSE_TELEMETRY_ENABLED": False,
+            "extensions": {name: {"enabled": False, "type": "builtin", "name": name, "bundled": True}
+                           for name in GOOSE_EXTENSIONS}}
+
+
+def isolated_env(root, provider, model, environ=None):
+    environ = os.environ if environ is None else environ
+    env = {k: environ[k] for k in KEPT_ENV if k in environ}
+    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_PATH_ROOT": str(root), "GOOSE_PROVIDER": provider,
+                "GOOSE_MODEL": model, "GOOSE_MODE": "chat"})
+    return env
+
+
+def experiment_env(environ=None):
+    """An experiment call keeps the person's own Goose configuration but never opens the keychain."""
+    env = dict(os.environ if environ is None else environ)
+    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat"})
+    return env
+
+
+def _source(obj):
+    return hashlib.sha256(inspect.getsource(obj).encode()).hexdigest()
+
+
+def instruction_template_digest(mode="transcript"):
+    """SHA-256 over cli_judge's shared instructions (template, options, schema, builders) plus how
+    this judge starts Goose and reads its answer. An edit to any of them moves it."""
+    basis = dict(cli_judge.shared_basis(mode), harness="goose", argv=goose_argv("{goose}"),
+                 config=goose_config("{provider}"), kept_env=list(KEPT_ENV),
+                 env=isolated_env("{root}", "{provider}", "{model}", environ={}),
+                 answer=_source(answer_text), checks=_source(check_inference))
+    return hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
+
+
+def goose_version(binary, timeout=60):
+    """What `goose --version` prints, run with no config and no keychain."""
+    with tempfile.TemporaryDirectory(prefix="goose-judge-version-") as work:
+        out = run_child([binary, "--version"], "", timeout, work,
+                        env=isolated_env(pathlib.Path(work) / "root", "none", "none"))
+    version = out.strip().split()[-1] if out.strip() else ""
+    if not version:
+        raise JudgeError(f"{binary} --version printed nothing")
+    return version
+
+
+def require_version(binary, want):
+    got = goose_version(binary)
+    if got != want:
+        raise JudgeError(f"goose at {binary} is version {got!r}, not the pinned {want!r}; refusing before any call")
+    return got
+
+
+def parse_output(out):
+    """Goose's --output-format json document: the first line that opens a JSON object, to the end
+    (the session banner can precede it)."""
+    for i, line in enumerate(out.splitlines()):
+        if line.startswith("{"):
+            try:
+                doc = json.loads("\n".join(out.splitlines()[i:]))
+            except json.JSONDecodeError as e:
+                raise JudgeError(f"goose output is not JSON: {e}")
+            if isinstance(doc, dict):
+                return doc
+    raise JudgeError(f"goose printed no JSON document: {out[-300:]!r}")
+
+
+def last_assistant(doc):
+    for msg in reversed(doc.get("messages") or []):
+        if isinstance(msg, dict) and msg.get("role") == "assistant":
+            return msg
+    raise JudgeError("goose returned no assistant message")
+
+
+def check_inference(msg, provider, model):
+    """The provider and model the answer says it came from must be the pinned ones."""
+    inference = ((msg.get("metadata") or {}).get("inference")) or {}
+    if inference.get("provider") != provider or inference.get("requestedModel") != model:
+        raise JudgeError(f"goose answered through provider {inference.get('provider')!r} model "
+                         f"{inference.get('requestedModel')!r}, not the pinned {provider!r} {model!r}")
+    return inference
+
+
+def answer_text(msg):
+    """The answer's text as one JSON object: the whole reply, or one ```json fence holding only it."""
+    text = "\n".join(c.get("text", "") for c in msg.get("content") or []
+                     if isinstance(c, dict) and c.get("type") == "text").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if len(lines) < 3 or not lines[-1].strip() == "```":
+            raise JudgeError(f"the judge's answer is not one JSON object: {text[:300]!r}")
+        text = "\n".join(lines[1:-1]).strip()
+    try:
+        answer = json.loads(text)
+    except json.JSONDecodeError:
+        raise JudgeError(f"the judge's answer is not one JSON object: {text[:300]!r}")
+    return answer
+
+
+def usage(doc, msg, prompt):
+    meta = doc.get("metadata") or {}
+    inference = (msg.get("metadata") or {}).get("inference") or {}
+    return {"provider_session_id": inference.get("providerSessionId"),
+            "input_tokens": meta.get("input_tokens"), "output_tokens": meta.get("output_tokens"),
+            "cost_usd": meta.get("cost_usd"),
+            "request_sha256": hashlib.sha256(prompt.encode()).hexdigest()}
+
+
+class Goose:
+    """One judge configuration: pinned (provider, model, version all set) or an experiment."""
+
+    def __init__(self, binary=None, provider=None, model=None, version=None, timeout=DEFAULT_TIMEOUT):
+        pins = (provider, model, version)
+        if any(pins) and not all(pins):
+            raise JudgeError("--provider, --model and --goose-version pin the judge together: give all three, "
+                             "or none for an experiment")
+        if model == ACP_CURRENT_MODEL:
+            # Goose's ACP providers never send "current" to the agent (acp/provider.rs apply_model_if_changed):
+            # the agent keeps whatever model it has, so the pin would not name the model that judged.
+            raise JudgeError(f"--model {model!r} is Goose's 'keep the agent's own model' sentinel, not a model; "
+                             "name the model")
+        self.binary = goose_binary(binary)
+        self.provider, self.model, self.version, self.timeout = provider, model, version, timeout
+        self.pinned = all(pins)
+
+    @property
+    def model_id(self):
+        return pinned_model(self.provider, self.model) if self.pinned else EXPERIMENT_MODEL_ID
+
+    def describe(self, mode="transcript"):
+        if not self.pinned:
+            raise JudgeError(f"{EXPERIMENT_LABEL}: it has no instruction digest to pin; pass --provider, --model "
+                             f"and --goose-version")
+        version = require_version(self.binary, self.version)
+        return {"instruction_template_digest": instruction_template_digest(mode),
+                "pinned_model": self.model_id, "pinned_model_name": "goose", "pinned_model_version": version,
+                "goose_version": version, "goose_provider": self.provider, "goose_model": self.model}
+
+    def call(self, prompt):
+        """One Goose call; returns (the parsed answer object, this call's usage)."""
+        with tempfile.TemporaryDirectory(prefix="goose-judge-") as work:
+            cwd = pathlib.Path(work) / "cwd"
+            cwd.mkdir()
+            if self.pinned:
+                require_version(self.binary, self.version)
+                root = pathlib.Path(work) / "root"
+                (root / "config").mkdir(parents=True)
+                (root / "config" / "config.yaml").write_text(json.dumps(goose_config(self.provider), indent=1))
+                env = isolated_env(root, self.provider, self.model)
+            else:
+                env = experiment_env()
+            doc = parse_output(run_child(goose_argv(self.binary), prompt, self.timeout, str(cwd), env=env))
+        msg = last_assistant(doc)
+        if self.pinned:
+            check_inference(msg, self.provider, self.model)
+        return answer_text(msg), usage(doc, msg, prompt)
+
+    def judge_many(self, request):
+        if not isinstance(request, dict):
+            raise JudgeError(f"request is not a JSON object: {request!r}")
+        clauses = request.get("clauses")
+        if not isinstance(clauses, list) or not clauses:
+            raise JudgeError("request carries no clauses to judge")
+        _, allow, prompt, clauses = prepare(request, clauses, self.model_id)
+        raw, used = self.call(prompt)
+        return checked_answers(raw, clauses, allow), used
+
+    def judge(self, request):
+        if not isinstance(request, dict):
+            raise JudgeError(f"request is not a JSON object: {request!r}")
+        clause = request.get("clause")
+        if not isinstance(clause, dict):
+            raise JudgeError("request carries no clause to judge")
+        _, allow, prompt, clauses = prepare(request, [clause], self.model_id)
+        raw, used = self.call(prompt)
+        return checked_answers(raw, clauses, allow)[clause["id"]], used
+
+    def answer(self, request):
+        """The JSON this command prints for one request."""
+        if isinstance(request, dict) and request.get("describe") is True:
+            return self.describe(request.get("mode", "transcript"))
+        if isinstance(request, dict) and "clauses" in request:
+            answers, used = self.judge_many(request)
+            result = {"answers": answers, "call": used}
+        else:
+            answer, used = self.judge(request)
+            result = dict(answer, call=used)
+        if not self.pinned:
+            result["experiment"] = EXPERIMENT_LABEL
+            for a in (result["answers"].values() if "answers" in result else ()):
+                a["experiment"] = EXPERIMENT_LABEL
+        return result
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--provider", help="the Goose provider, e.g. claude-acp (pins the judge with --model and --goose-version)")
+    ap.add_argument("--model", help="the model name the provider is asked for, sealed as written")
+    ap.add_argument("--goose-version", help="the Goose version `goose --version` must print")
+    ap.add_argument("--goose", help=f"the goose binary (default: goose on PATH, else {GOOSE_APP})")
+    ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
+    args = ap.parse_args(argv)
+    # A SIGTERM (or Ctrl-C) becomes an exception so run_child() kills Goose's process group first.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    raw = sys.stdin.read()
+    try:
+        try:
+            request = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise JudgeError(f"request on stdin is not valid JSON: {e}")
+        goose = Goose(args.goose, args.provider, args.model, args.goose_version, args.timeout)
+        result = goose.answer(request)
+    except (KeyError, TypeError, ValueError) as e:
+        print(f"malformed judge request: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    except JudgeError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    json.dump(result, sys.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -208,10 +208,14 @@ checks both. What it does not show:
   that is the check this demo reports. Core `capsulectl verify --bundle` alone does not run
   that rule: at the pinned capsulectl it answers VALID for the generic checks only (signatures, record identity, the checkpoint, the disclosures), with a "Not checked here" note naming
   x-deal-v1; `report.py` keeps its result too.
-- **The judge is not the rubric's pinned judge.** `evaluate.py` defaults to `goose_judge.py`:
-  the model your Goose provider runs reads the conversation and the policy and answers each of
-  the nine criteria with a rationale. The rubric's pinned judge (jev-1.13.0,
-  `scripts/judges/jev_judge.py`) costs money per case; run it with `--judge-cmd` and
+- **The default judge is an unpinned experiment.** `evaluate.py` defaults to `goose_judge.py`,
+  the repository's Goose judge (`scripts/judges/goose_judge.py`): the model your own Goose
+  configuration names reads the conversation and the policy and answers each of the nine
+  criteria with a rationale. Run this way it names no Goose version, provider or model, so the
+  verdict record names it an experiment and no Result can be built from it. To pin it, pass
+  `--judge-cmd "python3 goose_judge.py --provider P --model M --goose-version V"` and
+  `--judge-model-id goose:P:M` (`docs/goose-judge.md`). The rubric's jev-1.13.0 judge
+  (`scripts/judges/jev_judge.py`) costs money per case; run it with `--judge-cmd` and
   `--judge-model-id`. `--judge mock` uses that script's mock backend, a hash with no model.
   The verdict record names whichever judge ran.
 - **No counterparty copy.** The customer keeps no signed records of its own.
@@ -233,7 +237,7 @@ checks both. What it does not show:
 | `evaluate.py` | The evaluator: the repository's contract path on the case, a signed verdict in its own book, cited by the airline. |
 | `report.py` | The sealed report, the two bundles, verify, and `report.html`. |
 | `export_walkthrough.py`, `walkthrough/` | The walkthrough's data file and page. |
-| `goose_judge.py` | The default judge command: the Goose provider's model answers each criterion. |
+| `goose_judge.py` | The default judge command: `scripts/judges/goose_judge.py`, as an unpinned experiment unless pinned with `--provider`, `--model` and `--goose-version`. |
 | `sample/task-40-2026-11-24/` | One recorded case from a run of the steps above, laid out as the scripts write it: the offer and agreement, transcript, tool calls, spans, the evaluator's verdict, and under `report/` the sealed report, both bundles, their verify results and `report.html`. `walkthrough/data.js` is exported from it. |
 | `../../packs/airline-support-admission/pack-definition.json` | The demo admission pack: one row, the customer is not deny-listed. Demo only. |
 | `tests/` | Unit tests (`uv run --group dev pytest -q tests`). |
