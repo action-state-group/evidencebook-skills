@@ -19,10 +19,10 @@ check; a command may print a JSON summary before them, which the step names
 without repeating it. If a line a step shows differs, or a command prints an
 error, stop at that step and note which one.
 
-Step 9 needs a second person: someone who can read an EU AI Act obligation
-against a support conversation and re-grades a sample of it without seeing
-the verdicts (step 9 says who qualifies and what they get). Arrange that
-before you start, and before a real judge run spends any quota.
+Step 9 needs a rater other than you: someone you choose who can read an EU AI
+Act obligation against a support conversation and re-grades a sample of it
+without seeing the verdicts (step 9 says who rates and what they get). Arrange
+that before you start, and before a real judge run spends any quota.
 
 ## Versions
 
@@ -408,12 +408,14 @@ the mock path draws 12 on every run, and a real judge may give another number.
 Run the same command again and it draws nothing new: it reads the sample it
 sealed and writes the same packets.
 
-**Who rates.** One person who can read an EU AI Act obligation against a
-customer-support conversation, for example someone who works on EU AI Act
-compliance, and who has not seen this run's verdicts: not the pages of steps 8
-and 9, and no folder of this run but the packets folder below. Never a model:
-not the CLI judge of step 5, and no other model. If you ran the steps above and
-opened a page, you are not that person, however qualified.
+**Who rates.** A rater you choose, in practice someone who knows your business
+and can read an EU AI Act obligation against a customer-support conversation.
+The tool records the ratings your rater sends back; who the rater is, and why
+they are qualified, stays your responsibility. The rater has not seen this run's
+verdicts: not the pages of steps 8 and 9, and no folder of this run but the
+packets folder below. If you ran the steps above and opened a page, you are not
+that rater, and neither is the CLI judge of step 5. In the quickstart demo the
+rater is a dedicated model session given the packets folder alone.
 
 **What they are given.** The folder
 `./eu-weekly/week-2025-W45-blind-packets` and nothing else. Each packet in it
