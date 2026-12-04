@@ -71,8 +71,11 @@ wording for that conversation with one of the packet's `ratings`:
 - `not_evaluable`: the conversation, with these files, does not let you tell.
 - `out_of_scope` (only where the packet lists it): the criterion does not apply to this conversation.
 
-Send your ratings back as one JSON file, one entry per packet you rated, each with the time you rated it
-(RFC 3339 with a UTC offset, such as `2026-11-03T14:05:00-06:00`):
+Send your ratings back as one JSON file, one entry per packet you rated, each with the date and time you
+rated it and your time zone, written like `2026-11-03T14:05:00-06:00` (3 Nov 2026, 2:05 pm, six hours behind
+UTC; the offset takes a colon, or write the time in UTC ending in `Z`, such as `2026-11-03T20:05:00Z`). The time
+is sealed as you give it, so give the time you actually rated: not before you received these packets, and not
+in the future.
 `[{{"packet_id": "<the packet's packet_id>", "rating": "<one of its ratings>", "rated_at": "<when you rated it>"}}]`.
 
 - `rubric.json`: the pack's rubric, every criterion of the pack. Where a criterion's text in the rubric
@@ -762,18 +765,21 @@ def main(argv):
                     capsule_id, label, ref, sealed_at = earlier[rid]
                     if (label, ref) != (r["rating"], r["rater_ref"]) or at not in (None, sealed_at):
                         raise ValueError(f"packet {r['packet_id']!r} was rated {label!r} by {ref!r} at "
-                                         f"{sealed_at.isoformat()} in an earlier run (capsule {capsule_id}); a sealed "
-                                         f"rating is not replaced")
+                                         f"{sealed_at.isoformat()} in an earlier run (capsule {capsule_id}); your file "
+                                         f"says {r['rating']!r} by {r['rater_ref']!r}"
+                                         + (f" at {r['rated_at']}" if at is not None else "")
+                                         + "; a sealed rating is not replaced")
                     continue
                 if at is None:
-                    raise ValueError(f"rating for packet {r['packet_id']!r} has no rated_at: give the time it was rated "
+                    raise ValueError(f"rating for packet {r['packet_id']!r} by {r['rater_ref']!r} has no rated_at: give "
+                                     f"the time it was rated "
                                      f"as an RFC 3339 timestamp with a UTC offset, such as 2026-11-03T14:05:00-06:00")
                 if at > now:
-                    raise ValueError(f"rated_at {r['rated_at']!r} of the rating for packet {r['packet_id']!r} is in "
-                                     f"the future")
+                    raise ValueError(f"rated_at {r['rated_at']!r} of the rating for packet {r['packet_id']!r} by "
+                                     f"{r['rater_ref']!r} is in the future (this run's clock reads {now.isoformat(timespec='seconds')})")
                 if at < first_export:
-                    raise ValueError(f"rated_at {r['rated_at']!r} of the rating for packet {r['packet_id']!r} is "
-                                     f"before its packets were written ({first_export.isoformat()})")
+                    raise ValueError(f"rated_at {r['rated_at']!r} of the rating for packet {r['packet_id']!r} by "
+                                     f"{r['rater_ref']!r} is before its packets were written ({first_export.isoformat()})")
                 new.append(r["packet_id"])
             summarized = sealed_summaries(records, spec["contract"], week_key,
                                           {b["judge_pin_digest"] for _, b in by_packet.values()})

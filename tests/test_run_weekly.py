@@ -505,7 +505,7 @@ class Weekly(WeeklyRun):
         (key, other) = sorted(self.packets(self.weekly("a")))
         sealed = len(self.shelf()["profile_book"])
         # The packets were written at NOW (2026-11-03T03:00:00Z); the week's Sunday ended before that.
-        for rated_at, said in ((None, f"rating for packet {key!r} has no rated_at: give the time it was rated as an "
+        for rated_at, said in ((None, f"rating for packet {key!r} by 'rater:1' has no rated_at: give the time it was rated as an "
                                       f"RFC 3339 timestamp with a UTC offset"),
                                ("2026-11-02T12:00:00Z", "is before its packets were written"),
                                ("2026-11-02T21:59:59-05:00", "is before its packets were written"),
@@ -549,7 +549,8 @@ class Weekly(WeeklyRun):
         refused = self.resume("a", [{"packet_id": keys[0], "rating": "met", "rated_at": "2026-11-04T00:00:00Z"}], code=2)
         self.assertIn(f"packet {keys[0]!r} was rated 'met' by 'rater:1' at 2026-11-03T09:00:00+00:00 in an earlier run",
                       refused["evidence_unavailable"])
-        self.assertIn("a sealed rating is not replaced", refused["evidence_unavailable"])
+        self.assertIn("your file says 'met' by 'rater:1' at 2026-11-04T00:00:00Z; a sealed rating is not replaced",
+                      refused["evidence_unavailable"])
         self.assertEqual(len(self.shelf()["profile_book"]), sealed)
 
     def test_sealed_ratings_that_differ_only_in_time_or_below_a_microsecond_are_refused(self):

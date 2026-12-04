@@ -115,7 +115,8 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   entry per packet; a `packet_id` outside this sample is refused. `rated_at` is when the person
   rated the packet, as an RFC 3339 timestamp with a UTC offset (such as
   `2026-11-03T14:05:00-06:00`, to the microsecond at most), and the rating is sealed with that
-  time; the run never fills one in. A new rating without it is refused, as is one in the future or
+  time: the time the reviewer states, sealed as given and witnessed by no one. The run never fills
+  one in. A new rating without it is refused, as is one in the future or
   before the week's packets were first written. A rating sealed in an earlier run of the week
   stands: the same rating again seals nothing (its entry may leave out `rated_at`, or give the
   sealed time), a different rating or time is refused, and once the week's calibration summaries
