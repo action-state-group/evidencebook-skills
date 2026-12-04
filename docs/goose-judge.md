@@ -109,14 +109,13 @@ says.
 
 ## An unpinned run is an experiment
 
-Without `--provider`, `--model` and `--goose-version` the judge runs on the person's own provider
-and model (`GOOSE_PROVIDER` and `GOOSE_MODEL`, from the environment or from their Goose
-`config.yaml`, found where Goose finds it; only those two values are read), in a throwaway
-`GOOSE_PATH_ROOT` whose config the judge writes as for a pinned call (keychain still closed,
-`GOOSE_MODE=chat`). Nothing in the person's Goose folder is copied, linked or written, and the
-sessions Goose 1.59 records for claude-acp even with `--no-session` are deleted with the root. A
-key the person passes in the environment still reaches their provider; a credential Goose keeps in
-its own files does not, so a subscription provider such as `claude-acp` is the one to use. It answers only under
+Without `--provider`, `--model` and `--goose-version` the judge runs on the person's own Goose
+configuration, which Goose reads itself through a link from a throwaway `GOOSE_PATH_ROOT` to the
+folder it would read anyway (`GOOSE_PATH_ROOT/config` when that is absolute, else
+`$XDG_CONFIG_HOME/goose`, else `~/.config/goose`); keychain still closed, `GOOSE_MODE=chat`.
+Nothing is copied, and the sessions Goose 1.59 records for claude-acp even with `--no-session` land
+under the throwaway root and are deleted with it. Goose may still write to the linked folder, as it
+does whenever the person runs it. It answers only under
 `goose:experiment (unpinned: ...)` (`EXPERIMENT_MODEL_ID`) and labels the output and every answer
 `experiment`. Its `{"describe": true}` exits non-zero, so `run_daily.py`, `run_case_set.py` and
 `rollup_day.py` cannot build a pin for it: nothing is sealed under it and no Result is built from

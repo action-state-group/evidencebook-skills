@@ -201,41 +201,20 @@ def person_goose_config(environ=None):
     return pathlib.Path(env.get("HOME") or pathlib.Path.home()) / ".config" / "goose"
 
 
-def person_goose_choice(environ=None):
-    """The provider and model the person's own Goose would use: GOOSE_PROVIDER and GOOSE_MODEL from the
-    environment, else the top-level keys of their config.yaml. Only these two values are read."""
-    env = os.environ if environ is None else environ
-    found = {}
-    config = person_goose_config(env) / "config.yaml"
-    if config.is_file():
-        for line in config.read_text(errors="replace").splitlines():
-            m = re.match(r"^(GOOSE_PROVIDER|GOOSE_MODEL)\s*:\s*(.*?)\s*$", line)
-            if m:
-                found[m.group(1)] = m.group(2).strip("'\"")
-    provider = env.get("GOOSE_PROVIDER") or found.get("GOOSE_PROVIDER")
-    model = env.get("GOOSE_MODEL") or found.get("GOOSE_MODEL")
-    return provider or None, model or None
-
-
 def experiment_env(root, environ=None):
-    """An experiment call runs on the person's own provider and model, in a throwaway GOOSE_PATH_ROOT
-    whose config the judge writes as for a pinned call, and never opens the keychain. Nothing of the
-    person's Goose folder is copied, linked or written: Goose 1.59 records a claude-acp session even with
-    --no-session (seen in the evidencebook-skills#879 hand run), and here it lands in the throwaway root,
-    which the caller deletes. The rest of the environment is kept, so a key the person passes there
-    still reaches their provider; a credential Goose keeps in its own files does not."""
+    """An experiment call runs on the person's own Goose configuration, read by Goose itself through a
+    link from a throwaway GOOSE_PATH_ROOT, and never opens the keychain. Goose 1.59 records a claude-acp
+    session even with --no-session (seen in the evidencebook-skills#879 hand run); here it lands under the
+    throwaway root, which the caller deletes. The link is to the folder Goose would read on its own
+    (person_goose_config), so the provider, model and format are Goose's to resolve; nothing is copied,
+    and shutil.rmtree removes the link without following it. Goose may still write to that folder, as
+    it does whenever the person runs it."""
     env = dict(os.environ if environ is None else environ)
-    provider, model = person_goose_choice(env)
-    if not provider:
-        raise JudgeError(f"no Goose provider is configured (GOOSE_PROVIDER, or {person_goose_config(env)}"
-                         "/config.yaml); run `goose configure` first")
-    (pathlib.Path(root) / "config").mkdir(parents=True, exist_ok=True)
-    (pathlib.Path(root) / "config" / "config.yaml").write_text(json.dumps(goose_config(provider), indent=1))
-    env.pop("GOOSE_MODEL", None)
-    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat", "GOOSE_PATH_ROOT": str(root),
-                "GOOSE_PROVIDER": provider}, **AGENT_ENV)
-    if model:
-        env["GOOSE_MODEL"] = model
+    source = person_goose_config(env)
+    pathlib.Path(root).mkdir(parents=True, exist_ok=True)
+    if source.is_dir():
+        (pathlib.Path(root) / "config").symlink_to(source.resolve(), target_is_directory=True)
+    env.update({"GOOSE_DISABLE_KEYRING": "true", "GOOSE_MODE": "chat", "GOOSE_PATH_ROOT": str(root)}, **AGENT_ENV)
     return env
 
 
