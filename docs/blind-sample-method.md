@@ -1,4 +1,4 @@
-# Blind human sample: the method every Terms Pack report uses
+# Blind sample: the method every Terms Pack report uses
 
 One method, reused by every Terms Pack (pack). A pack names its own numbers in
 `sample_policy`; everything else here is the same for every pack. The draw rule and the
@@ -39,11 +39,12 @@ gap is never filled from another stratum. A report that states k of n also state
 
 ## Who grades
 
-**Grader: a blind expert.** One person grades the sample, blind to the judge's verdict. A
-model never stands in for the grader, and no rating is filled in from a timeout. "Expert"
-claims a qualification, so each report states in its text what makes the grader an expert
-for that pack (for example, "airline support lead" or "EU AI Act counsel"). Each
-`human-rating/v1` is to record the role in `rater.role`, the person in `rater.id` where
+**Grader: the rater the user designates.** Who grades the sample, and what qualifies them,
+is the user's responsibility, not this tool's: the tool records the ratings that rater submits.
+The grader rates blind to the judge's verdict, and no rating is filled in from a timeout. Each
+report states in its text who the user designated as the grader and what the user says
+qualifies them for that pack (for example, "airline support lead" or "EU AI Act counsel"). Each
+`human-rating/v1` is to record the role in `rater.role`, the rater in `rater.id` where
 the report's terms allow it, and the qualification beside them; no sealed record carries
 any of them yet (see [Not yet run](#not-yet-run)).
 
