@@ -189,7 +189,7 @@ job_tau2_live() {
     def test_a_killed_runner_leaves_no_stub_process(self):
         # SIGKILL to the runner alone, as a Python timeout sends it, skips its cleanup: the stub's grandchild must still
         # end on its own, and with it the job's process group, within LEFTOVER_LIMIT seconds (#895).
-        env = {**self.env, "HANG": "1"}
+        env = {**self.env, "HANG": "1", "TMPDIR": str(self.dir)}  # where Linux's mktemp puts the runner's $tmp
         proc = subprocess.Popen([str(self.repo / "scripts" / "check.sh"), "--full"], cwd=self.repo, env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         marker = self.dir / "grandchild"
@@ -199,9 +199,11 @@ job_tau2_live() {
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
-            for pgid in group:  # only the job's own group, and only while it still runs
-                if not self.group_gone(pgid):
+            for pgid in group:  # only the job's own group, and only until the test has seen it end
+                try:
                     os.killpg(pgid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
             runner_tmp = self.dir / "runner-tmp"  # the killed runner never removed it (macOS mktemp ignores TMPDIR)
             if runner_tmp.exists() and runner_tmp.read_text().strip():
                 shutil.rmtree(runner_tmp.read_text().strip(), ignore_errors=True)
@@ -221,6 +223,7 @@ job_tau2_live() {
             self.assertLess(time.monotonic(), deadline, f"runner {proc.pid} killed, but grandchild {grandchild} or "
                                                         f"process group {group[0]} still runs")
             time.sleep(0.1)
+        group.clear()  # it ended: its number may be another group's by the time the cleanup runs
 
 
 class DemoHomes(Stubbed):
