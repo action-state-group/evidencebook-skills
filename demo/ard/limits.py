@@ -243,17 +243,18 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     held: list[dict] = []
     for f in findings:
         disposition = f.get("disposition")
-        if f.get("verdict") == "fail":
-            # a failing finding always moved the decision: one that does not say how is not a check to act on
-            if disposition not in DISPOSITIONS or (disposition == "deny" and not history_alone):
-                raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} failed with no ask or deny "
-                                 "the order can be held on (an older capsule-engine); nothing was paid")
-            held.append(f)
-        elif f.get("verdict") == "not_evaluable" and f.get("reason") != DECLARED:
-            if disposition is not None and disposition not in DISPOSITIONS:
-                raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has an unknown disposition "
-                                 f"{disposition!r}; nothing was paid")
-            held.append(f)  # never dropped and never read as passed (Sherlock2 on #783): shown as not checked
+        failed = f.get("verdict") == "fail"
+        if not failed and (f.get("verdict") != "not_evaluable" or f.get("reason") == DECLARED):
+            continue
+        # a failing finding always moved the decision, so it says how; an unevaluated one says so only where it did.
+        # A deny refuses the order on its own, which a pause never shows unless History alone caused it.
+        if (failed and disposition is None) or (disposition is not None and disposition not in DISPOSITIONS):
+            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has no ask or deny the order "
+                             "can be held on (an older capsule-engine); nothing was paid")
+        if disposition == "deny" and not history_alone:
+            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} refuses this order, yet the "
+                             "check asked for your OK; nothing was paid")
+        held.append(f)  # an unevaluated one is never dropped and never read as passed (Sherlock2 on #783)
     if not held:
         raise LimitError("your spending limit was not checked: the rules held the order but named no rule; nothing was paid")
     out = Held(reasons=list(dict.fromkeys(_words(f) for f in held)))
