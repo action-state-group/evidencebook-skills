@@ -194,6 +194,8 @@ done
 [[ -z "$PERIOD" || -z "$TO" ]] || { echo "report.sh: --period and --to both set the window; give one" >&2; exit 2; }
 [[ -n "$WORDING" && -n "$WORDING_DIGEST" || -z "$WORDING" && -z "$WORDING_DIGEST" ]] \
   || { echo "report.sh: --wording and --wording-digest come together" >&2; exit 2; }
+# --seal's own contract (#69): a run that fails leaves no page at --out, so an earlier page there, sealed or
+# not, is never read as this run's. Without --seal an earlier page stays, and an existing --out is refused.
 if [[ "$SEAL" -eq 1 ]]; then rm -f "$OUT"; fi
 [[ "$RECEIPTS_GIVEN" -eq 0 || -f "$RECEIPTS" ]] || { echo "report.sh: no such receipts file: $RECEIPTS" >&2; exit 2; }
 if [[ "$RECEIPTS_GIVEN" -eq 1 ]]; then
@@ -225,6 +227,32 @@ fi
 step() { printf '\n== %s ==\n' "$*"; }
 printf 'report.sh: run directory %s\n' "$WORK"
 fail() { printf 'report.sh: FAIL -- %s\n' "$*" >&2; exit 1; }
+# The run's own record of the pack's calendar, in the run directory: "drawn", or why the page has none
+# ("none: ..."; for a pack that declares a calendar view, the run then built no page).
+CALENDAR_RECORD="$WORK/calendar.json" CALENDAR_PACK=false
+write_calendar_record() {
+  jq -n --arg calendar "$1" --argjson declared "$CALENDAR_PACK" '{calendar: $calendar, calendar_view_declared: $declared}' \
+    >"$CALENDAR_RECORD"
+}
+# The page is built under its final file name (the page names it in its own `capsulectl verify --bundle` line,
+# evidencebook capsulectl/internal/book/report.go) in a private folder beside --out, and reaches --out only by
+# publish_page, a rename on the same file system: a run that stops, a refused calendar build included, never
+# writes a page to --out (#916). Without --seal an existing --out is refused, as `book report build --out`
+# refuses it.
+PAGE_DIR=
+trap '[[ -z "$PAGE_DIR" ]] || rm -rf "$PAGE_DIR"' EXIT
+stage_page() {
+  mkdir -p "$(dirname "$OUT")"
+  PAGE_DIR=$(mktemp -d "$(dirname "$OUT")/.report-build.XXXXXX")
+  PAGE="$PAGE_DIR/$(basename "$OUT")"
+}
+publish_page() {
+  if [[ "$SEAL" -eq 1 ]]; then
+    mv -f "$PAGE" "$OUT"
+  else
+    ln "$PAGE" "$OUT" 2>/dev/null || fail "--out $OUT already exists; nothing was overwritten (pass another path)"
+  fi
+}
 
 # the day range this report covers. A plain command-substitution assignment
 # (not `mapfile < <(...)`, whose own exit status -- not the process
@@ -389,6 +417,22 @@ except jev_judge.JudgeError as e:
   CONTRACT_NOTICE=$(jq -er '.notice // ""' <<<"$CONTRACT_JSON") || fail "could not read the contract handoff; nothing was judged"
   if [[ -n "$CONTRACT_FILE" ]]; then CONTRACT_ARGS=(--contract "$CONTRACT_FILE" --contract-digest "$CONTRACT_DIGEST"); fi
   if [[ -n "$CONTRACT_NOTICE" ]]; then echo "report.sh: $CONTRACT_NOTICE" >&2; fi
+  # A pack that declares a calendar view gets its calendar or no page (Sherlock2, evidencebook-skills#916): a
+  # capsulectl that cannot append its rows or pass the views to the build is refused here, before a judge is
+  # paid or anything is sealed. Its record says which way the page went (write_calendar_record).
+  set +e
+  CALENDAR_JSON=$(python3 "$REPO/scripts/calendar_rows.py" preflight --spec "$SPEC" --capsulectl "$CAPSULECTL")
+  calendar_rc=$?
+  set -e
+  if [[ "$calendar_rc" -eq 4 ]]; then
+    CALENDAR_PACK=true
+    write_calendar_record "none: this capsulectl cannot draw the pack's calendar (above); nothing was judged and no page was written"
+    exit 2
+  fi
+  [[ "$calendar_rc" -eq 0 ]] || fail "the calendar preflight failed (above); nothing was judged"
+  # (Not `jq -e`: it fails on the answer false.)
+  CALENDAR_PACK=$(jq -r '.calendar' <<<"$CALENDAR_JSON") && [[ "$CALENDAR_PACK" == true || "$CALENDAR_PACK" == false ]] \
+    || fail "could not read the calendar preflight; nothing was judged"
   # Which way the range is reported, settled before anything is judged or sealed, so a report that cannot be
   # built is refused before a judge is paid. A store that cannot be read stops here, never read as no shelf.
   CASE_BOOKS=$("$CAPSULECTL" book case list --profile "$PROFILE" | jq -e '.cases | if type == "array" then length else error("no cases array") end') \
@@ -431,6 +475,7 @@ except jev_judge.JudgeError as e:
       --from "${DATES[0]}" --to "$LAST_DATE" --date "$LAST_DATE" --generated-at "$GENERATED_AT" \
       --holder-checkpoint-key "$HOLDER_KEY" --reuse-only --out "$WORK/case-set" "${CASE_SET_ARGS[@]}" >"$WORK/case-set.json" \
       || { cat "$WORK/case-set.json" >&2
+           write_calendar_record "none: run_case_set.py built no page (its run.json in $WORK/case-set says why)"
            # capsulectl's refusal of the set under the holder checkpoint key it was given: the key is not the
            # bundle's anchor, or a case bundle is under another key (evidencebook report/caseset.go). Either way
            # nothing judged is lost.
@@ -440,8 +485,10 @@ except jev_judge.JudgeError as e:
            fail "run_case_set.py built no report (its output above says why)"; }
     cat "$WORK/case-set.json"
     [[ -s "$WORK/case-set/report.html" ]] || fail "run_case_set.py handed over no page"
-    mkdir -p "$(dirname "$OUT")"
-    cp "$WORK/case-set/report.html" "$OUT"
+    stage_page
+    cp "$WORK/case-set/report.html" "$PAGE"
+    publish_page
+    write_calendar_record "$(jq -r '.calendar // "none: run_case_set.py recorded no calendar"' "$WORK/case-set/run.json")"
     if [[ "$SEAL" -eq 1 ]]; then printf 'sealed and checked: run_case_set.py checked the page against the book\n'; fi
     printf '\nreport complete -- %s (%s bytes)\n' "$OUT" "$(stat -c%s "$OUT" 2>/dev/null || stat -f%z "$OUT")"
     exit 0
@@ -544,10 +591,11 @@ fi
 
 # The calendar's rows: a pack that declares a calendar view has its days' daily_run and case rows
 # appended to the book, and the Result is built over the dataset plan that selects them, so the
-# viewer's calendar draws (evidencebook-skills#747). Any other pack, or a capsulectl without
-# `book record append`, builds the Result as before.
+# viewer's calendar draws (evidencebook-skills#747). Any other pack builds the Result as before. A pack
+# that declares one gets it or no page (#916): the preflight above refused a capsulectl that cannot draw it,
+# and any failure here stops the run.
 PLAN_ARGS=()
-if [[ "$MODE" == "judged" ]]; then
+if [[ "$MODE" == "judged" && "$CALENDAR_PACK" == "true" ]]; then
   DAY_ARGS=()
   for f in "${DAY_RESULTS[@]}"; do
     base=$(basename "$f" .json)
@@ -559,11 +607,11 @@ if [[ "$MODE" == "judged" ]]; then
     --first "${DATES[0]}" --last "$LAST_DATE" --plan-out "$WORK/calendar-plan.json" "${DAY_ARGS[@]}"
   rows_rc=$?
   set -e
-  case "$rows_rc" in
-    0) PLAN_ARGS=(--plan "$WORK/calendar-plan.json") ;;
-    3) ;;
-    *) fail "calendar rows: could not append the rows or plan the dataset (its output above says why)" ;;
-  esac
+  if [[ "$rows_rc" -ne 0 ]]; then
+    write_calendar_record "none: the calendar rows could not be appended or planned (calendar_rows.py exit $rows_rc); no page was written"
+    fail "calendar rows: could not append the rows or plan the dataset (its output above says why); no page was written"
+  fi
+  PLAN_ARGS=(--plan "$WORK/calendar-plan.json")
 fi
 
 step "capsulectl book result build: seal the Result v0 into the book"
@@ -617,25 +665,20 @@ import json, sys
 json.dump({'title': json.load(open(sys.argv[1]))['view']['title']}, open(sys.argv[2], 'w'))
 " "$RESULT_V0" "$PRESENTATION_FILE"
 
-mkdir -p "$(dirname "$OUT")"
-# A sealed page is built in the run directory and reaches --out only once it checks.
-PAGE=$OUT REPORT_EXTRA=() WORDING_ARGS=() RECEIPTS_ARGS=() CHARTS_ARGS=()
+# The page is built beside --out and reaches it only once it is built (and, with --seal, checked): stage_page.
+stage_page
+REPORT_EXTRA=() WORDING_ARGS=() RECEIPTS_ARGS=() CHARTS_ARGS=()
 if [[ "$RECEIPTS_GIVEN" -eq 1 ]]; then RECEIPTS_ARGS=(--receipts "$RECEIPTS"); fi
 if [[ -n "$WORDING" ]]; then WORDING_ARGS=(--wording "$WORDING" --wording-digest "$WORDING_DIGEST"); fi
-if [[ "$SEAL" -eq 1 ]]; then PAGE="$WORK/report.html"; REPORT_EXTRA+=(--seal); fi
+if [[ "$SEAL" -eq 1 ]]; then REPORT_EXTRA+=(--seal); fi
 # The pack's chart views (scripts/chart_views.py, the declarations its presentation.json carries) are
 # drawn only when the build is given them with --charts, over the sealed dataset the calendar rows' plan
-# selected; without that plan there is no dataset to draw from (evidencebook-skills#747).
+# selected (evidencebook-skills#747); a pack with a calendar view always has that plan here (#916).
 if [[ ${#PLAN_ARGS[@]} -gt 0 ]]; then
-  if python3 "$REPO/scripts/calendar_rows.py" charts --spec "$SPEC" --out "$WORK/charts.json"; then
-    # (The subcommand is in an array so tests/test_presentation_digest.py still sees one real build call.)
-    CHARTS_HELP_CMD=(book report build --help)
-    if "$CAPSULECTL" "${CHARTS_HELP_CMD[@]}" 2>&1 | grep -q -e '--charts'; then
-      CHARTS_ARGS=(--charts "$WORK/charts.json")
-    else
-      echo "report.sh: $CAPSULECTL's 'book report build' has no --charts; the page is built without the calendar" >&2
-    fi
-  fi
+  python3 "$REPO/scripts/calendar_rows.py" charts --spec "$SPEC" --out "$WORK/charts.json" || {
+    write_calendar_record "none: the pack's chart views could not be written; no page was written"
+    fail "could not write the pack's chart views (above); no page was written"; }
+  CHARTS_ARGS=(--charts "$WORK/charts.json")
 fi
 step "capsulectl book report build: render $PAGE (--card $CARD${REPORT_EXTRA[@]+ ${REPORT_EXTRA[*]}}${CHARTS_ARGS[@]+ ${CHARTS_ARGS[*]}})"
 build_page() {
@@ -646,16 +689,14 @@ build_page() {
 }
 if ! build_page ${CHARTS_ARGS[@]+"${CHARTS_ARGS[@]}"} 2>"$WORK/report-build.err" | tee "$WORK/report-build.json"; then
   cat "$WORK/report-build.err" >&2
-  # A viewer that only draws whole-month calendar windows (capsule-viewer#819 lifts it) refuses a week or
-  # an open month, and a capsulectl from before evidencebook#1226 (fixed by evidencebook PR 1231) refuses a
-  # calendar lane with no rows ("values must be a list of groups"): the page is then built without the
-  # calendar, and says so; any other refusal stops the run.
-  if [[ ${#CHARTS_ARGS[@]} -gt 0 ]] && grep -q -e "view-window-not-months" -e "must be a list of groups" "$WORK/report-build.err"; then
-    echo "report.sh: this capsulectl's viewer cannot draw the calendar over ${DATES[0]} to $LAST_DATE (see its refusal above); the page is built without it" >&2
-    build_page 2>"$WORK/report-build.err" | tee "$WORK/report-build.json" || { cat "$WORK/report-build.err" >&2; fail "book report build failed"; }
-  else
-    fail "book report build failed"
+  # A viewer older than capsule-viewer#819 refuses a week or an open month, and a capsulectl from before
+  # evidencebook#1226 refuses a calendar lane with no rows: the run stops (calendar_rows.py refusal names the
+  # release that draws it), and is never rebuilt without the calendar (#916). Any other refusal stops it too.
+  if [[ ${#CHARTS_ARGS[@]} -gt 0 ]] && ! python3 "$REPO/scripts/calendar_rows.py" refusal <"$WORK/report-build.err"; then
+    write_calendar_record "none: this capsulectl's viewer refused to draw the calendar over ${DATES[0]} to $LAST_DATE; no page was written"
+    fail "the calendar over ${DATES[0]} to $LAST_DATE was refused (above); no page was written"
   fi
+  fail "book report build failed; no page was written"
 else
   cat "$WORK/report-build.err" >&2
 fi
@@ -671,9 +712,13 @@ if [[ "$SEAL" -eq 1 ]]; then
   verdict=$(jq -r '"\(.page) \(.verification)"' "$WORK/report-check.json" 2>/dev/null || true)
   if [[ "$checked" -ne 0 || "$verdict" != "match VALID" ]]; then
     cat "$WORK/report-check.err" >&2
-    fail "report check did not match (exit $checked, page and verification: ${verdict:-none}); the page is not handed over, it stays in $PAGE"
+    mv "$PAGE" "$WORK/report.html"
+    fail "report check did not match (exit $checked, page and verification: ${verdict:-none}); the page is not handed over, it stays in $WORK/report.html"
   fi
-  mv "$PAGE" "$OUT"
+fi
+publish_page
+if [[ ${#CHARTS_ARGS[@]} -gt 0 ]]; then write_calendar_record "drawn"; else write_calendar_record "none: the pack declares no calendar view"; fi
+if [[ "$SEAL" -eq 1 ]]; then
   printf 'sealed and checked: report check says match, embedded evidence VALID; bundle %s\n' "$BUNDLE"
 fi
 

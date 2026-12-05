@@ -110,6 +110,10 @@ elif argv[:3] == ["book", "case", "list"]:
         sys.exit(0)
     # A profile with no case shelf: the verb answers an empty list, as capsulectl does.
     print(json.dumps({"cases": [{"case": c} for c in filter(None, os.environ.get("STUB_CASE_BOOKS", "").split(","))]}))
+elif argv[:3] == ["book", "window", "list"]:
+    sys.exit("this store is not split by window")
+elif argv[:3] == ["book", "report", "check"]:
+    print(json.dumps({"page": "match", "verification": "VALID"}))
 elif argv[:2] == ["profile", "show"]:
     print(json.dumps({"Checkpoint": {"TrustedKeys": os.environ.get("STUB_TRUSTED", "cd" * 32).split(",")}}))
 elif argv[:3] == ["cll", "checkpoint", "create"]:
@@ -118,14 +122,20 @@ elif argv[:1] == ["disclose"]:
     json.dump({"records": [], "completeness_certificate": {"memberships": {}}}, open(opt("--out"), "w"))
 elif argv[:3] == ["book", "report", "build"]:
     if "--help" in argv:
-        print("--receipts" if os.environ.get("STUB_NO_CHARTS") else "--receipts --charts")
+        # As cobra lists flags; a capsulectl without --charts (#916) lists none.
+        print("      --receipts string")
+        if not os.environ.get("STUB_NO_CHARTS"):
+            print("      --charts string   A JSON list of view entries")
         if not os.environ.get("STUB_NO_CONTRACT"):
             print("      --contract string\n      --contract-digest string")
         sys.exit(0)
     with open(os.path.join(cap, "report-builds.log"), "a") as f:
         f.write(json.dumps(argv) + "\n")
+    if os.path.exists(opt("--out")):  # as capsulectl: --out is a new file
+        sys.exit("--out " + opt("--out") + " already exists; nothing was overwritten; pass another path")
     if "--charts" in argv:
         if os.environ.get("STUB_REFUSE_CHARTS"):
+            open(opt("--out"), "w").write("<html>partial</html>")  # what a refused build may leave behind
             sys.exit(os.environ["STUB_REFUSE_CHARTS"])
         shutil.copy(opt("--charts"), os.path.join(cap, "charts.json"))
     if "--charts" not in argv and os.environ.get("STUB_REFUSE_PLAIN"):
@@ -154,6 +164,7 @@ if os.environ.get("STUB_CASE_SET_ANCHOR") == "case":
 out = pathlib.Path(argv[argv.index("--out") + 1])
 out.mkdir(parents=True, exist_ok=True)
 (out / "report.html").write_text("<html>case set</html>")
+(out / "run.json").write_text(json.dumps({"calendar": os.environ.get("STUB_CASE_SET_CALENDAR", "drawn")}))
 print(json.dumps({"cases": 1, "reports_new": 0}))
 '''
 
@@ -186,7 +197,11 @@ class ReportShJudgedPath(unittest.TestCase):
         self.capture.mkdir()
         self.log = self.tmp / "stub.log"
 
-    def run_report(self, *args, days="2026-10-01,2026-10-02", env_extra=None, work=None):
+    def run_report(self, *args, days="2026-10-01,2026-10-02", env_extra=None, work=None, keep_out=False):
+        """report.sh with the stubs. Each call starts with no page at --out (as a fresh run does), unless
+        keep_out: a page an earlier call left there stays."""
+        if not keep_out:
+            (self.tmp / "report.html").unlink(missing_ok=True)
         env = dict(os.environ)
         env.pop("JEV_JUDGE_BACKEND", None)
         env.update({"STUB_LOG": str(self.log), "STUB_CAPTURE": str(self.capture), "STUB_DAYS": days,
@@ -226,6 +241,23 @@ class ReportShJudgedPath(unittest.TestCase):
         # Not given, so run_case_set.py's own default judge command, the one run_daily.py was given.
         self.assertNotIn("--judge-cmd", argv)
         self.assertEqual((self.tmp / "report.html").read_text(), "<html>case set</html>")
+        self.assertEqual(self.record()["calendar"], "drawn", "run_case_set.py's run.json says how the page went")
+
+    def test_a_case_shelf_with_a_calendar_pack_and_a_capsulectl_without_charts_stops_before_judging(self):
+        self.calendar_pack()
+        earlier = self.earlier_page()
+        proc = self.run_report("--date", "2026-10-01", "--seal", keep_out=True,
+                               env_extra={"STUB_CASE_BOOKS": "urn:a", "STUB_NO_CHARTS": "1"})
+        self.assert_stopped_before_judging(proc, "has no --charts", earlier, seal=True)
+        self.assertFalse(self.log.exists(), "neither the daily runs nor run_case_set.py ran")
+
+    def test_a_case_shelf_run_that_builds_no_page_keeps_the_earlier_page_and_records_why(self):
+        earlier = self.earlier_page()
+        proc = self.run_report("--date", "2026-10-01", keep_out=True,
+                               env_extra={"STUB_CASE_BOOKS": "urn:a", "STUB_CASE_SET_ANCHOR": "check"})
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual((self.tmp / "report.html").read_bytes(), earlier)
+        self.assertTrue(self.record()["calendar"].startswith("none: run_case_set.py built no page"))
 
     def test_a_case_shelf_refuses_what_run_case_set_cannot_carry_and_an_unclear_holder_key(self):
         books = {"STUB_CASE_BOOKS": "urn:a"}
@@ -409,11 +441,10 @@ class ReportShJudgedPath(unittest.TestCase):
     def test_a_published_contract_goes_to_every_page_build_with_its_file_digest(self):
         self.pack(informational=True)
         source = self.publish("airline-support-outcomes@9", {"c1": "informational"})
-        proc = self.run_report("--date", "2026-10-01", days="2026-10-01",
-                               env_extra={"STUB_REFUSE_CHARTS": "charts[0]: view-window-not-months"})
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         builds = self.builds()
-        self.assertEqual(len(builds), 2, "the build without the calendar is the retry")
+        self.assertEqual(len(builds), 1)
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         for argv in builds:
             snapshot = pathlib.Path(argv[argv.index("--contract") + 1])
@@ -475,29 +506,6 @@ class ReportShJudgedPath(unittest.TestCase):
         charts = json.loads((self.capture / "charts.json").read_text())
         self.assertEqual([c["view"] for c in charts], ["calendar"])
 
-    def test_a_capsulectl_without_charts_builds_the_page_without_them_and_says_so(self):
-        self.calendar_pack()
-        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", env_extra={"STUB_NO_CHARTS": "1"})
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        self.assertFalse((self.capture / "charts.json").exists())
-        self.assertIn("has no --charts", proc.stderr)
-
-    def test_a_viewer_that_refuses_the_window_gets_a_page_without_the_calendar_and_a_warning(self):
-        self.calendar_pack()
-        refusal = "charts[0]: the filled view is refused: view-window-not-months: 2026-10-01 to 2026-10-01"
-        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", env_extra={"STUB_REFUSE_CHARTS": refusal})
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        self.assertTrue((self.tmp / "report.html").exists())
-        self.assertIn("cannot draw the calendar", proc.stderr)
-        self.assertFalse((self.capture / "charts.json").exists())
-
-    def test_a_capsulectl_that_fills_an_empty_lane_as_null_gets_a_page_without_the_calendar_too(self):
-        self.calendar_pack()
-        refusal = "charts[0]: the filled chart is refused: chart-unsupported-member: /usermeta/capsule/values must be a list of groups"
-        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", env_extra={"STUB_REFUSE_CHARTS": refusal})
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        self.assertIn("cannot draw the calendar", proc.stderr)
-
     def test_any_other_chart_refusal_stops_the_run(self):
         self.calendar_pack()
         proc = self.run_report("--date", "2026-10-01", days="2026-10-01",
@@ -512,14 +520,110 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertIn("daily judge-and-close failed for 2026-10-01", proc.stderr)
         self.assertFalse((self.tmp / "report.html").exists())
 
-    def test_a_failing_rebuild_without_the_calendar_stops_the_run(self):
+    # #916: a pack that declares a calendar view gets its calendar or no page (Sherlock2's answer): never a page
+    # rebuilt without it. A stopped run writes nothing to --out: without --seal an earlier page there stays, and
+    # with --seal it is removed first, as --seal's own contract says (#69).
+    def record(self):
+        return json.loads((self.tmp / "work" / "last-run" / "calendar.json").read_text())
+
+    def earlier_page(self):
+        (self.tmp / "report.html").write_text("<html>the page an earlier run sealed</html>")
+        return (self.tmp / "report.html").read_bytes()
+
+    def test_a_drawn_calendar_is_recorded_in_the_runs_calendar_record(self):
         self.calendar_pack()
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.record(), {"calendar": "drawn", "calendar_view_declared": True})
+
+    def test_a_pack_without_a_calendar_view_records_why_it_has_none(self):
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(self.record(), {"calendar": "none: the pack declares no calendar view",
+                                         "calendar_view_declared": False})
+
+    def assert_out(self, seal, earlier):
+        if seal or earlier is None:
+            self.assertFalse((self.tmp / "report.html").exists())
+        else:
+            self.assertEqual((self.tmp / "report.html").read_bytes(), earlier)
+
+    def assert_stopped_before_judging(self, proc, missing, earlier, seal):
+        self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
+        self.assertIn(missing, proc.stderr)
+        self.assertIn("capsulectl v0.1.5", proc.stderr)
+        self.assertFalse(self.log.exists() and self.calls("run_daily"), "no day was judged")
+        self.assertFalse((self.capture / "appends.log").exists(), "nothing was written to the book")
+        self.assertEqual(self.builds(), [])
+        self.assert_out(seal, earlier)
+        self.assertTrue(self.record()["calendar"].startswith("none: this capsulectl cannot draw"))
+        self.assertTrue(self.record()["calendar_view_declared"])
+
+    def test_a_capsulectl_without_record_append_stops_before_anything_is_judged(self):
+        self.calendar_pack()
+        earlier = self.earlier_page()
+        proc = self.run_report("--date", "2026-10-01", "--seal", days="2026-10-01", keep_out=True,
+                               env_extra={"STUB_NO_APPEND": "1"})
+        self.assert_stopped_before_judging(proc, "no `book record append`", earlier, seal=True)
+
+    def test_a_capsulectl_without_charts_stops_before_anything_is_judged(self):
+        self.calendar_pack()
+        earlier = self.earlier_page()
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", keep_out=True,
+                               env_extra={"STUB_NO_CHARTS": "1"})
+        self.assert_stopped_before_judging(proc, "has no --charts", earlier, seal=False)
+
+    def assert_refused_calendar_stops(self, refusal, seal, earlier):
+        self.calendar_pack()
+        (self.tmp / "report.html").unlink(missing_ok=True)
+        if earlier is not None:
+            (self.tmp / "report.html").write_bytes(earlier)
+        proc = self.run_report("--date", "2026-10-01", *(["--seal"] if seal else []), days="2026-10-01",
+                               keep_out=True, env_extra={"STUB_REFUSE_CHARTS": refusal})
+        self.assertNotEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertIn("capsulectl v0.1.5", proc.stderr)
+        self.assertIn("no page was written", proc.stderr)
+        (build,) = self.builds()  # one build, with the calendar: never rebuilt without it
+        self.assertIn("--charts", build)
+        self.assert_out(seal, earlier)
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir() if p.name.startswith(".report-build")), [],
+                         "the build's own folder beside --out is removed")
+        self.assertTrue(self.record()["calendar"].startswith("none: this capsulectl's viewer refused"))
+
+    def test_an_older_viewers_refusal_of_the_window_stops_the_run_sealed_or_not(self):
         refusal = "charts[0]: the filled view is refused: view-window-not-months: 2026-10-01 to 2026-10-01"
-        proc = self.run_report("--date", "2026-10-01", days="2026-10-01",
-                               env_extra={"STUB_REFUSE_CHARTS": refusal, "STUB_REFUSE_PLAIN": "page-render-failed: second build"})
+        for seal in (True, False):
+            for earlier in (b"<html>the page an earlier run left</html>", None):
+                with self.subTest(seal=seal, earlier=earlier is not None):
+                    shutil.rmtree(self.capture); self.capture.mkdir()
+                    self.assert_refused_calendar_stops(refusal, seal, earlier)
+
+    def test_an_empty_lane_refused_by_a_capsulectl_before_1226_stops_the_run(self):
+        refusal = "charts[0]: the filled chart is refused: chart-unsupported-member: /usermeta/capsule/values must be a list of groups"
+        self.assert_refused_calendar_stops(refusal, True, b"<html>earlier</html>")
+
+    def test_a_page_reaches_out_under_its_own_name_and_an_unsealed_out_is_never_overwritten(self):
+        self.calendar_pack()
+        out = self.tmp / "weekly report.html"
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        # The build wrote the page under its final file name, which the page names in its verify line.
+        (build,) = self.builds()
+        self.assertEqual(pathlib.Path(build[build.index("--out") + 1]).name, "report.html")
+        # Unsealed, an existing --out is refused after the build, as `book report build --out` refuses it.
+        shutil.rmtree(self.capture); self.capture.mkdir()
+        out.write_text("<html>someone else's page</html>")
+        cmd_out = ["--out", str(out)]
+        proc = self.run_report("--date", "2026-10-01", *cmd_out, days="2026-10-01")
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("page-render-failed: second build", proc.stderr)
-        self.assertFalse((self.tmp / "report.html").exists())
+        self.assertIn("already exists; nothing was overwritten", proc.stderr)
+        self.assertEqual(out.read_text(), "<html>someone else's page</html>")
+        (build,) = self.builds()
+        self.assertEqual(pathlib.Path(build[build.index("--out") + 1]).name, "weekly report.html")
+        # Sealed, the checked page replaces it.
+        proc = self.run_report("--date", "2026-10-01", "--seal", *cmd_out, days="2026-10-01")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual(out.read_text(), "<html></html>")
 
     def test_no_chart_views_are_passed_without_the_calendar_plan(self):
         proc = self.run_report("--date", "2026-10-01", days="2026-10-01")  # the stub pack declares no calendar
@@ -533,13 +637,6 @@ class ReportShJudgedPath(unittest.TestCase):
         plan = json.loads((self.capture / "plan.json").read_text())
         window = [n for n in plan["nodes"] if n["operator"] == "traditional.window"][0]["params"]
         self.assertEqual((window["from"], window["to"]), ("2026-10-05", "2026-10-07"))
-
-    def test_a_capsulectl_without_record_append_builds_the_result_without_a_plan(self):
-        self.calendar_pack()
-        proc = self.run_report("--date", "2026-10-01", env_extra={"STUB_NO_APPEND": "1"})
-        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
-        self.assertIn("book record append", proc.stderr)
-        self.assertFalse((self.capture / "plan.json").exists())
 
     def test_a_pack_without_a_calendar_appends_nothing(self):
         proc = self.run_report("--date", "2026-10-01")
