@@ -69,10 +69,12 @@ such as a pull request's head before it merges, name it in `QUICKSTART_REF`
 (a full 40-character commit id or a branch name; a tag is refused). The
 set-up then runs that commit's own `demo/quickstart/setup.sh` and
 `install_capsulectl.sh`, not `main`'s, so read those two at that commit
-first. Replace `<commit-or-branch>` in this line before you run it:
+first and give the commit's full id: a branch name runs whatever the branch
+holds when the set-up runs, which may be newer than what you read. Replace
+`<commit>` in this line before you run it:
 
 ```
-f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF='<commit-or-branch>' /bin/bash "$f"
+f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF='<commit>' /bin/bash "$f"
 ```
 
 Name it on every later run of the set-up too: a run without it moves the
