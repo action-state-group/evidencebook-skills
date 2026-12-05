@@ -300,8 +300,8 @@ for record in records:
     # A block that is present (JSON null included) must pass block_problems.
     if OTEL_BLOCK_KEY in compute and (problems := block_problems(block)):
         raise SystemExit(f"{record['capsule_id']}: malformed {OTEL_BLOCK_KEY} block: {problems}")
-    # block["trace_id"] and block["span_id"] are SHA-256 digests of the hex ids:
-    # hashlib.sha256(f"{trace_id:032x}".encode()).hexdigest() for the run's trace id.
+    # With clear_trace_context left off (above), block["trace_id"] and block["span_id"] are SHA-256
+    # digests of the hex ids: hashlib.sha256(f"{trace_id:032x}".encode()).hexdigest() for the run's trace id.
 ```
 
 And per option:
