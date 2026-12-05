@@ -229,7 +229,8 @@ jobs:
       - name: the sealed Result tests on this capsulectl, a skip failing the job (evidencebook-skills#851)
         run: |
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
-            python tests/run_no_skip.py tests.test_result_v0.SealedByCapsulectl tests.test_run_case_set_sealed.RegradesSealed
+            python tests/run_no_skip.py tests.test_result_v0.SealedByCapsulectl tests.test_run_case_set_sealed.RegradesSealed \
+              tests.test_run_case_set_sealed.InformationalPackSealed
 
   obligations-report:
     # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh): tau2 conversations
