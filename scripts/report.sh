@@ -140,7 +140,7 @@
 # (capsule-viewer#1044). scripts/published_contracts.py handoff checks it before anything is judged
 # or sealed and refuses a contract whose requirements or tiers differ from the compiled pack, a pack
 # that marks a rule informational with none published, and a capsulectl whose build has no
-# --contract when the pack marks one; with none published (tau2-outcomes, tau2-airline-policy), or
+# --contract when the pack marks one; with none published (tau2-outcomes, tau2-airline-policy, everyday-rules), or
 # such a capsulectl and no informational rule (a notice says so), the page is built untiered.
 set -euo pipefail
 
@@ -377,7 +377,7 @@ except jev_judge.JudgeError as e:
   # is shown with its verdict and never decides (capsule-viewer#1044). Checked here, before anything is judged
   # or sealed: a contract that disagrees with the compiled pack, a pack that marks a rule informational with no
   # contract published, or a capsulectl whose build has no --contract when the pack marks one, is refused. A
-  # pack with none published (tau2-outcomes, tau2-airline-policy) builds untiered, as before. A case shelf's
+  # pack with none published (tau2-outcomes, tau2-airline-policy, everyday-rules) builds untiered, as before. A case shelf's
   # page is built by run_case_set.py, which checks the same again before it reads the shelf.
   CONTRACT_JSON=$(python3 "$REPO/scripts/published_contracts.py" handoff --spec "$SPEC" --capsulectl "$CAPSULECTL" \
     --snapshot-dir "$WORK") \
