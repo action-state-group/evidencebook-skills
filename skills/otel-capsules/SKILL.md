@@ -265,14 +265,23 @@ Run the app once from a fresh ledger, with `CAPSULE_WITNESS=off` set for that ru
 script, in option 2), so the test leaves no checkpoint at a witness. Then read the ledger back and check every
 record, the same checks the matching quickstart ends with
 (capsule-examples `otel/checks.py` and the option's `quickstart.py`). Put them in a test or a script in the
-app, so the user can run them again:
+app, so the user can run them again. `block_problems`, which checks a record's correlation block as
+capsule-emit's own readers do, is in capsule-emit after 0.18.0 (on main since commit `9f98d02`,
+[capsule-emit#590](https://github.com/action-state-group/capsule-emit/pull/590)); with 0.18.0 the snippet
+checks only that a block that is there is a JSON object.
 
 ```python
 import hashlib
+import capsule_emit.otel.block
 from capsule_emit.ledger import read_ledger
 from capsule_emit.otel import OTEL_BLOCK_KEY
 from capsule_emit.signing import verify_capsule_signature
 from capsule_emit.verification import verify_capsule
+
+block_problems = getattr(capsule_emit.otel.block, "block_problems", None)
+if block_problems is None:  # capsule-emit 0.18.0
+    def block_problems(block):
+        return [] if isinstance(block, dict) else ["block_not_object"]
 
 records = read_ledger(LEDGER)  # an empty list when the ledger does not exist
 if len(records) != EXPECTED:  # the number of records this run should seal
@@ -283,8 +292,12 @@ for record in records:
         raise SystemExit(f"{record['capsule_id']}: {[f.detail for f in result.findings]}")
     if not verify_capsule_signature(record):  # signed by the key it names
         raise SystemExit(f"{record['capsule_id']}: the signature does not verify")
-    block = record["model_attestation"]["compute_attestation"].get(OTEL_BLOCK_KEY)
+    compute = record["model_attestation"]["compute_attestation"]
+    block = compute.get(OTEL_BLOCK_KEY)
     # Records tied to a span carry the block; a who/can/did/audit composition does not.
+    # A block that is there, even as JSON null, must be one a producer could have sealed.
+    if OTEL_BLOCK_KEY in compute and (problems := block_problems(block)):
+        raise SystemExit(f"{record['capsule_id']}: malformed {OTEL_BLOCK_KEY} block: {problems}")
     # block["trace_id"] and block["span_id"] are SHA-256 digests of the hex ids:
     # hashlib.sha256(f"{trace_id:032x}".encode()).hexdigest() for the run's trace id.
 ```
