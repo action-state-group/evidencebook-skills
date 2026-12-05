@@ -34,7 +34,7 @@ and it takes the current `main` of this repository. If a step fails on a
 release newer than the one this page was last run on, say so in an issue on
 this repository instead of trying an older release by hand.
 
-Status: run by hand on released capsulectl v0.1.5 (core 4df4eb9f, book plugin 575f8dd1, pages by capsule-viewer 0.31.0) on 2026-12-05 with the mock judge: step 1 from a fresh `HOME` with `QUICKSTART_REF` set to this page's commit, then from its second entry point without it (it moved the checkout back to `main` and installed nothing) and with it again, then steps 2 to 9 as written, with a model session as step 9's rater. Every line the steps show matches the screen, all four pages verify, and the page text steps 7, 8 and 10 quote is on the pages. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on released capsulectl v0.1.5 (core 4df4eb9f, book plugin 575f8dd1, pages by capsule-viewer 0.31.0) on 2026-12-05 with the mock judge: step 1 from a fresh `HOME` with `QUICKSTART_REF` set to commit adc75c0e (this page before this Status paragraph), then from its second entry point without it (it moved the checkout back to `main` and installed nothing) and with it again, then steps 2 to 9 as written, with a model session as step 9's rater. Every line the steps show matches the screen, all four pages verify, and the page text steps 7, 8 and 10 quote is on the pages. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Set up, once
 
