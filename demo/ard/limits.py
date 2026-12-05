@@ -237,6 +237,16 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     history_alone = _history_alone(check)
     if check.get("verdict") != "pause":
         return None
+    # any finding that denies refuses the order on its own, whatever its verdict (a check that fails closed can read
+    # not_applicable) and whatever the rules verdict: a pause never shows one unless History alone caused the deny
+    for f in findings:
+        disposition = f.get("disposition")
+        if disposition is not None and disposition not in DISPOSITIONS:
+            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has an unknown disposition "
+                             f"{disposition!r}; nothing was paid")
+        if disposition == "deny" and not history_alone:
+            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} refuses this order, yet the "
+                             "check asked for your OK; nothing was paid")
     if rules.get("verdict") == "deny" and not history_alone:  # a deny is never asked about unless History alone caused it
         raise LimitError("your spending limit was not checked: the rules refuse this order, yet the check asked for your OK; "
                          "nothing was paid")
@@ -247,16 +257,8 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     # so a hold never reads as an ordinary payment and nothing is paid on it
     held: list[dict] = []
     for f in findings:
-        disposition, failed = f.get("disposition"), f.get("verdict") == "fail"
-        # any finding that denies refuses the order on its own, whatever its verdict (a check that fails closed can read
-        # not_applicable): a pause never shows one unless History alone caused the deny
-        if disposition is not None and disposition not in DISPOSITIONS:
-            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has an unknown disposition "
-                             f"{disposition!r}; nothing was paid")
-        if disposition == "deny" and not history_alone:
-            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} refuses this order, yet the "
-                             "check asked for your OK; nothing was paid")
-        if failed and disposition is None:  # a failing finding always moved the decision, so it says how
+        failed = f.get("verdict") == "fail"
+        if failed and f.get("disposition") is None:  # a failing finding always moved the decision, so it says how
             raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has no ask or deny the order "
                              "can be held on (an older capsule-engine); nothing was paid")
         if failed or (f.get("verdict") == "not_evaluable" and f.get("reason") != DECLARED):
