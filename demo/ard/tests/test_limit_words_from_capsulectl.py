@@ -121,7 +121,7 @@ def test_two_findings_that_could_not_be_checked_each_keep_a_line_even_with_the_s
 def test_malformed_output_is_refused_and_says_nothing_was_paid(name, bad):
     with pytest.raises(limits.LimitError) as got:
         limits.read(bad, BOTH)
-    assert str(got.value).startswith("your rules were not checked") and str(got.value).endswith("nothing was paid"), name
+    assert str(got.value).startswith(limits.UNUSABLE) and "nothing was paid;" not in str(got.value), name
 
 
 # -- the payment: malformed output stops before the question and before any payment ---------------------------------------
@@ -169,7 +169,7 @@ def test_malformed_output_stops_before_the_question_and_any_payment(monkeypatch,
     questions = []
     monkeypatch.setattr(buyer, "question", lambda *a, **k: questions.append(a) or pytest.fail("the question was built"))
     calls, sealed, pay = _pay(monkeypatch, bad)
-    with pytest.raises(limits.LimitError, match="nothing was paid"):
+    with pytest.raises(limits.LimitError, match="^Nothing was paid: "):
         pay(lambda q: pytest.fail("the person was asked"))
     assert calls == ["pin", "draft", "invoice", "check", "cancel"] and sealed == [] and questions == []
 
