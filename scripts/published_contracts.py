@@ -1,13 +1,24 @@
 """The published Evidence Contracts under contracts/, read without the compilers.
 
 scripts/evidence_contract.py writes `contracts/<id>/<version>.json` (`publish`); this module
-holds where that file is and reads what a Result producer copies from it. It imports only the
-standard library, so scripts/result_v0.py, which every Result producer calls and which
-evidence_contract.py itself imports, can read a contract too.
+holds where that file is and reads what a Result producer copies from it, and what an outcome
+page build is handed (`handoff`, capsule-viewer#1044). It imports only the standard library, so
+scripts/result_v0.py, which every Result producer calls and which evidence_contract.py itself
+imports, can read a contract too.
+
+    python3 scripts/published_contracts.py handoff --spec COMPILED.json --capsulectl CTL --snapshot-dir DIR
+
+prints the `book report build` flags for the judged pack's published contract as JSON (exit 0),
+or refuses (exit 2) before anything is judged or sealed; scripts/report.sh, scripts/run_case_set.py
+and the evidencebook-report skill's hand procedure run it first.
 """
+import argparse
+import hashlib
 import json
 import pathlib
 import re
+import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CONTRACTS_DIR = ROOT / "contracts"
@@ -19,8 +30,24 @@ _SEGMENT = re.compile(r"\A(?!\.{1,2}\Z)[^/\\\s@]+\Z")
 _REF = re.compile(r"\A[^@\s]+@[^@\s]+\Z")
 
 
+# Evidence Contract v0 requirement tiers: whether a row decides the overall answer
+# (scripts/evidence_contract.py writes one on every requirement; pack_compile.REQUIREMENT_TIERS).
+REQUIREMENT_TIERS = ("must_have", "informational")
+
+
 class PublishedContractError(ValueError):
-    """A contract_ref that cannot name a published file, or one whose dates cannot be read."""
+    """A contract_ref that cannot name a published file, one whose dates cannot be read, or a published
+    contract an outcome page cannot be built with (handoff)."""
+
+
+def resolve_contract_ref(spec):
+    """A compiled contract's contract_ref, or the "@1" placeholder fallback scripts/result_v0.py's
+    docstring documents for a contract compiled before that field existed
+    (e.g. packs/tau2-outcomes/compiled/compiled.json) -- never a bare, unversioned contract
+    id, which the <contract_id>@<version> schema shape (read from the PR diff)
+    does not accept. The ref every claim of the pack's Results cites, so the one its contract is
+    looked up and its calendar rows are tagged by."""
+    return spec.get("contract_ref") or f"{spec['contract']}@1"
 
 
 def published_path(id_, version, root=None):
@@ -82,3 +109,138 @@ def requirement_dates(ref, root=None):
     if not ref:
         return {}
     return _dates(ref, CONTRACTS_DIR if root is None else pathlib.Path(root))
+
+
+def _clause_tiers(spec):
+    """{clause id: tier} of a compiled pack: `requirement_tier` where a criterion marks it, else must_have,
+    as scripts/evidence_contract.py compiles each requirement's `tier`."""
+    return {c["id"]: c.get("requirement_tier", "must_have") for c in spec["clauses"]}
+
+
+def _published_tiers(raw, path, ref):
+    """{requirement id: tier} of the published contract `raw` (its bytes), checked as the page reads it:
+    it names `ref`, and every requirement has a unique id and one of REQUIREMENT_TIERS."""
+    try:
+        contract = json.loads(raw)
+    except ValueError as e:
+        raise PublishedContractError(f"{path} is not JSON: {e}") from e
+    if not isinstance(contract, dict) or not isinstance(contract.get("requirements"), list):
+        raise PublishedContractError(f"{path} holds no requirements list")
+    if f"{contract.get('id')}@{contract.get('version')}" != ref:
+        raise PublishedContractError(f"{path} holds {contract.get('id')}@{contract.get('version')}, not {ref}")
+    tiers = {}
+    for req in contract["requirements"]:
+        rid = req.get("id") if isinstance(req, dict) else None
+        if not isinstance(rid, str) or not rid:
+            raise PublishedContractError(f"{path}: a requirement has no id")
+        if rid in tiers:
+            raise PublishedContractError(f"{path}: requirement {rid!r} is listed twice")
+        if req.get("tier") not in REQUIREMENT_TIERS:
+            raise PublishedContractError(f"{path}: requirement {rid!r} has tier {req.get('tier')!r}, "
+                                         f"not one of {', '.join(REQUIREMENT_TIERS)}")
+        tiers[rid] = req["tier"]
+    return tiers
+
+
+def published_contract(spec, root=None):
+    """(contract_ref, path, bytes) of the contract published for a compiled judged pack's ref, read once and
+    checked against the pack's clauses, or (contract_ref, None, None) when none is published under it. A
+    published contract whose requirements or tiers differ from the compiled clauses is refused
+    (PublishedContractError): the page would read a tier the rollup does not, or capsulectl would refuse a
+    claim's requirement after the Result is sealed (evidencebook report/contract.go `against`). A pack
+    that marks a rule informational with no contract published for its ref is refused too: its page
+    would count that rule (capsule-viewer#1044)."""
+    ref = resolve_contract_ref(spec)
+    compiled = _clause_tiers(spec)
+    informational = sorted(c for c, t in compiled.items() if t == "informational")
+    id_, _, version = ref.partition("@")
+    try:
+        path = published_path(id_, version, root)
+    except PublishedContractError:
+        path = None  # names no file, so no contract is published under it
+    if path is None or not path.exists():
+        if informational:
+            raise PublishedContractError(
+                f"the pack marks {', '.join(informational)} informational, and no contract is published for {ref}, "
+                "so its page would count them: publish it first (scripts/evidence_contract.py publish)")
+        return ref, None, None
+    try:
+        raw = path.read_bytes()
+    except OSError as e:
+        raise PublishedContractError(f"cannot read {path}: {e}") from e
+    published = _published_tiers(raw, path, ref)
+    if set(published) != set(compiled):
+        raise PublishedContractError(
+            f"{path} does not describe the compiled pack: requirements only in the contract "
+            f"{sorted(set(published) - set(compiled))}, only in the pack {sorted(set(compiled) - set(published))}")
+    differ = sorted(f"{rid} ({compiled[rid]} in the pack, {published[rid]} in the contract)"
+                    for rid in compiled if compiled[rid] != published[rid])
+    if differ:
+        raise PublishedContractError(f"{path} and the compiled pack disagree on tiers: {'; '.join(differ)}; "
+                                     "a changed tier is a new pack version, published under its own ref")
+    return ref, path, raw
+
+
+def builds_with_contract(capsulectl):
+    """Whether this capsulectl's `book report build` takes --contract and --contract-digest (its --help lists
+    both flags). A probe that cannot run, or exits non-zero, is refused (PublishedContractError), never read
+    as an older capsulectl."""
+    try:
+        probe = subprocess.run([capsulectl, "book", "report", "build", "--help"], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL)
+    except OSError as e:
+        raise PublishedContractError(f"cannot run {capsulectl} book report build --help: {e}") from e
+    if probe.returncode != 0:
+        raise PublishedContractError(f"{capsulectl} book report build --help exited {probe.returncode}: "
+                                     f"{probe.stderr.strip()[:300]}")
+    flags = set(re.findall(r"(?m)^\s*(--contract(?:-digest)?)\s", probe.stdout))
+    return flags == {"--contract", "--contract-digest"}
+
+
+def handoff(spec, capsulectl, snapshot_dir, root=None):
+    """What an outcome page build of a compiled judged pack is handed: {"args": the `book report build` flags,
+    "contract_ref", "sha256", "notice"}. The published contract (published_contract) is copied from the one
+    read into `snapshot_dir`/contract.json, and args are `--contract <that copy> --contract-digest <SHA-256 of
+    its bytes>`, so every build of the run reads the bytes that were checked. With no contract published, or a
+    capsulectl whose build has no --contract (builds_with_contract), args are empty and the page is built
+    untiered as before; the second says so in `notice`, and is refused when the pack marks a rule
+    informational. Every refusal is a PublishedContractError, raised before the caller judges or seals."""
+    ref, path, raw = published_contract(spec, root)
+    if raw is None:
+        return {"args": [], "contract_ref": ref, "sha256": None, "notice": None}
+    if not builds_with_contract(capsulectl):
+        informational = sorted(c for c, t in _clause_tiers(spec).items() if t == "informational")
+        if informational:
+            raise PublishedContractError(
+                f"{capsulectl}'s book report build has no --contract, so the page would count {', '.join(informational)}, "
+                "which the pack marks informational: use a capsulectl whose book report build takes --contract")
+        return {"args": [], "contract_ref": ref, "sha256": None,
+                "notice": f"{capsulectl}'s book report build has no --contract; the page is built without {ref}'s tiers"}
+    snapshot = pathlib.Path(snapshot_dir) / "contract.json"
+    snapshot.parent.mkdir(parents=True, exist_ok=True)
+    snapshot.write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    return {"args": ["--contract", str(snapshot.resolve()), "--contract-digest", digest],
+            "contract_ref": ref, "sha256": digest, "notice": None}
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="published_contracts.py")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("handoff", help="the book report build flags for a compiled judged pack's published contract")
+    p.add_argument("--spec", required=True, type=pathlib.Path, help="the compiled pack (compiled.json)")
+    p.add_argument("--capsulectl", default="capsulectl")
+    p.add_argument("--snapshot-dir", required=True, type=pathlib.Path,
+                   help="where the checked contract's bytes are written (the run directory)")
+    args = ap.parse_args(argv)
+    try:
+        spec = json.loads(args.spec.read_text())
+        print(json.dumps(handoff(spec, args.capsulectl, args.snapshot_dir)))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"published_contracts: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
