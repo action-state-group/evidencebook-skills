@@ -121,7 +121,7 @@ def test_two_findings_that_could_not_be_checked_each_keep_a_line_even_with_the_s
 def test_malformed_output_is_refused_and_says_nothing_was_paid(name, bad):
     with pytest.raises(limits.LimitError) as got:
         limits.read(bad, BOTH)
-    assert str(got.value).startswith("your spending limit was not checked") and str(got.value).endswith("nothing was paid"), name
+    assert str(got.value).startswith("your rules were not checked") and str(got.value).endswith("nothing was paid"), name
 
 
 # -- the payment: malformed output stops before the question and before any payment ---------------------------------------

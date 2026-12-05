@@ -408,7 +408,7 @@ def test_a_payment_the_rules_refuse_is_not_put_to_the_person(monkeypatch):
     assert calls == ["unpin", "draft", "invoice", "check", "cancel"] and sealed == []
     # a capsulectl that does not word its findings: the refusal is not worded by the demo either, and nothing is paid
     calls, sealed, Rail, who = _pay_world(monkeypatch, deny({k: v for k, v in never.items() if k != "words"}))
-    with pytest.raises(buyer.limits.LimitError, match="did not say rule r23-secrets-and-authentication in words"):
+    with pytest.raises(buyer.limits.LimitError, match="gave no words for rule r23-secrets-and-authentication"):
         buyer.open_and_pay(None, who, "alder", "k", assessment("GO"), {}, Rail, "Pay?",
                            lambda q: pytest.fail("asked"), print, simulated=True)
     assert calls == ["unpin", "draft", "invoice", "check", "cancel"] and sealed == []
