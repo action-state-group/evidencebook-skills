@@ -14,9 +14,10 @@ only the case's copy. Two things are added around each call:
   The airline's ``deal check`` reads that yes, then the write runs, then ``deal
   perform`` seals the act. A yes binds to one proposed action and authorizes it once.
 - **The OTel span.** Each call is a span in the case's trace, a child of the
-  current turn's span (roleplay.py writes its ``traceparent`` to the case directory). A sealed act's capsule id is stamped on the span, with the tool name as its verb,
-  before the span ends (telemetry.stamp): the span carries a reference to the record,
-  never the record (AAC telemetry-binding profile).
+  current turn's span (roleplay.py writes its ``traceparent`` to the case directory). A sealed act's capsule id is stamped on the span before it ends
+  (telemetry.stamp), with the tool name as its verb where capsule-emit has
+  ``stamp_capsule_reference`` (not 0.18.0): the span carries a reference to the
+  record, never the record (AAC telemetry-binding profile).
 
 Environment: ``TAU2_CASE_DIR`` (the case directory roleplay.py prepared),
 ``TAU2_STATE`` (the demo's state directory).

@@ -45,7 +45,7 @@ CAPSULE_REFERENCE_ATTRIBUTES = ("receipt.digest", "aac.capsule_id")
 STAMP_ERROR_ATTRIBUTE = "tau2.stamp_error"
 
 __all__ = ["CAPSULE_REFERENCE_ATTRIBUTE", "CAPSULE_REFERENCE_ATTRIBUTES", "STAMP_ERROR_ATTRIBUTE", "tracer", "stamp",
-           "capsule_reference", "reference_attribute", "traceparent", "parent_context", "shutdown"]
+           "capsule_reference", "read_spans", "reference_attribute", "traceparent", "parent_context", "shutdown"]
 
 
 def tracer(service: str, spans_file: Path) -> trace.Tracer:
@@ -83,10 +83,23 @@ def capsule_reference(attributes: dict) -> str | None:
     return next((attributes[k] for k in CAPSULE_REFERENCE_ATTRIBUTES if attributes.get(k)), None)
 
 
-def reference_attribute(spans_file: Path) -> str:
-    """The attribute a case's spans carry their references in; this process's own when none does."""
+def read_spans(spans_file: Path) -> list[dict]:
+    """The spans a case's file holds; a line that is not a whole span (a run stopped mid-write) is skipped."""
+    spans = []
     for line in spans_file.read_text().splitlines() if spans_file.exists() else []:
-        attributes = (json.loads(line).get("attributes") or {}) if line.strip() else {}
+        try:
+            span = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(span, dict):
+            spans.append(span)
+    return spans
+
+
+def reference_attribute(spans: list[dict]) -> str:
+    """The attribute a case's spans carry their references in; this process's own when none does."""
+    for span in spans:
+        attributes = span.get("attributes") or {}
         for name in CAPSULE_REFERENCE_ATTRIBUTES:
             if attributes.get(name):
                 return name

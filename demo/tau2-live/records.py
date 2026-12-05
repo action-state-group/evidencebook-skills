@@ -119,7 +119,8 @@ class Case:
         path.write_text(json.dumps(value, indent=1) + "\n")
         return path
 
-    #: The deal event kind a sealed turn is (``deal note --kind``), and the verb a turn's span names.
+    #: The deal event kind a sealed turn is (``deal note --kind``), and the verb a turn's span names
+    #: where capsule-emit has ``stamp_capsule_reference`` (0.18.0 stamps no verb).
     MESSAGE_KIND = "message"
 
     def message(self, sender: str, text: str, sent_at: datetime | None = None) -> str:

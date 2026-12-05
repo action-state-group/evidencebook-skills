@@ -170,11 +170,19 @@ def page(case_dir: Path, summary: dict) -> str:
 <p class="file">bundle: <code>{e(b['file'])}</code>, digest <code>{e(v.get('bundle_digest', ''))[:16]}…</code></p></section>"""
 
     # The note names the attribute this case's spans were written with (capsule-emit 0.18.0 wrote aac.capsule_id).
+    spans = telemetry.read_spans(case_dir / "spans.jsonl")
     span_note = ("Each act's span carries only the record's capsule id (<code>aac.capsule_id</code>); the record stays in the book."
-                 if telemetry.reference_attribute(case_dir / "spans.jsonl") == "aac.capsule_id" else
+                 if telemetry.reference_attribute(spans) == "aac.capsule_id" else
                  "Each act's span carries only a reference to the record: its capsule id (<code>receipt.digest</code>) "
                  "and the act (<code>action.verb</code>); the record stays in the book.")
-    acts_html = "".join(f"<li><code>{e(a['tool'])}</code> perform <code>{e(a['perform'][:12])}</code> on span <code>{e(a.get('span_id'))}</code> (trace <code>{e(str(a.get('trace_id'))[:12])}…</code>), confirmed by message <code>{e(a['confirmation'][:12])}</code></li>" for a in acts) or "<li>no database change in this case</li>"
+    referenced = {s.get("context", {}).get("span_id", "").removeprefix("0x"): telemetry.capsule_reference(s.get("attributes") or {})
+                  for s in spans}
+
+    def unstamped(a: dict) -> str:
+        """Said of an act whose span (its tool_calls.jsonl span_id) carries no reference to its perform record."""
+        return "" if referenced.get(a.get("span_id")) == a["perform"] else ", <b>its span carries no reference to this record</b>"
+
+    acts_html = "".join(f"<li><code>{e(a['tool'])}</code> perform <code>{e(a['perform'][:12])}</code> on span <code>{e(a.get('span_id'))}</code> (trace <code>{e(str(a.get('trace_id'))[:12])}…</code>), confirmed by message <code>{e(a['confirmation'][:12])}</code>{unstamped(a)}</li>" for a in acts) or "<li>no database change in this case</li>"
     eval_html = "<p>not evaluated yet</p>" if evaluation is None else (
         f"<p>signed by the evaluator's own key, record <code>{e(evaluation['evaluation_capsule_id'])}</code>; evaluator's model <code>{e(evaluation['judge_model_id'])}</code></p>"
         + (f"<p class=\"note\">{UNPINNED_NOTE.format(e('goose:<provider>:<model>'))}</p>"

@@ -341,6 +341,19 @@ def test_a_modern_trace_and_the_recorded_sample_export_the_same_capsule_links(tm
         assert {s["span_id"]: s["capsule_id"] for s in export_walkthrough.export(case)["spans"]} == raw
 
 
+def test_an_act_whose_span_lacks_its_reference_says_so_and_a_cut_line_is_skipped(tmp_path):
+    # A refused stamp, or a run stopped mid-write, leaves an act's span without its reference:
+    # the report says so beside that act, and a half-written line does not stop the page.
+    summary = json.loads((SAMPLE / "report" / "summary.json").read_text())
+    case = modern_copy(tmp_path)
+    act, = [json.loads(x) for x in (case / "tool_calls.jsonl").read_text().splitlines() if '"perform"' in x]
+    kept = [s for s in spans_of(case / "spans.jsonl") if s["context"]["span_id"].removeprefix("0x") != act["span_id"]]
+    (case / "spans.jsonl").write_text('{"name": "turn 0 airl\n' + "".join(json.dumps(s) + "\n" for s in kept))
+    page = report.page(case, summary)
+    assert page.count("its span carries no reference to this record") == 1 and "(<code>receipt.digest</code>)" in page
+    assert "its span carries no reference" not in report.page(SAMPLE, summary)
+
+
 def test_the_report_note_names_the_attribute_the_cases_spans_carry(tmp_path):
     summary = json.loads((SAMPLE / "report" / "summary.json").read_text())
     assert "(<code>aac.capsule_id</code>)" in report.page(SAMPLE, summary)
