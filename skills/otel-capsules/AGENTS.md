@@ -265,11 +265,12 @@ Run the app once from a fresh ledger, with `CAPSULE_WITNESS=off` set for that ru
 script, in option 2), so the test leaves no checkpoint at a witness. Then read the ledger back and check every
 record, the same checks the matching quickstart ends with
 (capsule-examples `otel/checks.py` and the option's `quickstart.py`). Put them in a test or a script in the
-app, so the user can run them again. `block_problems`, which checks a record's correlation block as
-capsule-emit's own readers do, is in capsule-emit after the 0.18.0 release (on main since commit `9f98d02`,
-[capsule-emit#590](https://github.com/action-state-group/capsule-emit/pull/590)); with the 0.18.0 release,
-which lacks it, the snippet checks only that a block that is there is a JSON object. A build from main can
-still report version 0.18.0: the path it takes depends on whether `block_problems` is there.
+app, so the user can run them again. `block_problems` checks a record's correlation block the way
+capsule-emit's own readers do. It is on capsule-emit main since commit `9f98d02`
+([capsule-emit#590](https://github.com/action-state-group/capsule-emit/pull/590)) and not yet in a release.
+With the 0.18.0 release, which lacks it, the snippet only checks that a block that is present is a JSON
+object. Main still reports version 0.18.0, so the snippet looks for the function and does not compare version
+numbers.
 
 ```python
 import hashlib
@@ -296,7 +297,7 @@ for record in records:
     compute = record["model_attestation"]["compute_attestation"]
     block = compute.get(OTEL_BLOCK_KEY)
     # Records tied to a span carry the block; a who/can/did/audit composition does not.
-    # A block that is there, even as JSON null, must pass block_problems above.
+    # A block that is present (JSON null included) must pass block_problems.
     if OTEL_BLOCK_KEY in compute and (problems := block_problems(block)):
         raise SystemExit(f"{record['capsule_id']}: malformed {OTEL_BLOCK_KEY} block: {problems}")
     # block["trace_id"] and block["span_id"] are SHA-256 digests of the hex ids:
