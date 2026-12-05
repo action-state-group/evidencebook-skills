@@ -68,8 +68,8 @@ To set up another commit or branch of this repository instead of `main`,
 such as a pull request's head before it merges, name it in `QUICKSTART_REF`
 (a full 40-character commit id or a branch name; a tag is refused). The
 set-up then runs that commit's own `demo/quickstart/setup.sh` and
-`install_capsulectl.sh`, not `main`'s, so read those two at that commit
-first and give the commit's full id: a branch name runs whatever the branch
+`install_capsulectl.sh`, not `main`'s. Read those two files at that commit
+first, and give the commit's full id: a branch name runs whatever the branch
 holds when the set-up runs, which may be newer than what you read. Replace
 `<commit>` in this line before you run it:
 
@@ -186,9 +186,10 @@ input tokens in all. Jev's
 price per token is not published (OpenRouter lists `typesafe/jev-router` with a
 variable price), so no dollar figure is stated here, and `run_case_set.py`
 does not record what each call cost: read the spend from your Jev or OpenRouter
-account. Do not start a real run before you have accepted that. For scale,
-the mock run of the airline month took from 54 seconds to 1 minute 41 seconds
-on the machines this page was run on, and the EU month about 4 minutes.
+account. For scale, the mock run took from 54 seconds to 1 minute 41 seconds
+for the airline month on the machines this page was run on, and about 4
+minutes for the EU month. Do not start a real run before you have accepted
+its cost.
 
 ## 6. Set up a book
 
