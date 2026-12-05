@@ -387,6 +387,9 @@ class InformationalPackSealed(_InformationalPack):
             if not seeded:
                 self.seed_case_set_rows(work, version)
                 seeded = True
+        # The second 0.1.0 run seals a new case set (the first run's seal added its reports to the books), so the
+        # older rows' set prefix keeps them out here; rows of one set with other verdicts get another tag through
+        # their digest (RowsTag, tests/test_calendar_rows.py).
         # The deciding figures of cases A and B are the same with and without the informational rule.
         for version, text in texts.items():
             self.assertIn("1 Resolved · of 3 conversations", text, version)

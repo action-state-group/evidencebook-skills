@@ -919,6 +919,7 @@ def main(argv):
                          "payloads": args.payloads}}
     import os
     os.environ["JEV_JUDGE_BACKEND"] = "mock" if args.judge_backend == "mock" else "jev"
+    contract = None
     try:
         if no_judge:
             log.update(run_report_spec(args, work))
@@ -972,6 +973,9 @@ def main(argv):
         kept = " The page from an earlier run is kept." if "page_kept_from_earlier_run" in log else ""
         print(f"run_case_set: no page built: {log['evidence_unavailable']}{kept}", file=sys.stderr)
         return 2
+    finally:
+        if contract and contract["args"]:  # this run's own copy of the contract, read by its builds only
+            pathlib.Path(contract["args"][1]).unlink(missing_ok=True)
     (args.out / "run.json").write_text(json.dumps(log, indent=2))
     print(json.dumps(log, indent=2))
     return 0

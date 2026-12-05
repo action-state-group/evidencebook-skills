@@ -6,6 +6,7 @@ copies from it (AAC spec/evidence-result-v0.md section 4.3, #799).
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -273,7 +274,6 @@ class Handoff(unittest.TestCase):
             "another ref": (None, b'{"id": "pack", "version": "2.0.0", "requirements": []}', "holds pack@2.0.0, not pack@1.0.0"),
             "not JSON": (None, b"{", "is not strict UTF-8 JSON"),
             "no requirements": (None, b'{"id": "pack", "version": "1.0.0"}', "no requirements list"),
-            "a version that is a number": (None, b'{"id": "pack", "version": 1.0, "requirements": []}', "not pack@1.0.0"),
             "NaN": (None, b'{"id": "pack", "version": "1.0.0", "requirements": [{"id": "a", "tier": "must_have", "x": NaN}, {"id": "b", "tier": "must_have"}]}',
                     "NaN is not a JSON value"),
             "not UTF-8": (None, b'{"id": "pack", "version": "1.0.0", "requirements": [], "s": "\xff"}', "not strict UTF-8 JSON"),
@@ -283,6 +283,12 @@ class Handoff(unittest.TestCase):
                 self.publish(tiers or {}, raw=raw)
                 with self.assertRaisesRegex(pc.PublishedContractError, message):
                     self.handoff(self.spec())
+
+    def test_a_version_that_is_a_number_is_refused_though_it_reads_as_the_ref(self):
+        self.publish({}, ref="pack@1", raw=b'{"id": "pack", "version": 1, "requirements": '
+                                          b'[{"id": "a", "tier": "must_have"}, {"id": "b", "tier": "must_have"}]}')
+        with self.assertRaisesRegex(pc.PublishedContractError, "id or version as other than a string"):
+            self.handoff(self.spec(ref="pack@1"))
 
     def test_a_compiled_pack_that_could_be_read_two_ways_is_refused(self):
         spec = self.spec(informational=("b",))
@@ -294,19 +300,26 @@ class Handoff(unittest.TestCase):
         with self.assertRaisesRegex(pc.PublishedContractError, "gives a a requirement_tier that is not one of"):
             self.handoff(spec)
 
-    def test_a_contract_file_that_links_outside_the_contracts_folder_is_refused(self):
-        outside = self.dir / "private.json"
+    def test_a_contract_file_that_is_a_link_or_not_a_regular_file_is_refused(self):
+        outside = self.dir / "elsewhere" / "1.0.0.json"
+        outside.parent.mkdir()
         outside.write_text(json.dumps({"id": "pack", "version": "1.0.0", "requirements": [
             {"id": "a", "tier": "must_have"}, {"id": "b", "tier": "must_have"}]}))
         path = pc.published_path("pack", "1.0.0", self.root)
         path.parent.mkdir(parents=True)
-        path.symlink_to(outside)
-        with self.assertRaisesRegex(pc.PublishedContractError, "is not a regular file inside"):
-            self.handoff(self.spec())
-        path.unlink()
-        path.symlink_to(self.dir / "absent.json")  # a dangling link is refused too, never read as unpublished
-        with self.assertRaisesRegex(pc.PublishedContractError, "is not a regular file inside"):
-            self.handoff(self.spec())
+        for name, make in (("a link to a file elsewhere", lambda: path.symlink_to(outside)),
+                           ("a dangling link, never read as unpublished", lambda: path.symlink_to(self.dir / "absent.json")),
+                           ("a pipe", lambda: os.mkfifo(path)),
+                           ("a linked folder on the way", lambda: (path.parent.rmdir(), path.parent.symlink_to(outside.parent)))):
+            with self.subTest(name):
+                make()
+                with self.assertRaisesRegex(pc.PublishedContractError, "regular file inside"):
+                    self.handoff(self.spec())
+                if path.parent.is_symlink():
+                    path.parent.unlink()
+                    path.parent.mkdir()
+                else:
+                    path.unlink()
 
     def test_each_call_writes_a_snapshot_of_its_own_and_a_write_failure_is_a_refusal(self):
         self.publish({"a": "must_have", "b": "must_have"})

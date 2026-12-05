@@ -84,6 +84,11 @@ class RowsTag(unittest.TestCase):
     def test_a_scope_takes_its_first_eight_characters_before_eight_of_the_digest(self):
         a = calendar_rows.day_rows("2026-10-05", result(x=["met"]))
         self.assertRegex(calendar_rows.rows_tag("p@1", a, "0123456789abcdef"), r"^p@1\+01234567[0-9a-f]{8}$")
+        # One case set (the case-set path's scope) whose rows read otherwise, as before an informational rule was set
+        # aside, gets another tag, so its older rows never join the new ones.
+        b = calendar_rows.day_rows("2026-10-05", result(x=["not_met"]))
+        self.assertNotEqual(calendar_rows.rows_tag("p@1", a, "0123456789abcdef"),
+                            calendar_rows.rows_tag("p@1", b, "0123456789abcdef"))
 
 
 class RerunOverOldRows(unittest.TestCase):

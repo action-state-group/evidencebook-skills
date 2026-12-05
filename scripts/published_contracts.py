@@ -18,6 +18,7 @@ import json
 import os
 import pathlib
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -61,6 +62,31 @@ def published_path(id_, version, root=None):
         if not _SEGMENT.match(seg):
             raise PublishedContractError(f"{id_ + '@' + version!r} cannot name a published file: segment {seg!r}")
     return (CONTRACTS_DIR if root is None else root).joinpath(*segments[:-1], segments[-1] + ".json")
+
+
+def _read_inside(base, id_, version, path):
+    """The bytes of contracts/<id>/<version>.json read through one descriptor per folder from `base` down,
+    none of them a link, and the file a regular one: the page carries the whole file, so it is read from
+    inside the contracts folder only, and the bytes checked are the bytes read. None when no such file
+    exists; any other failure, a link included, is a PublishedContractError."""
+    fds = []
+    try:
+        fds.append(os.open(base, os.O_RDONLY | os.O_DIRECTORY))
+        for seg in id_.split("/"):
+            fds.append(os.open(seg, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
+        fd = os.open(f"{version}.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1])
+        fds.append(fd)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise PublishedContractError(f"{path} is not a regular file inside {base}")
+        with os.fdopen(os.dup(fd), "rb") as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+    except OSError as e:  # ELOOP or ENOTDIR for a link on the way, or a read that failed
+        raise PublishedContractError(f"cannot read {path} as a regular file inside {base}: {e}") from e
+    finally:
+        for fd in fds:
+            os.close(fd)
 
 
 def _dates_of(path):
@@ -146,8 +172,9 @@ def _published_tiers(raw, path, ref):
         raise PublishedContractError(f"{path} is not strict UTF-8 JSON: {e}") from e
     if not isinstance(contract, dict) or not isinstance(contract.get("requirements"), list):
         raise PublishedContractError(f"{path} holds no requirements list")
-    if not (isinstance(contract.get("id"), str) and isinstance(contract.get("version"), str)) \
-            or f"{contract['id']}@{contract['version']}" != ref:
+    if not (isinstance(contract.get("id"), str) and isinstance(contract.get("version"), str)):
+        raise PublishedContractError(f"{path} gives its id or version as other than a string, which the page refuses")
+    if f"{contract['id']}@{contract['version']}" != ref:
         raise PublishedContractError(f"{path} holds {contract.get('id')}@{contract.get('version')}, not {ref}")
     tiers = {}
     for req in contract["requirements"]:
@@ -179,22 +206,13 @@ def published_contract(spec, root=None):
         path = published_path(id_, version, root)
     except PublishedContractError:
         path = None  # names no file, so no contract is published under it
-    if path is not None and (path.exists() or path.is_symlink()):
-        # Only a regular file inside the contracts folder: the page carries the whole file, so a link to a
-        # file elsewhere would publish it.
-        base = (CONTRACTS_DIR if root is None else pathlib.Path(root)).resolve()
-        if path.is_symlink() or not path.resolve().is_relative_to(base) or not path.resolve().is_file():
-            raise PublishedContractError(f"{path} is not a regular file inside {base}")
-    if path is None or not path.exists():
+    raw = None if path is None else _read_inside(CONTRACTS_DIR if root is None else pathlib.Path(root), id_, version, path)
+    if raw is None:
         if informational:
             raise PublishedContractError(
                 f"the pack marks {', '.join(informational)} informational, and no contract is published for {ref}, "
                 "so its page would count them: publish it first (scripts/evidence_contract.py publish)")
         return ref, None, None
-    try:
-        raw = path.read_bytes()
-    except OSError as e:
-        raise PublishedContractError(f"cannot read {path}: {e}") from e
     published = _published_tiers(raw, path, ref)
     if set(published) != set(compiled):
         raise PublishedContractError(
@@ -248,9 +266,13 @@ def handoff(spec, capsulectl, snapshot_dir, root=None):
     try:
         pathlib.Path(snapshot_dir).mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix="contract-", suffix=".json", dir=snapshot_dir)
+    except OSError as e:
+        raise PublishedContractError(f"cannot write the contract's snapshot into {snapshot_dir}: {e}") from e
+    try:
         with os.fdopen(fd, "wb") as f:
             f.write(raw)
     except OSError as e:
+        pathlib.Path(name).unlink(missing_ok=True)  # never leave a partial copy behind
         raise PublishedContractError(f"cannot write the contract's snapshot into {snapshot_dir}: {e}") from e
     snapshot = pathlib.Path(name)
     digest = hashlib.sha256(raw).hexdigest()

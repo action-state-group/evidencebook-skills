@@ -214,6 +214,8 @@ if verb == ["book", "report", "build"]:
         sys.exit(0)
     # Every build's flags, saved before any refusal below, so a retried build is seen too.
     st["report_builds"] = st.get("report_builds", []) + [argv]
+    if "--contract" in argv:  # the bytes the build read, as the run removes its copy when it ends
+        st["contract_reads"] = st.get("contract_reads", []) + [open(argv[argv.index("--contract") + 1], "rb").read().hex()]
     save()
     st["seal_flags"] = st.get("seal_flags", []) + ["--seal" in argv]
     if "--charts" in opts and os.environ.get("CHARTS_WINDOW_REFUSED"):
@@ -702,8 +704,9 @@ class ContractHandoff(ShelfFixture):
         for argv in builds:
             snapshot = pathlib.Path(argv[argv.index("--contract") + 1])
             self.assertEqual(argv[argv.index("--contract-digest") + 1], digest)
-            self.assertEqual(snapshot.read_bytes(), source.read_bytes())
             self.assertTrue(snapshot.is_relative_to((self.dir / "run").resolve()), "a snapshot in the run directory")
+            self.assertFalse(snapshot.exists(), "the run removes its copy when it ends")
+        self.assertEqual(self.load()["contract_reads"], [source.read_bytes().hex()] * 2, "every build read the checked bytes")
 
     def test_a_pack_with_no_published_contract_builds_untiered(self):
         self.spec = SPEC
