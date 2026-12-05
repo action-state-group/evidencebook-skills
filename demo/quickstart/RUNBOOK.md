@@ -34,7 +34,7 @@ and it takes the current `main` of this repository. If a step fails on a
 release newer than the one this page was last run on, say so in an issue on
 this repository instead of trying an older release by hand.
 
-Status: run by hand on 2026-12-05 with the mock judge, on a pre-release build of capsulectl v0.1.5 (capsule-cli 10f1f56d, evidencebook 50bb9636, capsule-viewer 2cf14748), not yet on the release: steps 1 to 9 as written from a fresh setup, with a model session as step 9's rater. Every line the steps show matches the screen, all four pages verify, and the page text steps 7, 8 and 10 quote is on the pages. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on 2026-12-05 with the mock judge, on a pre-release build of capsulectl v0.1.5 (capsule-cli 10f1f56d, evidencebook 50bb9636, capsule-viewer 2cf14748), not yet on the release: step 1's set-up in a fresh `HOME` with the release download swapped for that build, then steps 2 to 9 as written, with a model session as step 9's rater. Every line the steps show matches the screen, all four pages verify, and the page text steps 7, 8 and 10 quote is on the pages. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Set up, once
 
@@ -66,11 +66,13 @@ environment, `.venv`, with the packages the scripts import (`pyyaml`,
 
 To set up another commit or branch of this repository instead of `main`,
 such as a pull request's head before it merges, name it in `QUICKSTART_REF`
-(a full 40-character commit id or a branch name; a tag is refused) on the
-same line:
+(a full 40-character commit id or a branch name; a tag is refused). The
+set-up then runs that commit's own `demo/quickstart/setup.sh` and
+`install_capsulectl.sh`, not `main`'s, so read those two at that commit
+first. Replace `<commit-or-branch>` in this line before you run it:
 
 ```
-f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF=<commit-or-branch> /bin/bash "$f"
+f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF='<commit-or-branch>' /bin/bash "$f"
 ```
 
 Name it on every later run of the set-up too: a run without it moves the
@@ -89,8 +91,8 @@ export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"
 ```
 
 **Expect:** nothing printed. `capsulectl book --help` now lists the book verbs
-in five groups (Record, Ask, Verify, Show, Expert); the ones `run_case_set.py`
-calls, `case`, `result` and `report`, are under Expert. The release notes of capsulectl and of the book plugin
+in five groups (Record, Ask, Verify, Show, Expert); `case`, `result` and
+`report`, which `run_case_set.py` calls, are under Expert. The release notes of capsulectl and of the book plugin
 give a `gh attestation verify` command to check their build attestation too.
 
 Steps 3 onward all run from inside this checkout (`run_case_set.py` too: it
@@ -556,7 +558,8 @@ Verdicts and counts always come from the signed claims.
   `--payloads selected`, so their bundles carry each conversation's text: share
   them only where you may share the conversations. Open a conversation on the
   page (a task line under the results) and it shows the text, "The exact
-  conversation the judge read, checked on this page". The EU pages use the
+  conversation the judge read, checked on this page (see the proofs)." The EU
+  pages use the
   default `--payloads none`: the text is withheld by digest. Their proofs say
   "The conversation text the cases were judged on is not in this copy", each
   case line there ends "its conversation text is not in this copy", and an
