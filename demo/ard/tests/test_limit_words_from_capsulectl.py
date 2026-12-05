@@ -109,6 +109,11 @@ def test_two_findings_that_could_not_be_checked_each_keep_a_line_even_with_the_s
     ("the mixed pause: one ask, a failing limit with words and no disposition",
      check(NEW_MERCHANT, without(WEEK_OVER, "disposition"))),
     ("a pause that names no rule", check()),
+    ("a deny under a rules allow", {**check({"id": "r10-single-commitment", "check": "single_commitment/1.0.0",
+                                             "verdict": "not_applicable", "disposition": "deny", "words": "x"}),
+                                    "rules": {**check()["rules"], "verdict": "allow", "findings": [
+                                        ORDER_PASS, WEEK_PASS, {"id": "r10-single-commitment", "verdict": "not_applicable",
+                                                                "disposition": "deny", "words": "x"}]}}),
     ("a check that failed closed (not_applicable, deny) beside an ask",
      check(NEW_MERCHANT, {"id": "r10-single-commitment", "check": "single_commitment/1.0.0", "verdict": "not_applicable",
                           "disposition": "deny", "words": "r10-single-commitment"})),
@@ -134,7 +139,8 @@ def _pay(monkeypatch, result):
     class Rail:
         SEALED = "simulated"
         checked_invoice = staticmethod(lambda msat: calls.append("invoice") or types.SimpleNamespace(payment_hash="h"))
-        pay_invoice = staticmethod(lambda inv: calls.append("paid") or types.SimpleNamespace(reference="r", status="succeeded"))
+        pay_invoice = staticmethod(lambda inv: calls.append("paid") or types.SimpleNamespace(
+            reference="r", status="succeeded", invoice_msat=1000, fee_msat=0))
 
     class Maya:
         name = "maya"
@@ -226,6 +232,7 @@ def test_a_history_only_pause_shows_capsulectls_words_after_buy_anyway(monkeypat
     assert len(asked) == 1
     assert [c for c, _ in sealed] == ["proceed"] and "The seller's History shows disputes it lost" in sealed[0][1]
     assert calls.index("send") < calls.index("sending") < calls.index("paid")  # sent and paid only after her yes
+    assert "REFUSED" not in out and "invoice 1,000 msat; the simulated rail paid it (no money moved): succeeded" in out
     assert (f"You approved this held order ({HISTORY_DENY['words']}; {UNCHECKED['words']}). Paying now.") in out
     assert ("Tell the person, before the rest, every reason the Everyday Rules gave, each on its own line, in these words:\n"
             "The seller's History shows disputes it lost\nThe deal states no refund window (could not be checked)") in out
