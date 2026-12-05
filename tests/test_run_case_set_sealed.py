@@ -325,28 +325,68 @@ class _InformationalPack(_Shelf):
 @unittest.skipUnless(_book_capsulectl() and _has_jevals(),
                      "set CAPSULECTL and CAPSULECTL_PLUGIN_ROOTS (a capsulectl-book plugin), with jevals installed")
 class InformationalPackSealed(_InformationalPack):
+    @staticmethod
+    def disclosures(work):
+        """{digest: agent_input} of the run's sealed bundle."""
+        bundle = json.loads((work / "bundle-wired.json").read_text())
+        return {k: d.get("agent_input") or {} for k, d in bundle["disclosures"].items()}
+
+    def cited_by(self, text, work, case):
+        """The page's "Cited by" line under `case`'s case bundle record: the verdict of each rule that cites it."""
+        (digest,) = [k for k, i in self.disclosures(work).items() if i.get("record_type") == "case_bundle"
+                     and (i.get("statement") or {}).get("case") == f"urn:{case}"]
+        line = re.search(rf"{digest} · case_bundle · checkpointed Cited by: (.*?)(?= [0-9a-f]{{64}} · | Show |$)", text)
+        self.assertIsNotNone(line, f"no Cited by line under {case}'s record")
+        return line.group(1)
+
+    def seed_case_set_rows(self, work, version):
+        """Append this report's calendar rows as the case-set path wrote them before #1044: tagged by the contract_ref,
+        the case set's id and a digest of rows that count the informational rule (so case A read not met, and case C,
+        whose only applying rule is informational, met)."""
+        sys.path.insert(0, str(self.repo / "scripts"))
+        import calendar_rows
+        (set_id,) = [k for k, i in self.disclosures(work).items() if i.get("record_type") == "case_set"]
+        claims = json.loads((work / "result-sealed.json").read_text())["claims"]
+        rows = []
+        for day, case in (("2025-11-03", CASE_A), ("2025-11-04", CASE_B), ("2025-11-05", CASE_C)):
+            mine = [c for c in claims if c["id"].startswith(case + "::")]
+            rows += [(kind, f"{day}T00:00:00Z", st) for kind, _, st in calendar_rows.day_rows(day, {"claims": mine})]
+        self.assertEqual([st["verdict"] for kind, _, st in rows if kind == "case"], ["not_met", "not_met", "met"])
+        digest = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+        tag = f"airline-support-outcomes@{version}+{set_id[:8]}{digest[:8]}"
+        for kind, at, st in rows:
+            extra = ["--judgment", st["judgment"]] if kind == "daily_run" else ["--case-id", st["case"], "--verdict", st["verdict"]]
+            appended = self.json(self.ctl, "book", "record", "append", kind.replace("_", "-"), "--at", at, *extra,
+                                 "--pack", tag, "--profile", "t")
+            self.assertFalse(appended.get("already_recorded"), "the older rows are new rows in the book")
+
     def test_the_page_reads_the_published_contract_and_the_calendar_agrees_with_the_rollup(self):
-        # The book already holds this report's calendar rows as the code before #1044 wrote them: tagged by the
-        # contract_ref alone, and counting the informational rule, so case A read not met.
-        for kind, extra in (("daily-run", ["--judgment", "1 cases judged"]),
-                            ("case", ["--case-id", CASE_A, "--verdict", "not_met"])):
-            self.sh(self.ctl, "book", "record", "append", kind, "--at", "2025-11-03T00:00:00Z", *extra,
-                    "--pack", "airline-support-outcomes@0.1.0", "--profile", "t")
-        texts = {}
-        for version in ("0.1.0", "0.2.0"):
-            with self.subTest(version):
-                log, work, page = self.report(version)
-                digest = hashlib.sha256(self.contract(version).read_bytes()).hexdigest()
-                ref = f"airline-support-outcomes@{version}"
-                self.assertEqual(log["contract"], {"contract_ref": ref, "sha256": digest})
-                build = log["report_build"]
-                self.assertEqual((build["contract_ref"], build["contract_sha256"], build["verdict"]), (ref, digest, "VALID"),
-                                 "capsulectl read the contract the run checked")
-                # Each case once, the old rows left out, and the informational rule set aside as the rollup sets it.
-                self.assertEqual(self.calendar(work), [(CASE_A, "met"), (CASE_B, "not_met"), (CASE_C, "not_evaluable")])
-                claims = {c["id"]: c["verdict"] for c in json.loads((work / "result-sealed.json").read_text())["claims"]}
-                self.assertEqual(claims.get(f"{CASE_A}::{INFORMATIONAL}"), "not_met" if version == "0.1.0" else None)
-                texts[version] = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", self.page_text(page)))
+        texts, seeded = {}, False
+        # 0.1.0 twice: between the runs the book gets the rows the code before #1044 wrote for this case set, so the
+        # second run shows they, and the first run's own rows, never count a case twice. Then 0.2.0, without the rule.
+        for version in ("0.1.0", "0.1.0", "0.2.0"):
+            log, work, page = self.report(version)
+            digest = hashlib.sha256(self.contract(version).read_bytes()).hexdigest()
+            ref = f"airline-support-outcomes@{version}"
+            self.assertEqual(log["contract"], {"contract_ref": ref, "sha256": digest})
+            build = log["report_build"]
+            self.assertEqual((build["contract_ref"], build["contract_sha256"], build["verdict"]), (ref, digest, "VALID"),
+                             "capsulectl read the contract the run checked")
+            # Each case once, older rows left out, and the informational rule set aside as the rollup sets it.
+            self.assertEqual(self.calendar(work), [(CASE_A, "met"), (CASE_B, "not_met"), (CASE_C, "not_evaluable")], version)
+            claims = {c["id"]: c["verdict"] for c in json.loads((work / "result-sealed.json").read_text())["claims"]}
+            self.assertEqual(claims.get(f"{CASE_A}::{INFORMATIONAL}"), "not_met" if version == "0.1.0" else None)
+            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", self.page_text(page)))
+            # Case A's own line on the page: its informational rule shown with its verdict, at 0.1.0 only.
+            cited = self.cited_by(text, work, CASE_A)
+            if version == "0.1.0":
+                self.assertIn("Courteous tone · not met: 1", cited)
+            else:
+                self.assertNotIn("Courteous tone", cited)
+            texts[version] = text
+            if not seeded:
+                self.seed_case_set_rows(work, version)
+                seeded = True
         # The deciding figures of cases A and B are the same with and without the informational rule.
         for version, text in texts.items():
             self.assertIn("1 Resolved · of 3 conversations", text, version)
@@ -358,8 +398,9 @@ class InformationalPackSealed(_InformationalPack):
 
 # Step B (capsule-viewer#1044, the viewer's build step) changes how the page reads case C, a conversation where
 # only an informational rule applied, and adds the calendar legend's sentence. These assertions hold only once
-# step B's page runtime reaches capsulectl; the step B lane sets INFORMATIONAL_PAGE_STEP_B=1, checks them, and
-# adds this class to the run_no_skip lists in .github/workflows/fast.yml and scripts/check.sh.
+# step B's page runtime reaches capsulectl; the step B lane sets INFORMATIONAL_PAGE_STEP_B=1, scopes the
+# informational-only wording to case C's own row once its page draws one (as cited_by scopes case A above), checks
+# them, and adds this class to the run_no_skip lists in .github/workflows/fast.yml and scripts/check.sh.
 @unittest.skipUnless(_book_capsulectl() and _has_jevals() and os.environ.get("INFORMATIONAL_PAGE_STEP_B") == "1",
                      "step B of capsule-viewer#1044: set INFORMATIONAL_PAGE_STEP_B=1 with a capsulectl whose page "
                      "runtime has it, besides CAPSULECTL and CAPSULECTL_PLUGIN_ROOTS")

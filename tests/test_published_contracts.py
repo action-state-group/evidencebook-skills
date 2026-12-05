@@ -271,14 +271,51 @@ class Handoff(unittest.TestCase):
             "a duplicate": (None, b'{"id": "pack", "version": "1.0.0", "requirements": [{"id": "a", "tier": "must_have"}, {"id": "a", "tier": "must_have"}]}',
                             "listed twice"),
             "another ref": (None, b'{"id": "pack", "version": "2.0.0", "requirements": []}', "holds pack@2.0.0, not pack@1.0.0"),
-            "not JSON": (None, b"{", "is not JSON"),
+            "not JSON": (None, b"{", "is not strict UTF-8 JSON"),
             "no requirements": (None, b'{"id": "pack", "version": "1.0.0"}', "no requirements list"),
+            "a version that is a number": (None, b'{"id": "pack", "version": 1.0, "requirements": []}', "not pack@1.0.0"),
+            "NaN": (None, b'{"id": "pack", "version": "1.0.0", "requirements": [{"id": "a", "tier": "must_have", "x": NaN}, {"id": "b", "tier": "must_have"}]}',
+                    "NaN is not a JSON value"),
+            "not UTF-8": (None, b'{"id": "pack", "version": "1.0.0", "requirements": [], "s": "\xff"}', "not strict UTF-8 JSON"),
         }
         for name, (tiers, raw, message) in cases.items():
             with self.subTest(name):
                 self.publish(tiers or {}, raw=raw)
                 with self.assertRaisesRegex(pc.PublishedContractError, message):
                     self.handoff(self.spec())
+
+    def test_a_compiled_pack_that_could_be_read_two_ways_is_refused(self):
+        spec = self.spec(informational=("b",))
+        spec["clauses"].append({"id": "b"})  # an informational clause, then the same id unmarked
+        with self.assertRaisesRegex(pc.PublishedContractError, "lists b more than once"):
+            self.handoff(spec)
+        spec = self.spec()
+        spec["clauses"][0]["requirement_tier"] = "nice_to_have"
+        with self.assertRaisesRegex(pc.PublishedContractError, "gives a a requirement_tier that is not one of"):
+            self.handoff(spec)
+
+    def test_a_contract_file_that_links_outside_the_contracts_folder_is_refused(self):
+        outside = self.dir / "private.json"
+        outside.write_text(json.dumps({"id": "pack", "version": "1.0.0", "requirements": [
+            {"id": "a", "tier": "must_have"}, {"id": "b", "tier": "must_have"}]}))
+        path = pc.published_path("pack", "1.0.0", self.root)
+        path.parent.mkdir(parents=True)
+        path.symlink_to(outside)
+        with self.assertRaisesRegex(pc.PublishedContractError, "is not a regular file inside"):
+            self.handoff(self.spec())
+        path.unlink()
+        path.symlink_to(self.dir / "absent.json")  # a dangling link is refused too, never read as unpublished
+        with self.assertRaisesRegex(pc.PublishedContractError, "is not a regular file inside"):
+            self.handoff(self.spec())
+
+    def test_each_call_writes_a_snapshot_of_its_own_and_a_write_failure_is_a_refusal(self):
+        self.publish({"a": "must_have", "b": "must_have"})
+        first, second = self.handoff(self.spec())["args"][1], self.handoff(self.spec())["args"][1]
+        self.assertNotEqual(first, second)
+        blocked = self.dir / "a-file"
+        blocked.write_text("")
+        with self.assertRaisesRegex(pc.PublishedContractError, "cannot write the contract's snapshot"):
+            pc.handoff(self.spec(), self.ctl, blocked / "run", self.root)
 
     def test_a_capsulectl_without_contract_builds_untiered_or_is_refused_when_a_rule_is_informational(self):
         old = self.capsulectl("Flags:\n      --charts string\n      --contract-digest string\n", name="old")

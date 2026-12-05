@@ -382,9 +382,12 @@ except jev_judge.JudgeError as e:
   CONTRACT_JSON=$(python3 "$REPO/scripts/published_contracts.py" handoff --spec "$SPEC" --capsulectl "$CAPSULECTL" \
     --snapshot-dir "$WORK") \
     || { echo "report.sh: the page cannot be built with the pack's contract (above); nothing was judged" >&2; exit 2; }
-  CONTRACT_ARGS=()
-  while IFS= read -r arg; do CONTRACT_ARGS+=("$arg"); done < <(jq -r '.args[]' <<<"$CONTRACT_JSON")
-  CONTRACT_NOTICE=$(jq -r '.notice // empty' <<<"$CONTRACT_JSON")
+  # Each value read on its own, as a whole (a path may hold any character), and a failed read stops the run.
+  CONTRACT_FILE=$(jq -er 'if (.args | length) == 0 then "" else .args[1] end' <<<"$CONTRACT_JSON") \
+    || fail "could not read the contract handoff (above); nothing was judged"
+  CONTRACT_DIGEST=$(jq -er '.sha256 // ""' <<<"$CONTRACT_JSON") || fail "could not read the contract handoff; nothing was judged"
+  CONTRACT_NOTICE=$(jq -er '.notice // ""' <<<"$CONTRACT_JSON") || fail "could not read the contract handoff; nothing was judged"
+  if [[ -n "$CONTRACT_FILE" ]]; then CONTRACT_ARGS=(--contract "$CONTRACT_FILE" --contract-digest "$CONTRACT_DIGEST"); fi
   if [[ -n "$CONTRACT_NOTICE" ]]; then echo "report.sh: $CONTRACT_NOTICE" >&2; fi
   # Which way the range is reported, settled before anything is judged or sealed, so a report that cannot be
   # built is refused before a judge is paid. A store that cannot be read stops here, never read as no shelf.

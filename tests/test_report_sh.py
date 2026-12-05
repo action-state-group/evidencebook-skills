@@ -421,6 +421,17 @@ class ReportShJudgedPath(unittest.TestCase):
             self.assertEqual(snapshot.read_bytes(), source.read_bytes())
             self.assertTrue(snapshot.is_relative_to((self.tmp / "work").resolve()), "a snapshot in the run directory")
 
+    def test_the_contract_flags_survive_a_work_folder_whose_path_holds_a_newline(self):
+        self.pack()
+        source = self.publish("airline-support-outcomes@9", {"c1": "must_have"})
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", work=self.tmp / "wo\nrk")
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        (argv,) = self.builds()
+        snapshot = argv[argv.index("--contract") + 1]
+        self.assertIn("wo\nrk", snapshot)
+        self.assertEqual(pathlib.Path(snapshot).read_bytes(), source.read_bytes())
+        self.assertEqual(argv[argv.index("--contract-digest") + 1], hashlib.sha256(source.read_bytes()).hexdigest())
+
     def test_a_pack_with_no_published_contract_builds_untiered_as_before(self):
         self.pack()
         proc = self.run_report("--date", "2026-10-01", days="2026-10-01")
