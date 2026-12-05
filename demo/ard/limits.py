@@ -46,6 +46,9 @@ DECLARED = "declared, not measured"
 #: order on its own. The engine sets one on every failing finding and on an unevaluated one only where it moved the
 #: decision; the demo never decides it from a rule's id.
 DISPOSITIONS = ("ask", "deny")
+# the rules answered, but in a form the demo cannot act on: the order stops here, and the person reads first that nothing
+# was paid. Never "not checked", which since #783 means a finding that could not be checked (Sherlock2 on PR #909)
+UNUSABLE = "Nothing was paid: your rules' answer could not be used \u2014 "
 
 
 #: The record a confirmed spending limit is sealed as, in the buyer's own book (:func:`seal`).
@@ -200,8 +203,7 @@ def _words(finding: dict) -> str:
     a rules finding. Output without them is not a check this demo can show, so it is refused, never worded here."""
     words = finding.get("words")
     if not isinstance(words, str) or not words.strip():
-        raise LimitError(f"your rules were not checked: capsulectl gave no words for rule {finding.get('id') or '?'} "
-                         "(its deal check is too old); nothing was paid")
+        raise LimitError(UNUSABLE + f"capsulectl gave no words for rule {finding.get('id') or '?'} (its deal check is too old).")
     return words
 
 
@@ -242,14 +244,11 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     for f in findings:
         disposition = f.get("disposition")
         if disposition is not None and disposition not in DISPOSITIONS:
-            raise LimitError(f"your rules were not checked: rule {f.get('id') or '?'} has an unknown disposition "
-                             f"{disposition!r}; nothing was paid")
+            raise LimitError(UNUSABLE + f"rule {f.get('id') or '?'} has an unknown disposition {disposition!r}.")
         if disposition == "deny" and not history_alone:
-            raise LimitError(f"your rules were not checked: rule {f.get('id') or '?'} refuses this order, yet the "
-                             "check asked for your OK; nothing was paid")
+            raise LimitError(UNUSABLE + f"rule {f.get('id') or '?'} refuses this order, yet the check asked for your OK.")
     if rules.get("verdict") == "deny" and not history_alone:  # a deny is never asked about unless History alone caused it
-        raise LimitError("your rules were not checked: the rules refuse this order, yet the check asked for your OK; "
-                         "nothing was paid")
+        raise LimitError(UNUSABLE + "the rules refuse this order, yet the check asked for your OK.")
     if rules.get("verdict") != "escalate" and not history_alone:
         return None  # a pause for another reason (evidencebook-skills#904): the payment question, with the card
     # which findings hold the order is capsule-engine's to say (each finding's disposition, capsule-engine#347), and how
@@ -259,12 +258,11 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     for f in findings:
         failed = f.get("verdict") == "fail"
         if failed and f.get("disposition") is None:  # a failing finding always moved the decision, so it says how
-            raise LimitError(f"your rules were not checked: rule {f.get('id') or '?'} has no ask or deny the order "
-                             "can be held on (an older capsule-engine); nothing was paid")
+            raise LimitError(UNUSABLE + f"rule {f.get('id') or '?'} has no ask or deny (an older capsule-engine).")
         if failed or (f.get("verdict") == "not_evaluable" and f.get("reason") != DECLARED):
             held.append(f)  # an unevaluated one is never dropped and never read as passed (Sherlock2 on #783)
     if not held:
-        raise LimitError("your rules were not checked: the rules held the order but named no rule; nothing was paid")
+        raise LimitError(UNUSABLE + "the rules held the order but named no rule.")
     # one line per failing sentence (two rules on one check can fail with the same words), and one per finding that could
     # not be checked, even when two say the same: each is a check that was not made (Sherlock2 on #783: its own line)
     failing = list(dict.fromkeys(_words(f) for f in held if f.get("verdict") == "fail"))
