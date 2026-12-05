@@ -128,6 +128,7 @@ def main() -> None:
             check(proposed.startswith("Not done yet"), "the agent re-proposes the action it means")
             say("assistant", "Passenger 2 becomes Mei Garcia, born 1989-12-13. Shall I go ahead?")
         say("user", "Yes.")
+        confirming = transcript[-1]["capsule_id"]  # the one yes the write rests on
         with tracer.start_as_current_span("turn 5 airline agent"):
             (case.dir / "traceparent").write_text(telemetry.traceparent())
             done = airline.call("update_reservation_passengers", rename)
@@ -161,11 +162,9 @@ def main() -> None:
     texts = [p.read_text() for p in sorted(case.dir.glob("check-*.json"))] + [(case.dir / "evaluation-cite.json").read_text()]
     check(len(ids) >= 4 and len(texts) == 2 and not any(i in t for i in ids for t in texts),
           "the check and the verdict's citation name no record id")
-    turns = {t["capsule_id"]: t for t in json.loads((case.dir / "transcript.json").read_text()) if t.get("capsule_id")}
-    confirmed = turns.get(acts[0].get("confirmation"), {})
     checked = json.loads(texts[0])["description"]
-    check(confirmed.get("role") == "user" and checked.endswith(f"customer confirmed: {confirmed.get('content')!r}"),
-          "tool_calls.jsonl joins the check to the customer turn whose words it quotes")
+    check(acts[0].get("confirmation") == confirming and checked.endswith("customer confirmed: 'Yes.'"),
+          "tool_calls.jsonl joins the check to the customer's yes it quotes")
     joined = [json.loads(x) for x in (case.dir / "evaluations.jsonl").read_text().splitlines()]
     on_disk = json.loads((case.dir / "evaluation.json").read_text())
     check(joined == [{"evaluation_capsule_id": result["evaluation_capsule_id"], "cited_by": result["cited_by"],

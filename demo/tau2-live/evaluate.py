@@ -149,11 +149,19 @@ def evaluate(store: records.Store, case_dir: Path, judge_cmd: str, judge_model_i
     cited = store.run("deal", "note", "--deal", case.deal_id, "--kind", "evidence", "--input", str(cite), profile=case.book)
     result = {"evaluation_capsule_id": capsule_id, "checks": checks, "criteria": request["payload"]["criteria"],
               "judge_model_id": judge_model_id, "cited_by": cited.get("capsule_id")}
-    (case_dir / "evaluation.json").write_text(json.dumps(result, indent=1))
-    with (case_dir / "evaluations.jsonl").open("a") as log:  # a re-evaluation keeps each earlier pairing
-        log.write(json.dumps({"evaluation_capsule_id": capsule_id, "cited_by": result["cited_by"],
-                              "judge_model_id": judge_model_id}) + "\n")
+    save(case_dir, result)
     return result
+
+
+def save(case_dir: Path, result: dict) -> None:
+    """Add the verdict-to-citation pairing to ``evaluations.jsonl``, then write ``evaluation.json``.
+
+    The history line goes first: every pairing ``evaluation.json`` has held is then in the history,
+    so a re-evaluation (or a retry after a failed write) never overwrites the only copy of one."""
+    with (case_dir / "evaluations.jsonl").open("a") as log:
+        log.write(json.dumps({"evaluation_capsule_id": result["evaluation_capsule_id"], "cited_by": result["cited_by"],
+                              "judge_model_id": result["judge_model_id"]}) + "\n")
+    (case_dir / "evaluation.json").write_text(json.dumps(result, indent=1))
 
 
 def main() -> None:

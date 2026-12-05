@@ -419,3 +419,22 @@ def test_a_write_that_stops_after_the_check_still_joins_its_confirmation(tmp_pat
     check = entry["check"]
     assert (check["check_id"] if isinstance(check, dict) else check) == "check-1"
     assert ("error" in entry) is (verdict == "pass")
+
+
+def test_every_pairing_evaluation_json_held_is_in_the_history(tmp_path, monkeypatch):
+    # The citation names no verdict id (#911): evaluations.jsonl is the join, written before evaluation.json, so a
+    # failed history write leaves the earlier evaluation.json (already in the history) in place.
+    first = {"evaluation_capsule_id": "verdict-1", "cited_by": "cite-1", "judge_model_id": "m"}
+    evaluate.save(tmp_path, first)
+    second = dict(first, evaluation_capsule_id="verdict-2", cited_by="cite-2")
+    real_open = Path.open
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: (_ for _ in ()).throw(OSError("disk full"))
+                        if self.name == "evaluations.jsonl" else real_open(self, *a, **k))
+    with pytest.raises(OSError):
+        evaluate.save(tmp_path, second)
+    assert json.loads((tmp_path / "evaluation.json").read_text())["cited_by"] == "cite-1"
+    monkeypatch.undo()
+    evaluate.save(tmp_path, second)
+    history = [json.loads(x) for x in (tmp_path / "evaluations.jsonl").read_text().splitlines()]
+    assert [h["cited_by"] for h in history] == ["cite-1", "cite-2"]
+    assert json.loads((tmp_path / "evaluation.json").read_text())["cited_by"] == "cite-2"
