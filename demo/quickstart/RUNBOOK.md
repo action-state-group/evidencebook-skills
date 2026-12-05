@@ -34,7 +34,7 @@ and it takes the current `main` of this repository. If a step fails on a
 release newer than the one this page was last run on, say so in an issue on
 this repository instead of trying an older release by hand.
 
-Status: run by hand on 2026-12-05 with the mock judge, on a pre-release build of capsulectl v0.1.5 (capsule-cli 10f1f56d, evidencebook 50bb9636, capsule-viewer 2cf14748), not yet on the release: step 1's set-up in a fresh `HOME` with the release download swapped for that build, then steps 2 to 9 as written, with a model session as step 9's rater. Every line the steps show matches the screen, all four pages verify, and the page text steps 7, 8 and 10 quote is on the pages. A record of what was run, not a pin: the page installs whatever is latest when you run it.
+Status: run by hand on released capsulectl v0.1.5 (core 4df4eb9f, book plugin 575f8dd1, pages by capsule-viewer 0.31.0) on 2026-12-05 with the mock judge: step 1 from a fresh `HOME` with `QUICKSTART_REF` set to this page's commit, then from its second entry point without it (it moved the checkout back to `main` and installed nothing) and with it again, then steps 2 to 9 as written, with a model session as step 9's rater. Every line the steps show matches the screen, all four pages verify, and the page text steps 7, 8 and 10 quote is on the pages. A record of what was run, not a pin: the page installs whatever is latest when you run it.
 
 ## 1. Set up, once
 
@@ -186,8 +186,8 @@ input tokens in all. Jev's
 price per token is not published (OpenRouter lists `typesafe/jev-router` with a
 variable price), so no dollar figure is stated here, and `run_case_set.py`
 does not record what each call cost: read the spend from your Jev or OpenRouter
-account. For scale, the mock run took from 54 seconds to 1 minute 41 seconds
-for the airline month on the machines this page was run on, and about 4
+account. For scale, the mock run took from 45 seconds to 1 minute 41 seconds
+for the airline month on the machines this page was run on, and from 2 to 4
 minutes for the EU month. Do not start a real run before you have accepted
 its cost.
 
