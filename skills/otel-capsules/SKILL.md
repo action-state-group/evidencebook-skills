@@ -266,9 +266,10 @@ script, in option 2), so the test leaves no checkpoint at a witness. Then read t
 record, the same checks the matching quickstart ends with
 (capsule-examples `otel/checks.py` and the option's `quickstart.py`). Put them in a test or a script in the
 app, so the user can run them again. `block_problems`, which checks a record's correlation block as
-capsule-emit's own readers do, is in capsule-emit after 0.18.0 (on main since commit `9f98d02`,
-[capsule-emit#590](https://github.com/action-state-group/capsule-emit/pull/590)); with 0.18.0 the snippet
-checks only that a block that is there is a JSON object.
+capsule-emit's own readers do, is in capsule-emit after the 0.18.0 release (on main since commit `9f98d02`,
+[capsule-emit#590](https://github.com/action-state-group/capsule-emit/pull/590)); with the 0.18.0 release,
+which lacks it, the snippet checks only that a block that is there is a JSON object. A build from main can
+still report version 0.18.0: the path it takes depends on whether `block_problems` is there.
 
 ```python
 import hashlib
@@ -295,7 +296,7 @@ for record in records:
     compute = record["model_attestation"]["compute_attestation"]
     block = compute.get(OTEL_BLOCK_KEY)
     # Records tied to a span carry the block; a who/can/did/audit composition does not.
-    # A block that is there, even as JSON null, must be one a producer could have sealed.
+    # A block that is there, even as JSON null, must pass block_problems above.
     if OTEL_BLOCK_KEY in compute and (problems := block_problems(block)):
         raise SystemExit(f"{record['capsule_id']}: malformed {OTEL_BLOCK_KEY} block: {problems}")
     # block["trace_id"] and block["span_id"] are SHA-256 digests of the hex ids:

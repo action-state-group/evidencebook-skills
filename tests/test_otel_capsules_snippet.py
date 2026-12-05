@@ -10,6 +10,8 @@ hands it) and one without (0.18.0). Runs against the real library, main and 0.18
 
     python3 -m unittest tests.test_otel_capsules_snippet
 """
+import importlib.abc
+import importlib.util
 import pathlib
 import re
 import sys
@@ -20,17 +22,32 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "otel-capsules" / "SKILL.md"
 KEY = "org.agentactioncapsule.otel"
 
-STEP4 = re.compile(r"^## Step 4: .*?^```python\n(.*?)^```", re.M | re.S)
+STEP4 = re.compile(r"^## Step 4: .*?(?=^## )", re.M | re.S)
+PYTHON = re.compile(r"^```python\n(.*?)^```", re.M | re.S)
 
 VALID = {"trace_id": "a" * 64, "span_id": "b" * 64}
 ABSENT = object()
 
 
 def step4_snippet():
-    match = STEP4.search(SKILL.read_text())
+    section = STEP4.search(SKILL.read_text())
+    match = PYTHON.search(section.group(0)) if section else None
     if match is None:
         raise AssertionError("SKILL.md has no python block in step 4")
     return match.group(1)
+
+
+class FailingInit(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """Finds one module whose initialization raises the given error."""
+
+    def __init__(self, name, error):
+        self.name, self.error = name, error
+
+    def find_spec(self, fullname, path=None, target=None):
+        return importlib.util.spec_from_loader(fullname, self) if fullname == self.name else None
+
+    def exec_module(self, module):
+        raise self.error
 
 
 def record(block):
@@ -41,8 +58,8 @@ def record(block):
 class Snippet(unittest.TestCase):
     def run_snippet(self, block, problems=None, block_module_error=None):
         """Run the snippet on one record. problems is the stub block_problems's answer, or None for 0.18.0's
-        module, which has no block_problems; block_module_error makes importing capsule_emit.otel.block
-        fail."""
+        module, which has no block_problems; block_module_error is raised while capsule_emit.otel.block
+        initializes, as a missing dependency of that module would be."""
         self.calls = []
         records = [record(block)]
 
@@ -57,8 +74,8 @@ class Snippet(unittest.TestCase):
                 self.calls.append(b)
                 return list(problems)
             block_mod.block_problems = block_problems
-        otel = mod("capsule_emit.otel", OTEL_BLOCK_KEY=KEY, block=block_mod)
-        root = mod("capsule_emit", otel=otel)
+        otel = mod("capsule_emit.otel", OTEL_BLOCK_KEY=KEY, block=block_mod, __path__=[])
+        root = mod("capsule_emit", otel=otel, __path__=[])
         modules = {
             "capsule_emit": root,
             "capsule_emit.otel": otel,
@@ -69,14 +86,20 @@ class Snippet(unittest.TestCase):
                 "capsule_emit.verification",
                 verify_capsule=lambda r: types.SimpleNamespace(ok=True, findings=[])),
         }
+        finder = None
         if block_module_error is not None:
-            modules["capsule_emit.otel.block"] = None  # importing it raises ImportError
-            del otel.block
-        saved = {name: sys.modules.get(name, ABSENT) for name in modules}
+            del modules["capsule_emit.otel.block"], otel.block
+            finder = FailingInit("capsule_emit.otel.block", block_module_error)
+            sys.meta_path.insert(0, finder)
+        names = list(modules) + ["capsule_emit.otel.block"]
+        saved = {name: sys.modules.get(name, ABSENT) for name in names}
+        sys.modules.pop("capsule_emit.otel.block", None)
         sys.modules.update(modules)
         try:
             exec(step4_snippet(), {"LEDGER": "ledger", "EXPECTED": 1, "__name__": "step4"})
         finally:
+            if finder is not None:
+                sys.meta_path.remove(finder)
             for name, old in saved.items():
                 if old is ABSENT:
                     sys.modules.pop(name, None)
@@ -108,8 +131,10 @@ class Snippet(unittest.TestCase):
         self.assertIn("trace_flags_malformed", str(caught.exception))
 
     def test_a_broken_block_module_is_not_masked(self):
-        with self.assertRaises(ImportError):
-            self.run_snippet(VALID, problems=[], block_module_error=True)
+        error = ImportError("No module named 'a_dependency'", name="a_dependency")
+        with self.assertRaises(ImportError) as caught:
+            self.run_snippet(VALID, problems=[], block_module_error=error)
+        self.assertIs(caught.exception, error)
 
     # capsule-emit 0.18.0: no block_problems, so only the block's type is checked.
 
