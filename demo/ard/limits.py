@@ -200,8 +200,8 @@ def _words(finding: dict) -> str:
     a rules finding. Output without them is not a check this demo can show, so it is refused, never worded here."""
     words = finding.get("words")
     if not isinstance(words, str) or not words.strip():
-        raise LimitError(f"your spending limit was not checked: capsulectl did not say rule {finding.get('id') or '?'} in "
-                         "words (its deal check is too old); nothing was paid")
+        raise LimitError(f"your rules were not checked: capsulectl gave no words for rule {finding.get('id') or '?'} "
+                         "(its deal check is too old); nothing was paid")
     return words
 
 
@@ -242,13 +242,13 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     for f in findings:
         disposition = f.get("disposition")
         if disposition is not None and disposition not in DISPOSITIONS:
-            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has an unknown disposition "
+            raise LimitError(f"your rules were not checked: rule {f.get('id') or '?'} has an unknown disposition "
                              f"{disposition!r}; nothing was paid")
         if disposition == "deny" and not history_alone:
-            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} refuses this order, yet the "
+            raise LimitError(f"your rules were not checked: rule {f.get('id') or '?'} refuses this order, yet the "
                              "check asked for your OK; nothing was paid")
     if rules.get("verdict") == "deny" and not history_alone:  # a deny is never asked about unless History alone caused it
-        raise LimitError("your spending limit was not checked: the rules refuse this order, yet the check asked for your OK; "
+        raise LimitError("your rules were not checked: the rules refuse this order, yet the check asked for your OK; "
                          "nothing was paid")
     if rules.get("verdict") != "escalate" and not history_alone:
         return None  # a pause for another reason (evidencebook-skills#904): the payment question, with the card
@@ -259,12 +259,12 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     for f in findings:
         failed = f.get("verdict") == "fail"
         if failed and f.get("disposition") is None:  # a failing finding always moved the decision, so it says how
-            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has no ask or deny the order "
+            raise LimitError(f"your rules were not checked: rule {f.get('id') or '?'} has no ask or deny the order "
                              "can be held on (an older capsule-engine); nothing was paid")
         if failed or (f.get("verdict") == "not_evaluable" and f.get("reason") != DECLARED):
             held.append(f)  # an unevaluated one is never dropped and never read as passed (Sherlock2 on #783)
     if not held:
-        raise LimitError("your spending limit was not checked: the rules held the order but named no rule; nothing was paid")
+        raise LimitError("your rules were not checked: the rules held the order but named no rule; nothing was paid")
     # one line per failing sentence (two rules on one check can fail with the same words), and one per finding that could
     # not be checked, even when two say the same: each is a check that was not made (Sherlock2 on #783: its own line)
     failing = list(dict.fromkeys(_words(f) for f in held if f.get("verdict") == "fail"))
