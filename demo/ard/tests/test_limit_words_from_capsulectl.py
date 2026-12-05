@@ -81,7 +81,7 @@ def test_a_history_only_deny_is_a_pause_with_capsulectls_words():
     held = limits.read(check(HISTORY_DENY, verdict="deny", alone=True), BOTH)
     assert held.reasons == [HISTORY_DENY["words"]] and not held.over_limit and held.limits == {}
     # the same deny without alone_deny is not a pause the demo shows: refused, nothing paid
-    with pytest.raises(limits.LimitError, match="no ask or deny the order can be held on"):
+    with pytest.raises(limits.LimitError, match="refuses this order, yet the check asked for your OK"):
         limits.read(check(HISTORY_DENY, verdict="escalate"), BOTH)
 
 
@@ -92,6 +92,8 @@ def test_a_history_only_deny_is_a_pause_with_capsulectls_words():
     ("a failing finding with another disposition", check({**NEW_MERCHANT, "disposition": "maybe"})),
     ("an unknown disposition on an unchecked finding", check({**UNCHECKED, "disposition": "later"})),
     ("a deny on a pause that is not History alone", check({**NEW_MERCHANT, "disposition": "deny"})),
+    ("an unchecked finding that denies on a pause that is not History alone",
+     check(NEW_MERCHANT, {**UNCHECKED, "disposition": "deny"})),
     ("the mixed pause: one ask, a failing limit with words and no disposition",
      check(NEW_MERCHANT, without(WEEK_OVER, "disposition"))),
     ("a pause that names no rule", check()),
@@ -138,8 +140,9 @@ def _pay(monkeypatch, result):
 
 
 @pytest.mark.parametrize("bad", [check(without(NEW_MERCHANT, "words")), check(without(WEEK_OVER, "disposition")),
-                                 check(NEW_MERCHANT, without(WEEK_OVER, "disposition"))],
-                         ids=["no words", "a failing limit with no disposition", "the mixed pause"])
+                                 check(NEW_MERCHANT, without(WEEK_OVER, "disposition")),
+                                 check(NEW_MERCHANT, {**UNCHECKED, "disposition": "deny"})],
+                         ids=["no words", "a failing limit with no disposition", "the mixed pause", "an unchecked deny"])
 def test_malformed_output_stops_before_the_question_and_any_payment(monkeypatch, bad):
     questions = []
     monkeypatch.setattr(buyer, "question", lambda *a, **k: questions.append(a) or pytest.fail("the question was built"))
