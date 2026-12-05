@@ -15,14 +15,15 @@ the engine alone, and the ruleset's digest is the pack's with or without it. So 
 caps finding's ``limit``, which :func:`read` holds to her figure, refusing an order whose findings carry another.
 
 A failing caps finding on a person-set limit holds the order for the person's OK (Steven, ops u325, 2026-10-12), and
-so does any other failing ASK rule: one ask that lists every reason, each in the rule's own words (Sherlock2,
-2026-11-23, rules doc section 4.5). This module reads the check's sealed findings into those reasons; the question is
-:func:`screens.hold_question`."""
+so does any other rule that asks: one ask that lists every reason (Steven, 2026-11-23, evidencebook-skills#270 item 3).
+Which findings hold the order is capsule-engine's to say (each finding's ``disposition``, capsule-engine#347) and how
+each reads is capsulectl's (``deal check``'s ``words``, evidencebook#1241): this module reads them, keeps no wording or
+rule list of its own, and refuses output that lacks them (Sherlock2's ruling (A) on evidencebook-skills#783). The
+question is :func:`screens.hold_question`."""
 from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,9 +42,10 @@ PER_ORDER, WEEKLY = "per_order", "weekly"
 PERIODS = (PER_ORDER, WEEKLY)
 #: A finding the ruleset declares and the checker does not measure: never a reason.
 DECLARED = "declared, not measured"
-#: The rules whose disposition is ASK (Everyday Rules 27 v0.2): a failing one holds the order. Rules 1 to 4 are DO (a
-#: failing one only withholds an allowance) and 23 to 25 are NEVER (capsulectl refuses those; nothing is asked).
-ASK_RULES = frozenset(range(5, 23)) | {26, 27}
+#: A finding's effective disposition (capsule-engine ``guard check``, capsule-engine#347): what its result did to the
+#: order on its own. The engine sets one on every failing finding and on an unevaluated one only where it moved the
+#: decision; the demo never decides it from a rule's id.
+DISPOSITIONS = ("ask", "deny")
 
 
 #: The record a confirmed spending limit is sealed as, in the buyer's own book (:func:`seal`).
@@ -169,22 +171,19 @@ def unpin(maya: pt.Party) -> None:
 
 
 def refusal(check: dict) -> list[str]:
-    """Why the rules refused a check (its verdict ``deny``): each failing rule in its own words."""
-    findings = (check.get("rules") or {}).get("findings") or []
-    out = [words(f) for f in findings if f.get("verdict") == "fail"]
+    """Why the rules refused a check (its verdict ``deny``): each failing finding in capsulectl's words (``deal check``
+    prints ``words`` on each finding, evidencebook#1241). A failing finding without them is not worded here: the check's
+    output is refused instead (nothing is paid either way)."""
+    out = [_words(f) for f in _findings(check) if f.get("verdict") == "fail"]
     return list(dict.fromkeys(out)) or ["the Everyday Rules refused it"]
 
 
 @dataclass
 class Held:
-    """What the rules said about an order, read from the check's sealed rules block."""
-    reasons: list[str] = field(default_factory=list)  # every failing ASK rule, in the rule's own words
+    """What the rules said about an order, read from the check's rules block as capsulectl printed it."""
+    reasons: list[str] = field(default_factory=list)  # every finding that holds it, in capsulectl's words
     limits: dict = field(default_factory=dict)  # each failing caps finding's (limit, value): "weekly", "per_order"
-
-    @property
-    def over_limit(self) -> bool:
-        """Every reason is a spending limit: the question shows the limit's figures."""
-        return bool(self.limits) and len(self.limits) == len(self.reasons)
+    over_limit: bool = False  # every finding that holds it is a spending limit: the question shows the limit's figures
 
 
 def _period(finding: dict) -> str:
@@ -192,25 +191,25 @@ def _period(finding: dict) -> str:
     return fid.rsplit("#", 1)[1] if str(finding.get("check", "")).startswith("caps/") and "#" in fid else ""
 
 
-def _is_ask(finding: dict) -> bool:
-    m = re.match(r"r(\d{2})", str(finding.get("id", "")))
-    return str(finding.get("check", "")).startswith("caps/") or (bool(m) and int(m.group(1)) in ASK_RULES)
+def _findings(check: dict) -> list[dict]:
+    return (check.get("rules") or {}).get("findings") or []
 
 
-def words(finding: dict) -> str:
-    """The rule's own words for the person: the engine's reason without a trailing parenthetical about how it looked
-    (Sherlock2, 2026-11-23); a caps finding reads as its figures (Sherlock2 on evidencebook-skills#270); any other
-    amount with commas and its unit."""
-    limit, value = finding.get("limit"), finding.get("value")
-    if isinstance(limit, int) and isinstance(value, int):
-        period = CAPS_PERIODS.get(_period(finding), "")
-        if period == WEEKLY:
-            return f"over your 7-day limit: {value:,} msat with this order, limit {limit:,} msat"
-        if period == PER_ORDER:
-            return f"over your per-order limit: this order {value:,} msat, limit {limit:,} msat"
-    words = re.sub(r"\s*\([^)]*\)$", "", str(finding.get("reason") or finding.get("id", "")))
-    # an amount in the engine's words reads with commas and its unit, never a bare figure (Steven, #272 item 1)
-    return re.sub(r"(?<![\w.,])(\d{4,})(?![\w.,])", lambda m: f"{int(m.group(1)):,} msat", words)
+def _words(finding: dict) -> str:
+    """capsulectl's words for ``finding`` (``deal check``'s per-finding ``words``, evidencebook#1241): the one wording of
+    a rules finding. Output without them is not a check this demo can show, so it is refused, never worded here."""
+    words = finding.get("words")
+    if not isinstance(words, str) or not words.strip():
+        raise LimitError(f"your spending limit was not checked: capsulectl did not say rule {finding.get('id') or '?'} in "
+                         "words (its deal check is too old); nothing was paid")
+    return words
+
+
+def _history_alone(check: dict) -> bool:
+    """A deny the counterparty's History alone caused, which capsulectl asks about (``pause``) and never refuses
+    (``received_history.alone_deny``, evidencebook ``effectiveRulesVerdict``)."""
+    rules = check.get("rules") or {}
+    return rules.get("verdict") == "deny" and (rules.get("received_history") or {}).get("alone_deny") is True
 
 
 def read(check: dict, limits: Limits | None) -> Held | None:
@@ -235,14 +234,33 @@ def read(check: dict, limits: Limits | None) -> Held | None:
                          "nothing was paid")
     # what the check acts on: capsulectl pauses on an escalation, and on a deny the counterparty's History alone
     # caused, which never refuses on its own (it asks); any other deny is refused before this (buyer.open_and_pay)
-    if check.get("verdict") != "pause" or rules.get("verdict") not in ("escalate", "deny"):
+    history_alone = _history_alone(check)
+    if check.get("verdict") != "pause" or not (rules.get("verdict") == "escalate" or history_alone):
         return None
-    asking = [f for f in findings if f.get("verdict") == "fail" and _is_ask(f)]
-    unchecked = [f for f in findings if f.get("verdict") == "not_evaluable" and f.get("reason") != DECLARED]
-    reasons = list(dict.fromkeys([words(f) for f in asking] + [words(f) + " (could not be checked)" for f in unchecked]))
-    held = Held(reasons=reasons or ["the Everyday Rules asked for your OK"])
-    for f in asking:
+    # which findings hold the order is capsule-engine's to say (each finding's disposition, capsule-engine#347), and how
+    # each reads is capsulectl's (its words, evidencebook#1241): output without either is refused before the question,
+    # so a hold never reads as an ordinary payment and nothing is paid on it
+    held: list[dict] = []
+    for f in findings:
+        disposition = f.get("disposition")
+        if f.get("verdict") == "fail":
+            # a failing finding always moved the decision: one that does not say how is not a check to act on
+            if disposition not in DISPOSITIONS or (disposition == "deny" and not history_alone):
+                raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} failed with no ask or deny "
+                                 "the order can be held on (an older capsule-engine); nothing was paid")
+            held.append(f)
+        elif f.get("verdict") == "not_evaluable" and f.get("reason") != DECLARED:
+            if disposition is not None and disposition not in DISPOSITIONS:
+                raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has an unknown disposition "
+                                 f"{disposition!r}; nothing was paid")
+            held.append(f)  # never dropped and never read as passed (Sherlock2 on #783): shown as not checked
+    if not held:
+        raise LimitError("your spending limit was not checked: the rules held the order but named no rule; nothing was paid")
+    out = Held(reasons=list(dict.fromkeys(_words(f) for f in held)))
+    for f in held:
         period = CAPS_PERIODS.get(_period(f), "")
-        if period and limits.get(period) is not None and isinstance(f.get("limit"), int) and isinstance(f.get("value"), int):
-            held.limits[period] = (f["limit"], f["value"])
-    return held
+        if f.get("verdict") == "fail" and period and limits.get(period) is not None and isinstance(f.get("limit"), int) \
+                and isinstance(f.get("value"), int):
+            out.limits[period] = (f["limit"], f["value"])
+    out.over_limit = bool(out.limits) and len(out.limits) == len(held)
+    return out
