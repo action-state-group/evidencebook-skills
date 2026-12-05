@@ -35,8 +35,10 @@ both agents), and reported at two disclosure levels whose bundles both verify. T
   tool name for an act, `message` for a turn), set by capsule-emit's `stamp_capsule_reference`.
   With capsule-emit 0.18.0, which has no `stamp_capsule_reference`, it is `aac.capsule_id`, set
   by `stamp_reverse_join`, as in the recorded sample. No span carries the profile's `decision`:
-  the policy check says `pass`, which is not one of the profile's verdicts. The record stays in the book. Spans also carry plain attributes such
-  as the tool name and the gate's outcome.
+  the policy check says `pass`, which is not one of the profile's decision values (`ALLOW`,
+  `DENY`, `MODIFY`, `STEP_UP`, `DEFER`). So each span carries a partial reference: it finds the
+  record, but it is not a conforming profile event. The record stays in the book. Spans also
+  carry plain attributes such as the tool name and the gate's outcome.
 - **The evaluator signs its own verdict** in its own book, with its own key. The airline's
   journal cites it; the verdict is cited, not applied to the airline's rows. The citation, like
   the airline's check before a write, names no record id: the case's `evaluations.jsonl` (one line
