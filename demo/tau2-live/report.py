@@ -182,7 +182,7 @@ def page(case_dir: Path, summary: dict) -> str:
     each = "Each act's span" if not any(unstamped(a) for a in acts) else "Each act's span, except those marked above,"
     span_note = (f"{each} carries only the record's capsule id (<code>aac.capsule_id</code>); the record stays in the book."
                  if telemetry.reference_attribute(spans) == "aac.capsule_id" else
-                 f"{each} carries only a reference to the record: its capsule id (<code>receipt.digest</code>) "
+                 f"{each} links to its record only by a reference: its capsule id (<code>receipt.digest</code>) "
                  "and the act (<code>action.verb</code>); the record stays in the book.")
 
     acts_html = "".join(f"<li><code>{e(a['tool'])}</code> perform <code>{e(a['perform'][:12])}</code> on span <code>{e(a.get('span_id'))}</code> (trace <code>{e(str(a.get('trace_id'))[:12])}…</code>), confirmed by message <code>{e(a['confirmation'][:12])}</code>{unstamped(a)}</li>" for a in acts) or "<li>no database change in this case</li>"

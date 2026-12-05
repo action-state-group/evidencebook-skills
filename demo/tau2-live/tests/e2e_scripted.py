@@ -60,9 +60,12 @@ async def over_stdio(store: records.Store, case_dir: Path) -> None:
 
 
 def main() -> None:
-    import capsule_emit
-    # The run's own record of which capsule-emit it tested, and the attribute that one writes.
-    print(f"capsule-emit {capsule_emit.__file__}: spans carry {telemetry.CAPSULE_REFERENCE_ATTRIBUTE}", flush=True)
+    from importlib.metadata import distribution
+    # The run's own record of which capsule-emit it tested (its version, and the git commit when installed
+    # from one, since main can carry a released version number), and the attribute that one writes.
+    dist = distribution("capsule-emit")
+    source = json.loads(dist.read_text("direct_url.json") or "{}").get("vcs_info", {}).get("commit_id", "PyPI")
+    print(f"capsule-emit {dist.version} ({source}): spans carry {telemetry.CAPSULE_REFERENCE_ATTRIBUTE}", flush=True)
     state = Path(sys.argv[1]).resolve()
     state.mkdir(parents=True, exist_ok=True)
     store = records.Store(state=state)
@@ -81,7 +84,8 @@ def main() -> None:
     transcript = []
 
     def say(role: str, text: str) -> None:
-        with tracer.start_as_current_span(f"message {role}") as span:  # stamped as roleplay.py stamps a turn
+        speaker = "airline agent" if role == "assistant" else "customer"
+        with tracer.start_as_current_span(f"{speaker} message") as span:  # stamped as roleplay.py stamps a turn
             cid = case.message("agent" if role == "assistant" else "counterparty", text)
             telemetry.stamp(span, cid, case.MESSAGE_KIND)
         at_ns = time.time_ns()
@@ -101,7 +105,7 @@ def main() -> None:
     other = {"reservation_id": "3RK2T9", "passengers": [
         {"first_name": "Anya", "last_name": "Garcia", "dob": "1992-11-12"},
         {"first_name": "Mei", "last_name": "Smith", "dob": "1989-12-13"}]}
-    with tracer.start_as_current_span("support case scripted"):
+    with tracer.start_as_current_span("support case tau2 airline task 40 (scripted)"):
         say("assistant", "Hi! How can I help you today?")
         say("user", "Yes, please change Mei Lee's last name to Garcia on reservation 3RK2T9.")
         with tracer.start_as_current_span("turn 1 airline agent"):
@@ -162,7 +166,7 @@ def main() -> None:
         check(stamped.get("action.verb") == acts[0]["tool"] and "decision" not in stamped and "aac.capsule_id" not in stamped,
               "the write's span names the tool as its action.verb and carries no decision")
     said = {t["capsule_id"] for t in transcript}
-    messages = [s["attributes"] for s in spans if s["name"].startswith("message ")]
+    messages = [s["attributes"] for s in spans if s["name"].endswith(" message")]
     check(len(messages) == len(transcript) and {a.get(telemetry.CAPSULE_REFERENCE_ATTRIBUTE) for a in messages} == said
           and not any(telemetry.STAMP_ERROR_ATTRIBUTE in s["attributes"] for s in spans),
           "each sealed turn's span carries its message's capsule id")
