@@ -351,6 +351,7 @@ def test_an_act_whose_span_lacks_its_reference_says_so_and_a_cut_line_is_skipped
     (case / "spans.jsonl").write_text('{"name": "turn 0 airl\n' + "".join(json.dumps(s) + "\n" for s in kept))
     page = report.page(case, summary)
     assert page.count("its span carries no reference to this record") == 1 and "(<code>receipt.digest</code>)" in page
+    assert "Each act's span, except those marked above, carries" in page and "Each act's span carries" not in page
     assert "its span carries no reference" not in report.page(SAMPLE, summary)
 
 
