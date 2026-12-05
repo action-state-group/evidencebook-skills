@@ -80,9 +80,21 @@ def test_a_history_only_deny_is_a_pause_with_capsulectls_words():
     # the original findings, which carry deny and no ask: still a hold, never refused, never an ordinary payment
     held = limits.read(check(HISTORY_DENY, verdict="deny", alone=True), BOTH)
     assert held.reasons == [HISTORY_DENY["words"]] and not held.over_limit and held.limits == {}
-    # the same deny without alone_deny is not a pause the demo shows: refused, nothing paid
-    with pytest.raises(limits.LimitError, match="refuses this order, yet the check asked for your OK"):
-        limits.read(check(HISTORY_DENY, verdict="escalate"), BOTH)
+    # the same deny without alone_deny is not a pause the demo shows: refused, nothing paid, never the payment question
+    for bad in (check(HISTORY_DENY, verdict="escalate"), check(HISTORY_DENY, verdict="deny"), check(verdict="deny")):
+        with pytest.raises(limits.LimitError, match="refuse(s)? this order, yet the check asked for your OK"):
+            limits.read(bad, BOTH)
+
+
+def test_two_findings_that_could_not_be_checked_each_keep_a_line_even_with_the_same_words():
+    # an incomplete history leaves the 7-day total and the first-payment check unmade: two checks, one engine sentence
+    total = {"id": "r05-spending-limits#7d", "check": "caps/5.1.0", "verdict": "not_evaluable", "limit": 2000,
+             "reason": "the history of earlier purchases supplied is incomplete",
+             "words": "the history of earlier purchases supplied is incomplete (could not be checked)"}
+    seen = {**UNCHECKED, "id": "r06-new-merchant", "check": "counterparty_seen_before/4.0.0", "reason": total["reason"],
+            "words": total["words"]}
+    held = limits.read(check(NEW_MERCHANT, total, seen), BOTH)
+    assert held.reasons == [NEW_MERCHANT["words"], total["words"], total["words"]] and not held.over_limit
 
 
 @pytest.mark.parametrize("name, bad", [
@@ -97,6 +109,9 @@ def test_a_history_only_deny_is_a_pause_with_capsulectls_words():
     ("the mixed pause: one ask, a failing limit with words and no disposition",
      check(NEW_MERCHANT, without(WEEK_OVER, "disposition"))),
     ("a pause that names no rule", check()),
+    ("a check that failed closed (not_applicable, deny) beside an ask",
+     check(NEW_MERCHANT, {"id": "r10-single-commitment", "check": "single_commitment/1.0.0", "verdict": "not_applicable",
+                          "disposition": "deny", "words": "r10-single-commitment"})),
 ])
 def test_malformed_output_is_refused_and_says_nothing_was_paid(name, bad):
     with pytest.raises(limits.LimitError) as got:
@@ -135,6 +150,7 @@ def _pay(monkeypatch, result):
         def sending(self, deal_id, check_id):
             calls.append("sending")
     chosen = types.SimpleNamespace(price_msat=1000)
+    _pay.maya, _pay.rail = Maya(), Rail
     return calls, sealed, lambda ask: buyer.open_and_pay(None, Maya(), "alder", "k", chosen, {}, Rail, "Pay?", ask, print,
                                                          simulated=True)
 
@@ -166,36 +182,32 @@ def test_the_approval_note_seals_the_dialog_with_capsulectls_words(monkeypatch):
     assert sealed == [("hold", f"{q.title}\n{q.text}\nAnswer: Don't buy")] and "paid" not in calls and "send" not in calls
 
 
-# -- the window's tool: the History-only pause in the dialog and in the chat lines after it --------------------------------
+# -- the window's tool: the History-only pause through the real payment path, in the dialog and the chat lines after it ------
 
-def _held_pay(monkeypatch, how, approved):
-    """ard_pay on the History-only pause, its question built by buyer.question from limits.read and answered ``how``."""
-    held = limits.read(check(HISTORY_DENY, UNCHECKED, verdict="deny", alone=True), BOTH)
-    s = types.SimpleNamespace(maya=None, home=None, keys={"alder": "k"}, adjudicator=types.SimpleNamespace(named=dict),
-                              rail=None, ask="", picked={"alder": ""}, pay_lock=threading.Lock(), log=[], deals=[],
+def _held_pay(monkeypatch, how):
+    """ard_pay on the History-only pause, through buyer.open_and_pay itself (only the check, the rail, the seller and the
+    books are stubbed), its question answered ``how``."""
+    result = check(HISTORY_DENY, UNCHECKED, verdict="deny", alone=True)
+    calls, sealed, _ = _pay(monkeypatch, result)
+    monkeypatch.setattr(buyer.feeds, "payment", lambda *a, **k: calls.append("feed"))
+    maya = _pay.maya
+    s = types.SimpleNamespace(maya=maya, home=None, keys={"alder": "k"}, adjudicator=types.SimpleNamespace(named=dict),
+                              rail=_pay.rail, ask="", picked={"alder": ""}, pay_lock=threading.Lock(), log=[], deals=[],
                               assessed={"alder": types.SimpleNamespace(price_msat=1000)}, asked=[])
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(ds, "_session", None)
     monkeypatch.setattr(ds, "_real", lambda: False)
     monkeypatch.setattr(ds, "gate_off", lambda: False)
     monkeypatch.setattr(ds, "dialog_answer", lambda title, text, *a: s.asked.append((title, text)) or how)
-    deal = buyer.Deal("deal-01", "alder", "k", 1000, "o")
-
-    def open_and_pay(home, maya, seller, key, chosen, adjudicator, rail, summary, ask, say, **kw):
-        ask(buyer.question(deal, check(HISTORY_DENY, UNCHECKED, verdict="deny", alone=True), held, summary))
-        if approved:
-            return (types.SimpleNamespace(seller="alder"), types.SimpleNamespace(invoice_msat=1000, status="paid", fee_msat=0))
-        return None
 
     def await_delivery(*a):
         raise ds.pt.Refused("no delivery in this test")
-    monkeypatch.setattr(buyer, "open_and_pay", open_and_pay)
     monkeypatch.setattr(buyer, "await_delivery", await_delivery)
-    return ds.ard_pay("alder"), s.asked
+    return ds.ard_pay("alder"), s.asked, calls, sealed
 
 
 def test_a_history_only_pause_shows_capsulectls_words_in_the_dialog_and_after_dont_buy(monkeypatch):
-    out, asked = _held_pay(monkeypatch, ds.NO, approved=False)
+    out, asked, calls, sealed = _held_pay(monkeypatch, ds.NO)
     (title, text), = asked
     assert title == screens.HELD_TITLE
     assert text.split("\n")[1:3] == ["The seller's History shows disputes it lost",
@@ -204,11 +216,16 @@ def test_a_history_only_pause_shows_capsulectls_words_in_the_dialog_and_after_do
             f"{UNCHECKED['words']}.") in out
     assert ("The reasons the Everyday Rules gave, each on its own line:\nThe seller's History shows disputes it lost\n"
             "The deal states no refund window (could not be checked)\n") in out
+    # her no is sealed with the dialog as shown, the unsent offer cancelled, nothing sent or paid
+    assert [c for c, _ in sealed] == ["hold"] and calls[-1] == "cancel"
+    assert "send" not in calls and "paid" not in calls and "sending" not in calls
 
 
 def test_a_history_only_pause_shows_capsulectls_words_after_buy_anyway(monkeypatch):
-    out, asked = _held_pay(monkeypatch, "yes", approved=True)
+    out, asked, calls, sealed = _held_pay(monkeypatch, "yes")
     assert len(asked) == 1
+    assert [c for c, _ in sealed] == ["proceed"] and "The seller's History shows disputes it lost" in sealed[0][1]
+    assert calls.index("send") < calls.index("sending") < calls.index("paid")  # sent and paid only after her yes
     assert (f"You approved this held order ({HISTORY_DENY['words']}; {UNCHECKED['words']}). Paying now.") in out
     assert ("Tell the person, before the rest, every reason the Everyday Rules gave, each on its own line, in these words:\n"
             "The seller's History shows disputes it lost\nThe deal states no refund window (could not be checked)") in out

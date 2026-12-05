@@ -235,29 +235,38 @@ def read(check: dict, limits: Limits | None) -> Held | None:
     # what the check acts on: capsulectl pauses on an escalation, and on a deny the counterparty's History alone
     # caused, which never refuses on its own (it asks); any other deny is refused before this (buyer.open_and_pay)
     history_alone = _history_alone(check)
-    if check.get("verdict") != "pause" or not (rules.get("verdict") == "escalate" or history_alone):
+    if check.get("verdict") != "pause":
         return None
+    if rules.get("verdict") == "deny" and not history_alone:  # a deny is never asked about unless History alone caused it
+        raise LimitError("your spending limit was not checked: the rules refuse this order, yet the check asked for your OK; "
+                         "nothing was paid")
+    if rules.get("verdict") != "escalate" and not history_alone:
+        return None  # a pause for another reason (evidencebook-skills#904): the payment question, with the card
     # which findings hold the order is capsule-engine's to say (each finding's disposition, capsule-engine#347), and how
     # each reads is capsulectl's (its words, evidencebook#1241): output without either is refused before the question,
     # so a hold never reads as an ordinary payment and nothing is paid on it
     held: list[dict] = []
     for f in findings:
-        disposition = f.get("disposition")
-        failed = f.get("verdict") == "fail"
-        if not failed and (f.get("verdict") != "not_evaluable" or f.get("reason") == DECLARED):
-            continue
-        # a failing finding always moved the decision, so it says how; an unevaluated one says so only where it did.
-        # A deny refuses the order on its own, which a pause never shows unless History alone caused it.
-        if (failed and disposition is None) or (disposition is not None and disposition not in DISPOSITIONS):
-            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has no ask or deny the order "
-                             "can be held on (an older capsule-engine); nothing was paid")
+        disposition, failed = f.get("disposition"), f.get("verdict") == "fail"
+        # any finding that denies refuses the order on its own, whatever its verdict (a check that fails closed can read
+        # not_applicable): a pause never shows one unless History alone caused the deny
+        if disposition is not None and disposition not in DISPOSITIONS:
+            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has an unknown disposition "
+                             f"{disposition!r}; nothing was paid")
         if disposition == "deny" and not history_alone:
             raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} refuses this order, yet the "
                              "check asked for your OK; nothing was paid")
-        held.append(f)  # an unevaluated one is never dropped and never read as passed (Sherlock2 on #783)
+        if failed and disposition is None:  # a failing finding always moved the decision, so it says how
+            raise LimitError(f"your spending limit was not checked: rule {f.get('id') or '?'} has no ask or deny the order "
+                             "can be held on (an older capsule-engine); nothing was paid")
+        if failed or (f.get("verdict") == "not_evaluable" and f.get("reason") != DECLARED):
+            held.append(f)  # an unevaluated one is never dropped and never read as passed (Sherlock2 on #783)
     if not held:
         raise LimitError("your spending limit was not checked: the rules held the order but named no rule; nothing was paid")
-    out = Held(reasons=list(dict.fromkeys(_words(f) for f in held)))
+    # one line per failing sentence (two rules on one check can fail with the same words), and one per finding that could
+    # not be checked, even when two say the same: each is a check that was not made (Sherlock2 on #783: its own line)
+    failing = list(dict.fromkeys(_words(f) for f in held if f.get("verdict") == "fail"))
+    out = Held(reasons=failing + [_words(f) for f in held if f.get("verdict") != "fail"])
     for f in held:
         period = CAPS_PERIODS.get(_period(f), "")
         if f.get("verdict") == "fail" and period and limits.get(period) is not None and isinstance(f.get("limit"), int) \
