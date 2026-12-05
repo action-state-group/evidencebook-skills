@@ -11,8 +11,9 @@ scripts/recompute.py's checkers where the contract asks), rolls the nine criteri
 up into the three checks, and publishes one signed verdict record in its own book.
 The airline's journal then cites that record: the airline holds the verdict, it does
 not restate it as its own. The citation names no record id (a digest's digit runs in
-the airline's own text would read as private values to capsulectl's share gate, #911);
-``evaluation.json`` joins the verdict's capsule id to the citing record's.
+the airline's own text can read as private values to capsulectl's share gate, #911):
+``evaluations.jsonl`` keeps one line per citation joining the verdict's capsule id to
+the citing record's, and ``evaluation.json`` is the latest evaluation.
 
 The default judge is goose_judge.py, the repository's Goose judge
 (scripts/judges/goose_judge.py) run as an experiment: the model your own Goose
@@ -149,6 +150,9 @@ def evaluate(store: records.Store, case_dir: Path, judge_cmd: str, judge_model_i
     result = {"evaluation_capsule_id": capsule_id, "checks": checks, "criteria": request["payload"]["criteria"],
               "judge_model_id": judge_model_id, "cited_by": cited.get("capsule_id")}
     (case_dir / "evaluation.json").write_text(json.dumps(result, indent=1))
+    with (case_dir / "evaluations.jsonl").open("a") as log:  # a re-evaluation keeps each earlier pairing
+        log.write(json.dumps({"evaluation_capsule_id": capsule_id, "cited_by": result["cited_by"],
+                              "judge_model_id": judge_model_id}) + "\n")
     return result
 
 

@@ -381,3 +381,41 @@ def test_the_check_before_a_write_names_no_record_id(tmp_path):
     assert argv[:2] == ["deal", "check"]
     assert sent["description"] == 'update_reservation_passengers {"reservation_id": "3RK2T9"}; customer confirmed: \'Yes.\''
     assert confirmation["capsule_id"] not in json.dumps(sent) and "2026" not in json.dumps(sent)
+
+
+class _WriteTools:
+    """tau2's tool surface for one write tool that refuses its input."""
+
+    class _Kind:
+        value = "write"
+
+    def tool_type(self, name):
+        return self._Kind()
+
+    def use_tool(self, name, **arguments):
+        raise ValueError("no such passenger")
+
+
+class _Case:
+    def __init__(self, verdict):
+        self.verdict = verdict
+
+    def check(self, tool, arguments, confirmation):
+        return {"check_id": "check-1", "verdict": self.verdict}
+
+
+@pytest.mark.parametrize("verdict", ["fail", "pass"])
+def test_a_write_that_stops_after_the_check_still_joins_its_confirmation(tmp_path, monkeypatch, verdict):
+    # The check names no record id (#911), so the log is the one join from a sealed check to the confirming message,
+    # also when the check does not pass or the tool then refuses the write.
+    server = airline_mcp.Airline.__new__(airline_mcp.Airline)
+    server.case_dir, server.tools, server.case = tmp_path, _WriteTools(), _Case(verdict)
+    server.tracer = airline_mcp.telemetry.tracer("airline-tools", tmp_path / "spans.jsonl")
+    monkeypatch.setattr(server, "confirmation", lambda name, arguments: {"capsule_id": "msg-1", "text": "Yes."})
+    monkeypatch.setattr(server, "reload", lambda: None)
+    server.call("update_reservation_passengers", {"reservation_id": "3RK2T9"})
+    entry, = [json.loads(x) for x in (tmp_path / "tool_calls.jsonl").read_text().splitlines()]
+    assert entry["confirmation"] == "msg-1"
+    check = entry["check"]
+    assert (check["check_id"] if isinstance(check, dict) else check) == "check-1"
+    assert ("error" in entry) is (verdict == "pass")

@@ -135,10 +135,10 @@ class Case:
         customer's quoted words it rests on.
 
         The description names no record id: capsulectl's share gate reads it as the airline's
-        private text and takes each run of four or more digits in it as a private value, so a
-        random digest's digit run that also stands on the shared page (a year, say) would refuse
-        the judge's copy (#911). The confirming message's capsule id is joined to the check and
-        the act in ``tool_calls.jsonl`` (``confirmation``, ``check``, ``perform``)."""
+        private text, where a run of four or more digits inside a random digest can become a
+        private value that also stands on the shared page (a year, say) and refuses the judge's
+        copy (#911). Every write entry of ``tool_calls.jsonl`` that reached the check joins the
+        confirming message's capsule id to it (``confirmation``, ``check``, then ``perform``)."""
         description = f"{tool} {json.dumps(arguments, sort_keys=True)}; customer confirmed: {confirmation['text']!r}"
         path = self.write(f"check-{os.urandom(4).hex()}.json",
                           {"action": "commit", "description": description,

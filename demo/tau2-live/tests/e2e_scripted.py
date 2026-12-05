@@ -161,7 +161,17 @@ def main() -> None:
     texts = [p.read_text() for p in sorted(case.dir.glob("check-*.json"))] + [(case.dir / "evaluation-cite.json").read_text()]
     check(len(ids) >= 4 and len(texts) == 2 and not any(i in t for i in ids for t in texts),
           "the check and the verdict's citation name no record id")
-    check(result.get("cited_by") and acts[0].get("confirmation"), "the case files join the citation and the confirmation by id")
+    turns = {t["capsule_id"]: t for t in json.loads((case.dir / "transcript.json").read_text()) if t.get("capsule_id")}
+    confirmed = turns.get(acts[0].get("confirmation"), {})
+    checked = json.loads(texts[0])["description"]
+    check(confirmed.get("role") == "user" and checked.endswith(f"customer confirmed: {confirmed.get('content')!r}"),
+          "tool_calls.jsonl joins the check to the customer turn whose words it quotes")
+    joined = [json.loads(x) for x in (case.dir / "evaluations.jsonl").read_text().splitlines()]
+    on_disk = json.loads((case.dir / "evaluation.json").read_text())
+    check(joined == [{"evaluation_capsule_id": result["evaluation_capsule_id"], "cited_by": result["cited_by"],
+                      "judge_model_id": result["judge_model_id"]}] and bool(result["cited_by"])
+          and on_disk["evaluation_capsule_id"] == result["evaluation_capsule_id"] and on_disk["cited_by"] == result["cited_by"],
+          "evaluations.jsonl joins the verdict to the record that cites it")
     summary = report.build(store, case.dir)
     for level in ("keep", "adjudicator"):
         v = summary["bundles"][level]["verify"]
