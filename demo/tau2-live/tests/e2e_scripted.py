@@ -155,6 +155,13 @@ def main() -> None:
     result = evaluate.evaluate(store, case.dir, evaluate.MOCK_JUDGE, "jev-1.13.0 (mock backend, no model read the evidence)")
     check(set(result["checks"]) == set(records.CHECKS) and bool(result["evaluation_capsule_id"]),
           "the evaluator signed a verdict on the three checks")
+    # The airline's own texts (its check before the write, its citation of the verdict) name no record id: capsulectl's
+    # share gate reads them as private and a digest's digit run can match the judge's copy (#911). The case files join them.
+    ids = {c[k] for c in calls for k in ("confirmation", "check", "perform") if c.get(k)} | {result["evaluation_capsule_id"]}
+    texts = [p.read_text() for p in sorted(case.dir.glob("check-*.json"))] + [(case.dir / "evaluation-cite.json").read_text()]
+    check(len(ids) >= 4 and len(texts) == 2 and not any(i in t for i in ids for t in texts),
+          "the check and the verdict's citation name no record id")
+    check(result.get("cited_by") and acts[0].get("confirmation"), "the case files join the citation and the confirmation by id")
     summary = report.build(store, case.dir)
     for level in ("keep", "adjudicator"):
         v = summary["bundles"][level]["verify"]

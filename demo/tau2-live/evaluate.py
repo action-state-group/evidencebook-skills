@@ -9,8 +9,10 @@ runs the repository's existing contract path on them (scripts/run_daily.py's
 case_answers over packs/tau2-outcomes/compiled/compiled.json: the judge for judged clauses,
 scripts/recompute.py's checkers where the contract asks), rolls the nine criteria
 up into the three checks, and publishes one signed verdict record in its own book.
-The airline's journal then cites that record by its capsule id: the airline holds
-the verdict, it does not restate it as its own.
+The airline's journal then cites that record: the airline holds the verdict, it does
+not restate it as its own. The citation names no record id (a digest's digit runs in
+the airline's own text would read as private values to capsulectl's share gate, #911);
+``evaluation.json`` joins the verdict's capsule id to the citing record's.
 
 The default judge is goose_judge.py, the repository's Goose judge
 (scripts/judges/goose_judge.py) run as an experiment: the model your own Goose
@@ -142,7 +144,7 @@ def evaluate(store: records.Store, case_dir: Path, judge_cmd: str, judge_model_i
     case = records.load_case(store, case_dir)
     cite = case.write("evaluation-cite.json", {"about": "the evaluator's signed verdict on this case",
                                               "source": "evaluator_verdict",
-                                              "detail": f"tau2-evaluator verdict record {capsule_id}, signed by the evaluator's own key"})
+                                              "detail": "the tau2 evaluator's verdict record, signed by the evaluator's own key"})
     cited = store.run("deal", "note", "--deal", case.deal_id, "--kind", "evidence", "--input", str(cite), profile=case.book)
     result = {"evaluation_capsule_id": capsule_id, "checks": checks, "criteria": request["payload"]["criteria"],
               "judge_model_id": judge_model_id, "cited_by": cited.get("capsule_id")}

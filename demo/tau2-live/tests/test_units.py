@@ -357,3 +357,27 @@ def test_the_report_loads_after_the_shared_judge_leads_sys_path(tmp_path):
               "import report; print(sorted(report.UNPINNED_GOOSE_IDS))")
     out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, cwd=tmp_path, check=True).stdout
     assert TODAY_UNPINNED in out and SEALED_JUDGE in out
+
+
+class RecordingStore(records.Store):
+    """A store that keeps each capsulectl call's argv and the JSON of its --input file."""
+
+    def run(self, *args, profile=None):
+        self.calls = getattr(self, "calls", [])
+        argv = list(args)
+        sent = json.loads(Path(argv[argv.index("--input") + 1]).read_text()) if "--input" in argv else None
+        self.calls.append((argv, sent))
+        return {"check_id": "check-1", "verdict": "pass"}
+
+
+def test_the_check_before_a_write_names_no_record_id(tmp_path):
+    # A confirming message's capsule id is a random digest; one holding the digit run "2026" made capsulectl's
+    # share gate read the year on the judge's copy as a private value (#911). The check quotes the words only.
+    confirmation = {"capsule_id": "60a45b2026ae5ed2cf9273a3ecf8d3a80c846fcf1e3ba2a39cbfb08b8b93e593", "text": "Yes."}
+    store = RecordingStore(state=tmp_path)
+    case = records.Case(store, "airline", "deal-1", tmp_path)
+    case.check("update_reservation_passengers", {"reservation_id": "3RK2T9"}, confirmation)
+    (argv, sent), = store.calls
+    assert argv[:2] == ["deal", "check"]
+    assert sent["description"] == 'update_reservation_passengers {"reservation_id": "3RK2T9"}; customer confirmed: \'Yes.\''
+    assert confirmation["capsule_id"] not in json.dumps(sent) and "2026" not in json.dumps(sent)

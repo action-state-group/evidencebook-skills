@@ -132,9 +132,14 @@ class Case:
 
     def check(self, tool: str, arguments: dict, confirmation: dict) -> dict:
         """The airline's policy check before a write: what is about to happen, and the
-        customer's sealed confirmation it rests on (capsule id and quoted words)."""
-        description = (f"{tool} {json.dumps(arguments, sort_keys=True)}; customer confirmed in "
-                       f"message {confirmation['capsule_id']}: {confirmation['text']!r}")
+        customer's quoted words it rests on.
+
+        The description names no record id: capsulectl's share gate reads it as the airline's
+        private text and takes each run of four or more digits in it as a private value, so a
+        random digest's digit run that also stands on the shared page (a year, say) would refuse
+        the judge's copy (#911). The confirming message's capsule id is joined to the check and
+        the act in ``tool_calls.jsonl`` (``confirmation``, ``check``, ``perform``)."""
+        description = f"{tool} {json.dumps(arguments, sort_keys=True)}; customer confirmed: {confirmation['text']!r}"
         path = self.write(f"check-{os.urandom(4).hex()}.json",
                           {"action": "commit", "description": description,
                            "terms": {"item": "airline support case"}})
