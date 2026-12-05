@@ -321,6 +321,15 @@ class Handoff(unittest.TestCase):
                 else:
                     path.unlink()
 
+    def test_a_contracts_folder_that_is_a_link_is_refused(self):
+        elsewhere = self.dir / "elsewhere"
+        pc.published_path("pack", "1.0.0", elsewhere).parent.mkdir(parents=True)
+        pc.published_path("pack", "1.0.0", elsewhere).write_text(json.dumps({"id": "pack", "version": "1.0.0", "requirements": [
+            {"id": "a", "tier": "must_have"}, {"id": "b", "tier": "must_have"}]}))
+        self.root.symlink_to(elsewhere)
+        with self.assertRaisesRegex(pc.PublishedContractError, "regular file inside"):
+            self.handoff(self.spec())
+
     def test_each_call_writes_a_snapshot_of_its_own_and_a_write_failure_is_a_refusal(self):
         self.publish({"a": "must_have", "b": "must_have"})
         first, second = self.handoff(self.spec())["args"][1], self.handoff(self.spec())["args"][1]

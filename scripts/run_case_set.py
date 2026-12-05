@@ -975,7 +975,10 @@ def main(argv):
         return 2
     finally:
         if contract and contract["args"]:  # this run's own copy of the contract, read by its builds only
-            pathlib.Path(contract["args"][1]).unlink(missing_ok=True)
+            try:
+                pathlib.Path(contract["args"][1]).unlink(missing_ok=True)
+            except OSError as e:  # the run's outcome stands; the copy is only left behind
+                print(f"run_case_set: could not remove the contract copy {contract['args'][1]}: {e}", file=sys.stderr)
     (args.out / "run.json").write_text(json.dumps(log, indent=2))
     print(json.dumps(log, indent=2))
     return 0

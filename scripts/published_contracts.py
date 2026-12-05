@@ -71,7 +71,7 @@ def _read_inside(base, id_, version, path):
     exists; any other failure, a link included, is a PublishedContractError."""
     fds = []
     try:
-        fds.append(os.open(base, os.O_RDONLY | os.O_DIRECTORY))
+        fds.append(os.open(base, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))  # the contracts folder itself too
         for seg in id_.split("/"):
             fds.append(os.open(seg, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
         fd = os.open(f"{version}.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1])
@@ -272,7 +272,10 @@ def handoff(spec, capsulectl, snapshot_dir, root=None):
         with os.fdopen(fd, "wb") as f:
             f.write(raw)
     except OSError as e:
-        pathlib.Path(name).unlink(missing_ok=True)  # never leave a partial copy behind
+        try:
+            pathlib.Path(name).unlink(missing_ok=True)  # never leave a partial copy behind
+        except OSError as gone:
+            print(f"published_contracts: could not remove the partial copy {name}: {gone}", file=sys.stderr)
         raise PublishedContractError(f"cannot write the contract's snapshot into {snapshot_dir}: {e}") from e
     snapshot = pathlib.Path(name)
     digest = hashlib.sha256(raw).hexdigest()
