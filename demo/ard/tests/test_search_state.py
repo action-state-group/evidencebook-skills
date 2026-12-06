@@ -563,3 +563,47 @@ def test_an_assessment_replaced_by_an_equal_one_still_refuses_the_payment_yes(s,
     held.go.set()
     th.join(10)
     assert not th.is_alive() and screens.SEARCH_CHANGED in out[0] and sent == [], out
+
+
+def test_the_old_yes_after_a_revoked_and_remade_pick_pays_on_the_live_pick(s, monkeypatch):
+    """The coordinator's condition: the pick is revoked while the dialog is open and the agent picks the same seller
+    again on the same assessment with the same words. The old dialog's yes pays against what is live at the yes: the
+    assessment and words of the re-made pick (the payment carries no seal record of its own: it is drafted from the
+    live assessment and the live pick words), and the ledger holds the re-made pick's own seal."""
+    held, paid = Held(), []
+    monkeypatch.setattr(ds, "gate_off", lambda: False)
+    monkeypatch.setattr(ds, "dialog_answer", lambda *a: (held.wait(), "yes")[1])
+
+    def open_and_pay(home, maya, seller, key, chosen, adjudicator, rail, summary, ask, say, **kw):
+        assert ask(buyer.Question("Approve this payment", "text", "Pay", "Cancel")) == "yes"
+        paid.append((chosen, kw["picked"]))
+        raise RuntimeError("the payment started")  # what follows a yes is not this test's
+    monkeypatch.setattr(buyer, "open_and_pay", open_and_pay)
+    real_seal = buyer.seal_pick
+    seals = []
+    monkeypatch.setattr(buyer, "seal_pick", lambda *a: seals.append(real_seal(*a)) or seals[-1])
+    ds.ard_pick("kestrel", "Pick Kestrel Print.")
+    th, out = _in_thread(ds.ard_pay, "kestrel")
+    assert held.arrived.wait(10)
+    s.picked.pop("kestrel")  # revoked while she looks at the dialog
+    ds.ard_pick("kestrel", "Pick Kestrel Print.")  # the same assessment, the same words, sealed again
+    assert len(seals) == 2 and seals[0] != seals[1]
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and "the payment started" in out[0] and screens.SEARCH_CHANGED not in out[0], out
+    (chosen, words), = paid
+    assert chosen is s.assessed["kestrel"] and words == s.picked["kestrel"] == "Pick Kestrel Print."
+    picks = [n for n in s.maya.notes_made if n[0] == buyer.PICKED]
+    assert len(picks) == 2 and picks[1][1]["said"] == "Pick Kestrel Print."  # the live pick's own seal is in the ledger
+
+
+def test_a_pick_is_not_sealed_citing_an_assessment_replaced_before_the_seal(s, monkeypatch):
+    held = Held()
+    monkeypatch.setattr(buyer, "named_how", lambda said, key: (held.wait(), 2)[1])  # the slow step before the seal
+    th, out = _in_thread(ds.ard_pick, "kestrel", "Pick Kestrel Print.")
+    assert held.arrived.wait(10)
+    s.assessed["kestrel"] = _assessment("NO")  # reassessed in the same search
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
+    assert s.maya.notes_made == [] and s.picked == {}  # nothing sealed in the ledger, nothing picked

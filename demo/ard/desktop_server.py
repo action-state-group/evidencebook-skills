@@ -1104,8 +1104,8 @@ def ard_pick(seller: str, said: str = "") -> None:
         sellers = " and ".join(v["label"] for v in SELLERS.values())
         raise RuntimeError(f"Those words don't match one seller, so no seller was picked. The sellers are {sellers}.")
     a = assessed[key]
-    with _state_lock:  # a search that already replaced this one seals nothing (the write below is the gate for payment)
-        _still(s, gen)
+    with _state_lock:  # a search or assessment that already replaced this one's seals nothing (the write below gates payment)
+        _still(s, gen, key, assessed=a)
     buyer.seal_pick(s.maya, keys[key], a, [m for k, m in assessed.items() if k != key], said)
     print(f"pick sealed before any payment: {SELLERS[key]['label']} at {screens.msat(a.price_msat)}, citing every assessment")
     if a.verdict != "GO":
