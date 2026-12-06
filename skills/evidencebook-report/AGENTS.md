@@ -140,9 +140,9 @@ start, and `run_case_set.py` keeps it and names it in `run.json`
 (`page_kept_from_earlier_run`; the page this run built is `page_of_this_run`, null
 when it built none).
 
-A report over case books for a pack with a customer id (tau2) is built for the person asking with
-`--subject-tier operator --subject-salt-file SALT`, and for someone else with `--subject-tier shared
---subject-salt-file SALT --subject-share-id ID`: SALT is your producer salt (at least 16 random bytes in a file
+A report over case books for a pack with a customer id (tau2) is built for the person's own use with
+`--subject-tier operator --subject-salt-file SALT`, and, when the person will hand the page to someone else (you
+still hand it to no one), with `--subject-tier shared --subject-salt-file SALT --subject-share-id ID`: SALT is your producer salt (at least 16 random bytes in a file
 kept outside the repository, never handed over) and ID is a new id for each share
 (`python3 -c 'import secrets; print(secrets.token_hex(16))'`), so a contact's handle never carries from one share
 to another. `run_case_set.py` and `report.sh` take the same flags; `report.sh` refuses a shared build for a profile with no case books.
