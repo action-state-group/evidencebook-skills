@@ -658,14 +658,18 @@ class ReportShJudgedPath(unittest.TestCase):
         link = self.tmp / "reports-link"
         link.symlink_to(target)
         for out in (target, link):
-            with self.subTest(out=out.name):
-                shutil.rmtree(self.capture); self.capture.mkdir()
-                proc = self.run_report("--date", "2026-10-01", "--out", str(out), days="2026-10-01")
-                self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
-                self.assertIn("nothing was overwritten", proc.stderr)
-                self.assertEqual(list(target.iterdir()), [], "nothing is written into the directory")
-                self.assertTrue((self.tmp / "work" / "last-run" / "report.html").is_file(), "the built page is kept")
-        self.assertTrue(link.is_symlink())
+            for case_shelf in (False, True):  # the case-shelf path replaces an existing page, never a directory
+                with self.subTest(out=out.name, case_shelf=case_shelf):
+                    shutil.rmtree(self.capture); self.capture.mkdir()
+                    proc = self.run_report("--date", "2026-10-01", "--out", str(out), days="2026-10-01",
+                                           env_extra={"STUB_CASE_BOOKS": "urn:a"} if case_shelf else None)
+                    self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+                    self.assertIn("nothing was overwritten", proc.stderr)
+                    self.assertEqual(list(target.iterdir()), [], "nothing is written into the directory")
+                    kept = "case-set/report.html" if case_shelf else "report.html"
+                    self.assertTrue((self.tmp / "work" / "last-run" / kept).is_file(), "the built page is kept")
+                    self.assertIn("not handed over (--out was refused)", self.record()["calendar"])
+                    self.assertTrue(link.is_symlink() and target.is_dir())
 
     def test_the_build_record_names_the_page_at_out(self):
         # The real build prints {"report": <its --out>, ...}: the staged path, removed on exit.
@@ -674,6 +678,8 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         build = json.loads((self.tmp / "work" / "last-run" / "report-build.json").read_text())
         self.assertEqual(build["report"], str(self.tmp / "report.html"))
+        self.assertIn(json.dumps(build, indent=2), proc.stdout, "stdout names the page at --out too")
+        self.assertNotIn('"staged"', proc.stdout)
 
     def test_a_case_shelf_rerun_without_seal_replaces_its_page_as_before(self):
         books = {"STUB_CASE_BOOKS": "urn:a"}

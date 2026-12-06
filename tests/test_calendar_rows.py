@@ -1,4 +1,6 @@
 """scripts/calendar_rows.py: the rows a report's calendar reads and the plan that selects them (#747)."""
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -360,8 +362,12 @@ class CalendarOrStop(unittest.TestCase):
 
     def test_a_roll_before_the_first_append_stops_the_run(self):
         # Every row is in the new book, but under a tag naming the old one: a rerun there would seal them again.
-        rc, _ = self.main("--day-result", f"2026-10-05={self.dir / 'day.json'}", books=("old", "new"))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, _ = self.main("--day-result", f"2026-10-05={self.dir / 'day.json'}", books=("old", "new"))
         self.assertEqual(rc, 1)
+        self.assertIn("rolled before the calendar rows were appended", err.getvalue())
+        self.assertNotIn("held in another book", err.getvalue())
         self.assertFalse((self.dir / "plan.json").exists())
 
     def test_the_plan_reads_every_row_and_the_tag_names_the_book(self):

@@ -335,10 +335,13 @@ def _main(argv):
     appended = append_rows(capsulectl_calls.run, args.capsulectl, args.profile, rows, tag)
     after = current_book(args.capsulectl, args.profile)
     book_id, through_seq, elsewhere = plan_book(after, appended)
-    # A roll between the read above and the first append puts every row in the new book under a tag naming the
-    # old one, so a rerun there would seal them again under another tag: stop and rerun instead.
-    if after != current:
-        elsewhere = elsewhere or len(appended)
+    if after != current and not elsewhere:
+        # The window rolled before the first append: every row is in the new book, under a tag naming the one
+        # read above, so a rerun there would seal them again under another tag. Stop and rerun instead.
+        raise capsulectl_calls.EvidenceUnavailable(
+            "the store's window rolled before the calendar rows were appended: they are in the current book under "
+            "a tag naming the previous one, so a rerun would seal them twice; nothing was built. Rerun: the rows "
+            "are then sealed and tagged in the current window")
     if elsewhere or book_id is None:
         raise capsulectl_calls.EvidenceUnavailable(
             f"{elsewhere} of the {len(appended)} calendar rows are held in another book than the profile's current "

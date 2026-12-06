@@ -64,9 +64,11 @@
 # so a reused --work never mixes an earlier run's results into this one, and
 # --work/last-run points at the newest), else a temp directory. The page is
 # built in a private folder beside --out under --out's file name and reaches
-# --out only once it is built (and, with --seal, checked); without --seal an
-# existing --out is refused and the page built stays in the run directory as
-# report.html. The run directory's calendar.json says whether the page drew
+# --out only once it is built (and, with --seal, checked). An --out that is a
+# directory, or a link to one, is always refused. Without --seal the direct
+# build refuses an existing --out and keeps the page it built in the run
+# directory as report.html; a case-shelf run (scripts/run_case_set.py) replaces
+# it, as it always has. The run directory's calendar.json says whether the page drew
 # the pack's calendar ("drawn") or why it has none; a pack that declares a
 # calendar view gets it or no page (#916).
 #
@@ -200,7 +202,8 @@ done
 [[ -n "$WORDING" && -n "$WORDING_DIGEST" || -z "$WORDING" && -z "$WORDING_DIGEST" ]] \
   || { echo "report.sh: --wording and --wording-digest come together" >&2; exit 2; }
 # --seal's own contract (#69): a run that fails leaves no page at --out, so an earlier page there, sealed or
-# not, is never read as this run's. Without --seal an earlier page stays, and an existing --out is refused.
+# not, is never read as this run's. Without --seal an earlier page stays until a run hands over its own
+# (publish_page says which runs may replace it).
 if [[ "$SEAL" -eq 1 ]]; then rm -f "$OUT"; fi
 [[ "$RECEIPTS_GIVEN" -eq 0 || -f "$RECEIPTS" ]] || { echo "report.sh: no such receipts file: $RECEIPTS" >&2; exit 2; }
 if [[ "$RECEIPTS_GIVEN" -eq 1 ]]; then
@@ -252,11 +255,13 @@ stage_page() {
   PAGE_DIR=$(mktemp -d "$(dirname "$OUT")/.report-build.XXXXXX")
   PAGE="$PAGE_DIR/$(basename "$OUT")"
 }
-publish_page() {  # $1: replace, or new (an existing --out of any kind is refused)
+publish_page() {  # $1: replace, or new (an existing --out of any kind is refused); a directory never
   python3 -c '
 import os, sys
 page, out, mode = sys.argv[1:]
 try:
+    if os.path.isdir(out):  # a directory, or a link to one: never written into, never replaced
+        raise IsADirectoryError(21, "Is a directory")
     os.replace(page, out) if mode == "replace" else os.link(page, out)
 except OSError as e:
     sys.exit(f"--out {out}: {e.strerror}; nothing was overwritten")
@@ -500,7 +505,9 @@ except jev_judge.JudgeError as e:
     [[ -s "$WORK/case-set/report.html" ]] || fail "run_case_set.py handed over no page"
     stage_page
     cp "$WORK/case-set/report.html" "$PAGE"
-    publish_page replace || fail "the page was not handed over (above); it stays in $WORK/case-set/report.html"
+    publish_page replace || {
+      write_calendar_record "none: the page was built but not handed over (--out was refused); it stays in $WORK/case-set/report.html"
+      fail "the page was not handed over (above); it stays in $WORK/case-set/report.html"; }
     write_calendar_record "$(jq -r '.calendar // "none: run_case_set.py recorded no calendar"' "$WORK/case-set/run.json")"
     if [[ "$SEAL" -eq 1 ]]; then printf 'sealed and checked: run_case_set.py checked the page against the book\n'; fi
     printf '\nreport complete -- %s (%s bytes)\n' "$OUT" "$(stat -c%s "$OUT" 2>/dev/null || stat -f%z "$OUT")"
@@ -700,7 +707,16 @@ build_page() {
     ${WORDING_ARGS[@]+"${WORDING_ARGS[@]}"} ${RECEIPTS_ARGS[@]+"${RECEIPTS_ARGS[@]}"} \
     ${CONTRACT_ARGS[@]+"${CONTRACT_ARGS[@]}"} "$@"
 }
-if ! build_page ${CHARTS_ARGS[@]+"${CHARTS_ARGS[@]}"} 2>"$WORK/report-build.err" | tee "$WORK/report-build.json"; then
+# The build's answer names the page by the path it was built at, which is removed on exit: it is printed (and
+# kept as report-build.json) naming where the page is once this run is done with it (build_record).
+build_record() {
+  jq --arg page "$1" 'if type == "object" and has("report") then .report = $page else . end' "$WORK/report-build.json" \
+    >"$WORK/report-build.json.tmp" 2>/dev/null && mv "$WORK/report-build.json.tmp" "$WORK/report-build.json" \
+    || rm -f "$WORK/report-build.json.tmp"  # not one JSON document: kept as it was printed
+  cat "$WORK/report-build.json"
+}
+if ! build_page ${CHARTS_ARGS[@]+"${CHARTS_ARGS[@]}"} 2>"$WORK/report-build.err" >"$WORK/report-build.json"; then
+  cat "$WORK/report-build.json"
   cat "$WORK/report-build.err" >&2
   # A viewer older than capsule-viewer#819 refuses a week or an open month, and a capsulectl from before
   # evidencebook#1226 refuses a calendar lane with no rows: the run stops (calendar_rows.py refusal names the
@@ -727,6 +743,7 @@ if [[ "$SEAL" -eq 1 ]]; then
   if [[ "$checked" -ne 0 || "$verdict" != "match VALID" ]]; then
     cat "$WORK/report-check.err" >&2
     mv "$PAGE" "$WORK/report.html"
+    build_record "$WORK/report.html"
     write_calendar_record "none: report check did not match; no page was handed over"
     fail "report check did not match (exit $checked, page and verification: ${verdict:-none}); the page is not handed over, it stays in $WORK/report.html"
   fi
@@ -734,12 +751,11 @@ fi
 if [[ "$SEAL" -eq 1 ]]; then publish_mode=replace; else publish_mode=new; fi
 if ! publish_page "$publish_mode"; then
   mv "$PAGE" "$WORK/report.html"
+  build_record "$WORK/report.html"
   write_calendar_record "none: the page was built but not handed over (--out was refused)"
   fail "the page was not handed over (above); it stays in $WORK/report.html"
 fi
-# The build named the folder it was built in; the page is at --out now.
-jq --arg out "$OUT" 'if type == "object" and has("report") then .report = $out else . end' "$WORK/report-build.json" \
-  >"$WORK/report-build.json.tmp" && mv "$WORK/report-build.json.tmp" "$WORK/report-build.json"
+build_record "$OUT"
 if [[ ${#CHARTS_ARGS[@]} -gt 0 ]]; then write_calendar_record "drawn"
 elif [[ "$MODE" == "no-judge" ]]; then write_calendar_record "none: a report spec declares no calendar view"
 else write_calendar_record "none: the pack declares no calendar view"; fi
