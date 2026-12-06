@@ -159,6 +159,7 @@ usage: report.sh --spec SPEC --profile NAME --date YYYY-MM-DD [--to YYYY-MM-DD |
                   [--judge-cmd CMD] [--judge-model-id ID] [--judge-backend mock|live]
                   [--period-policy FILE] [--now TIME] [--wording FILE --wording-digest SHA256]
                   [--receipts FILE] [--holder-checkpoint-key HEX]
+                  [--subject-tier operator|shared --subject-salt-file FILE [--subject-share-id ID]]
 On a judged pack, --judge-model-id defaults to the pack's own judge.model_id; a pack with none needs it.
 EOF
   exit 2
@@ -167,6 +168,7 @@ EOF
 SPEC= PROFILE= DATE= TO= PERIOD= OUT= WORK= CAPSULECTL=capsulectl CARD= JUDGE_CMD= JUDGE_MODEL_ID= JUDGE_BACKEND=mock
 TITLE_OVERRIDE= ATTACH_ORIGINALS=0 SEAL=0 PERIOD_POLICY= NOW= WORDING= WORDING_DIGEST= RECEIPTS= RECEIPTS_GIVEN=0
 HOLDER_KEY= JUDGE_CMD_GIVEN=0 CONTRACT_ARGS=()
+SUBJECT_TIER= SUBJECT_SALT_FILE= SUBJECT_SHARE_ID= SUBJECT_SHARE_GIVEN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --spec) SPEC=$2; shift 2 ;;
@@ -190,6 +192,9 @@ while [[ $# -gt 0 ]]; do
     --wording) WORDING=$2; shift 2 ;;
     --wording-digest) WORDING_DIGEST=$2; shift 2 ;;
     --receipts) RECEIPTS=$2; RECEIPTS_GIVEN=1; shift 2 ;;
+    --subject-tier) SUBJECT_TIER=$2; shift 2 ;;
+    --subject-salt-file) SUBJECT_SALT_FILE=$2; shift 2 ;;
+    --subject-share-id) SUBJECT_SHARE_ID=$2; SUBJECT_SHARE_GIVEN=1; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -201,6 +206,26 @@ done
 [[ -z "$PERIOD" || -z "$TO" ]] || { echo "report.sh: --period and --to both set the window; give one" >&2; exit 2; }
 [[ -n "$WORDING" && -n "$WORDING_DIGEST" || -z "$WORDING" && -z "$WORDING_DIGEST" ]] \
   || { echo "report.sh: --wording and --wording-digest come together" >&2; exit 2; }
+# Subject history (evidencebook-skills#950): a copy handed to someone else is built with --subject-tier shared,
+# the producer's salt and a share id picked fresh for that share, so a contact's handle never carries from one
+# share to another; your own copy uses --subject-tier operator. Checked here, before the first judgment, seal
+# or write: a shared build with no salt or share id, or with a flag that puts a customer's own id in the copy
+# (--attach-input-originals carries each conversation's text), delivers nothing. The salt is read from its
+# file by the scripts below only; its bytes and path appear in no output.
+SUBJECT_ARGS=()
+if [[ -n "$SUBJECT_TIER" || -n "$SUBJECT_SALT_FILE" || "$SUBJECT_SHARE_GIVEN" -eq 1 ]]; then
+  CHECK_ARGS=(check)
+  if [[ -n "$SUBJECT_TIER" ]]; then CHECK_ARGS+=(--tier "$SUBJECT_TIER"); fi
+  if [[ -n "$SUBJECT_SALT_FILE" ]]; then CHECK_ARGS+=(--salt-file "$SUBJECT_SALT_FILE"); fi
+  if [[ "$SUBJECT_SHARE_GIVEN" -eq 1 ]]; then CHECK_ARGS+=(--share-id "$SUBJECT_SHARE_ID"); fi
+  python3 "$(dirname "${BASH_SOURCE[0]}")/subject_history.py" "${CHECK_ARGS[@]}" || exit 2
+  if [[ "$SUBJECT_TIER" == "shared" && "$ATTACH_ORIGINALS" -eq 1 ]]; then
+    echo "report.sh: --subject-tier shared does not take --attach-input-originals: a conversation's text carries the customer's own id" >&2
+    exit 2
+  fi
+  SUBJECT_ARGS=(--subject-tier "$SUBJECT_TIER" --subject-salt-file "$SUBJECT_SALT_FILE")
+  if [[ "$SUBJECT_SHARE_GIVEN" -eq 1 ]]; then SUBJECT_ARGS+=(--subject-share-id "$SUBJECT_SHARE_ID"); fi
+fi
 # --seal's own contract (#69): a run that fails leaves no page at --out, so an earlier page there, sealed or
 # not, is never read as this run's. Without --seal an earlier page stays until a run hands over its own
 # (publish_page says which runs may replace it).
@@ -351,6 +376,8 @@ else:
     sys.exit('report.sh: ' + sys.argv[1] + ' is neither a report-spec/v1 YAML nor a compiled pack contract (no clauses+judge or evaluator)')
 " "$SPEC")
 step "spec kind: $MODE ($SPEC)"
+[[ ${#SUBJECT_ARGS[@]} -eq 0 || "$MODE" == "judged" ]] \
+  || { echo "report.sh: --subject-tier applies to a judged pack: this --spec ($MODE) has no row per conversation to group by contact; nothing was judged" >&2; exit 2; }
 { [[ "$MODE" == "evaluator" || -z "$PERIOD_POLICY" ]] && [[ "$MODE" != "no-judge" || -z "$NOW" ]]; } \
   || fail "--period-policy and --now apply only to a deterministic pack's window (--now also sets a judged report's clock)"
 
@@ -490,6 +517,7 @@ except jev_judge.JudgeError as e:
     if [[ -n "$CARD" ]]; then CASE_SET_ARGS+=(--card "$CARD"); fi
     if [[ -n "$TITLE_OVERRIDE" ]]; then CASE_SET_ARGS+=(--title "$TITLE_OVERRIDE"); fi
     if [[ "$SEAL" -eq 1 ]]; then CASE_SET_ARGS+=(--seal); fi
+    CASE_SET_ARGS+=(${SUBJECT_ARGS[@]+"${SUBJECT_ARGS[@]}"})
     step "run_case_set.py: the case books of ${DATES[0]} to $LAST_DATE, one Result citing each case_bundle"
     python3 "$REPO/scripts/run_case_set.py" --profile "$PROFILE" --spec "$SPEC" --capsulectl "$CAPSULECTL" \
       --from "${DATES[0]}" --to "$LAST_DATE" --date "$LAST_DATE" --generated-at "$GENERATED_AT" \
@@ -521,7 +549,7 @@ except jev_judge.JudgeError as e:
   # --judge-cmd run_daily.py was given (without it, it stops with evidence unavailable).
   python3 "$REPO/scripts/rollup_day.py" --profile "$PROFILE" --spec "$SPEC" --capsulectl "$CAPSULECTL" \
     --generated-at "$GENERATED_AT" --judge-cmd "$JUDGE_CMD" --judge-model-id "$EFFECTIVE_MODEL_ID" \
-    --out "$WORK/rollup"
+    ${SUBJECT_ARGS[@]+"${SUBJECT_ARGS[@]}"} --out "$WORK/rollup"
   DEFAULT_CARD=outcome
 fi
 

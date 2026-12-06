@@ -200,6 +200,17 @@ tier salts the handle per pack; the `shared` tier salts it per share (evidencebo
 `--subject-share-id`, an id picked fresh for each share, so two shares give one customer unrelated
 handles (`handle_scope.salting: "per-share"`) and one customer cannot be linked across reports.
 Case ids stay the same in every share of one report.
+`report.sh` and `run_case_set.py` take the same `--subject-tier`, `--subject-salt-file` and `--subject-share-id`
+(evidencebook-skills#950), for a judged pack's report over case books: a copy handed to someone else is built with
+`--subject-tier shared`, the producer's salt and a share id picked fresh for that share
+(`python3 -c 'import secrets; print(secrets.token_hex(16))'`), and your own copy with `--subject-tier operator`. The
+salt is at least 16 random bytes in a file you keep outside this repository (for example
+`~/.config/evidencebook-skills/subject-salt`, mode 0600); only the scripts read it, and no output holds its bytes or
+its path. A shared build with no salt or share id is refused before anything is judged, and so is one with
+`--attach-input-originals`, `--payloads selected` or `--cases person=ID`, each of which would put a customer's own id in the copy.
+A handle is never reused across shares, so a contact cannot be followed from one share to another. Two copies of
+the same report still carry the same cases and records, so a holder of both can match a conversation, and so its
+two handles. The script cannot tell whether a share id is fresh: reusing one gives both copies the same handles.
 `--subject-facts` supplies `follow_up_of` (a `references[]` cite) and halves (from the bilateral
 records); they are validated, never inferred. Synthetic fixtures: `tests/fixtures/subject-history/`.
 `rollup_day.py --day-record` adds a `day_record` section beside it in the same `x-<pack_id>` member
