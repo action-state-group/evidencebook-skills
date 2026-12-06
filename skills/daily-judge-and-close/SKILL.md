@@ -14,7 +14,7 @@ There is no approval point in this loop by design — every judgment is pinned a
 seal either succeeds or the run stops and says so; nothing here waits on a human.
 
 Runnable with `capsulectl` built from `capsule-cli` main and its `capsulectl-book` plugin, over a book
-profile whose case shelf holds one case book per support ticket (`book backfill run --case-books`, then
+profile whose case shelf holds one case book per support ticket (`book backfill run --case-books`, with `--place-at-stated-time` for a dated backfill, then
 `book case publish --case` for each conversation, with `--backfilled` for a backfill so the conversation is committed at the ticket's stated day like the rest of its book). [`../../scripts/run_daily.py`](../../scripts/run_daily.py)
 performs exactly the steps below for one day; `tests/fresh_env.sh` and `tests/fresh_env_outcomes.sh` run it
 end to end on case books, and `tests/test_cron_day_rule.py` shows the day rule below with a ticket imported
@@ -72,7 +72,7 @@ self-attested, not witnessed. A Close covers what its book committed in its peri
   committed an import record, its conversation Capsule or a clause report on the day. Each
   covers what its book committed that day, so a ticket imported late by an ordinary import is
   in the Close for its import day, not for its own day (whose Close for that book then holds
-  no record). A backfill is different (`book backfill run --case-books`, then
+  no record). A dated backfill is different (`book backfill run --case-books --place-at-stated-time`, then
   `book case publish --backfilled`): it commits the ticket's records at the ticket's stated
   day, each record saying so itself (`placement`: a self-attested time, plus the time the book
   really committed it), so the Close for that day covers them, and the Close states how many of

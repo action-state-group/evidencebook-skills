@@ -16,7 +16,8 @@
 # tests/stub_judge.py and the rater tests/stub_rater.py, both deterministic stand-ins that say so.
 #
 # The days these tests replay onto are past days, and the Close for each covers the tickets' own records: the
-# backfill commits a case's records (root, import record, conversation Capsule) at the case's stated day, each
+# backfill (`book backfill run --case-books --place-at-stated-time`, an opt-in) commits a case's records (root, import
+# record, conversation Capsule) at the case's stated day, each
 # record saying so itself (`placement`: a self-attested time and the time the book really committed it), and
 # `book case publish --backfilled` places the conversation the same way (evidencebook#1325, evidencebook-skills#794).
 # The judge's reports are committed on the day the run happens, so they are in the Close for that day, not for the

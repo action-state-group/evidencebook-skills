@@ -1,7 +1,7 @@
 # Sourced by tests/fresh_env*.sh: how tau2 airline runs enter a profile's case shelf, the way an agent host's logs do.
 #
 #   demo/quickstart/tau2_reader.py rows    the recorded runs -> backfill-source-record/v0 rows, one case per conversation
-#   capsulectl book backfill run --case-books   one pass over the rows: each conversation its own case book on the
+#   capsulectl book backfill run --case-books --place-at-stated-time   one pass over the rows: each conversation its own case book on the
 #                                          profile's shelf (evidencebook#1209), with its person and its import record
 #   demo/quickstart/tau2_reader.py cases   one seal request per conversation, provenance_mode "backfilled", naming
 #                                          the import record of its own ticket's book
@@ -25,7 +25,7 @@ tau2_pass() {
   local ctl=$1 profile=$2 results=$3 work=$4 rc=0
   shift 4
   python3 "${TAU2_REPO:-.}/demo/quickstart/tau2_reader.py" rows --results "$results" --no-handoff --out "$work/tau2" "$@" >/dev/null
-  "$ctl" book backfill run --profile "$profile" --case-books --source "$work/tau2/rows.jsonl" >"$work/tau2/pass.json" || rc=$?
+  "$ctl" book backfill run --profile "$profile" --case-books --place-at-stated-time --source "$work/tau2/rows.jsonl" >"$work/tau2/pass.json" || rc=$?
   [[ $rc -eq 0 || $rc -eq 3 ]] || fail "capsulectl book backfill run --case-books exited $rc"
   # each ticket's request names the import batch of its own book's record, which a repeated pass keeps
   python3 "${TAU2_REPO:-.}/demo/quickstart/tau2_reader.py" cases --plan "$work/tau2" --pass "$work/tau2/pass.json" >/dev/null
