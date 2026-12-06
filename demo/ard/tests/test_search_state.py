@@ -12,6 +12,8 @@ The writes to per-search state from a tool call, found by searching desktop_serv
   4. ard_pick: ``s.picked.pop(key)`` (a seller that will refuse the payment);
   5. ard_pick: ``s.picked[key] = said``;
   6. ard_assess: ``s.assessed.pop`` and ``s.picked.pop`` for a seller whose card no longer checks out.
+Within one search a write is also bound to what the call read: an assessment to the evidence it read, a pick and a
+payment to the assessment they cite.
 ard_pay reads the pick and holds its snapshot; it is checked against the search before it sends or pays anything."""
 from __future__ import annotations
 
@@ -353,3 +355,55 @@ def test_a_card_that_stops_checking_out_in_the_same_search_drops_its_assessment_
     assert set(s.assessed) == {"kestrel"} and s.picked == {}
     assert screens.REOPENED in ds.ard_pick("alder")
     assert "No pick of Alder Print Co. can be paid now" in ds.ard_pay("alder")
+
+
+def test_an_assess_that_read_a_card_since_replaced_does_not_restore_its_assessment(s, monkeypatch):
+    """Same search: an assess held at its slow step, then the card fails to check out and a second assess drops the
+    seller's GO; the first, released, must not put the old GO back."""
+    held = Held()
+    old_ev = s.evidence["alder"]
+
+    def assess(maya, ev, key_id, price, pack):
+        if key_id == "k-alder" and ev is old_ev:
+            held.wait()
+        return _assessment()
+    monkeypatch.setattr(buyer, "assess", assess)
+    th, out = _in_thread(ds.ard_assess)
+    assert held.arrived.wait(10)
+    monkeypatch.setattr(buyer, "gather", lambda home, maya, e: buyer.Evidence(e["id"], card=None if e["id"] == "alder"
+                                                                               else dict(CARD)))
+    ds.ard_show_history()  # Alder's card no longer checks out
+    assert "not assessed" in ds.ard_assess()  # drops Alder's GO from the search
+    assert "alder" not in s.assessed
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
+    assert "alder" not in s.assessed and ds.ard_pick("alder").startswith("REFUSED")
+
+
+def test_a_pick_that_cited_an_assessment_since_replaced_sets_no_pick(s, monkeypatch):
+    held = Held()
+    monkeypatch.setattr(buyer, "hosted_problem", lambda *a: held.wait())
+    th, out = _in_thread(ds.ard_pick, "kestrel")
+    assert held.arrived.wait(10)
+    s.assessed["kestrel"] = _assessment("NO")  # same search: Kestrel reassessed since
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
+    assert s.picked == {}
+
+
+def test_a_payment_queued_on_an_assessment_since_replaced_pays_nothing(s, monkeypatch):
+    sent = []
+    monkeypatch.setattr(buyer, "open_and_pay", lambda *a, **kw: sent.append(a[2]))
+    ds.ard_pick("kestrel")
+    s.pay_lock = WatchedLock()
+    s.pay_lock.acquire()
+    try:
+        th, out = _in_thread(ds.ard_pay, "kestrel")
+        assert s.pay_lock.reached.wait(10)
+        s.assessed["kestrel"] = _assessment("NO")  # the pick stands but its GO was replaced
+    finally:
+        s.pay_lock.release()
+    th.join(10)
+    assert not th.is_alive() and "No pick of Kestrel Print can be paid now" in out[0] and sent == [], out
