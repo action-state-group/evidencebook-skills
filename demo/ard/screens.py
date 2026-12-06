@@ -405,6 +405,9 @@ HOSTED_ALLOWANCE_UNREAD = ("This demo seller did not answer just now, so nothing
 #: the History cards or the assessment), or the person went straight to the order. Plain words; the agent starts from the search again.
 REOPENED = ("This window has no search to work from (it was opened again, or the order came first). Ask me to find the sellers again: "
             "I look them up through DNS-AID, show their History cards, assess them, and then you can pick.")
+#: A step that was running when a new search replaced the sellers found: its result is not used (evidencebook-skills#929).
+SEARCH_CHANGED = ("A new search started while this step was running, so its result was not used and nothing was changed or "
+                  "paid. Ask me to run the step again.")
 #: A dispute against a hosted seller.
 HOSTED_NO_DISPUTE = "The guest run does not include disputes: this is a demo seller."
 
