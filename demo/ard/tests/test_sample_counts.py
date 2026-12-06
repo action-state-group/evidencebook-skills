@@ -188,8 +188,8 @@ def test_marys_chat_names_the_holder_when_her_deal_ties_the_name_to_the_signing_
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"}, deals=[deal])
     assert f"1 (1 ruled against {pages.seller_label('kestrel')})." in out, out
     # the page names no holder of a card with a second signing key: neither does the chat
-    assert "ruled against them" in _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"}, deals=[deal],
-                                            keys=(SAMPLE_KEY, "another key"))
+    two = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"}, deals=[deal], keys=(SAMPLE_KEY, "another key"))
+    assert "ruled against them" in two and "sample deals" not in two, two  # and no samples counted, as the page counts none
     other = types.SimpleNamespace(seller="kestrel", seller_key="someone else")
     assert "ruled against them" in _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"}, deals=[other])
 

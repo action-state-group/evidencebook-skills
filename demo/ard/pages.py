@@ -595,14 +595,21 @@ def received_holder_name(signer: str, seller: str, deals: list) -> str | None:
     return None
 
 
-def chat_holder_name(read, seller: str, deals: list) -> str | None:
-    """The name Maya's chat gives a card's holder, by the page's own rule (#829): what :func:`received_card_input` names it
-    when the card is VALID (``read.verdict``, capsulectl's answer, which carries the producer signatures) and signed by one
-    key only, through :func:`received_holder_name`, else None (the chat says "them")."""
+def single_signer(read) -> str | None:
+    """The one key that signed a card the chat read, or None for a card the page treats differently: not VALID
+    (``read.verdict``, capsulectl's answer, which carries the producer signatures) or signed by more than one key. The page
+    names no holder and counts no samples of such a card (:func:`received_card_input`), so the chat does neither (#829)."""
     if read is None or read.verdict != "VALID":
         return None
     keys = {r.get("key_id") for r in json.loads(Path(read.file).read_text()).get("records", [])}
-    return received_holder_name(next(iter(keys)), seller, deals) if len(keys) == 1 else None
+    return next(iter(keys)) if len(keys) == 1 else None
+
+
+def chat_holder_name(read, seller: str, deals: list) -> str | None:
+    """The name Maya's chat gives a card's holder, by the page's own rule (#829): :func:`received_holder_name` of the
+    card's one signer (:func:`single_signer`), else None (the chat says "them")."""
+    key = single_signer(read)
+    return received_holder_name(key, seller, deals) if key else None
 
 
 def _canonical(doc: dict) -> str:
