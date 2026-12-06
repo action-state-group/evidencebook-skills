@@ -198,8 +198,30 @@ list, in the order of the agent's tool calls), a USD band (`e+N`), the halves pr
 customer handle and `follow_up_of`. The salt (`--subject-salt-file`) is never written. The `operator`
 tier salts the handle per pack; the `shared` tier salts it per share (evidencebook-skills#93) under
 `--subject-share-id`, an id picked fresh for each share, so two shares give one customer unrelated
-handles (`handle_scope.salting: "per-share"`) and one customer cannot be linked across reports.
+handles (`handle_scope.salting: "per-share"`), so a handle alone joins nothing across shares.
 Case ids stay the same in every share of one report.
+
+**Build a shared copy.** `report.sh` and `run_case_set.py` take `--subject-tier operator|shared`,
+`--subject-salt-file` and `--subject-share-id` (evidencebook-skills#950) when they build a report over case
+books. Your own copy is `--subject-tier operator`. A copy you hand to someone else is `--subject-tier shared` with a
+new share id for that share (`python3 -c 'import secrets; print(secrets.token_hex(16))'`); never reuse an id. The
+subject salt is at least 16 random bytes in a file you keep outside this repository (for example
+`~/.config/evidencebook-skills/subject-salt`, mode 0600); no output holds its bytes or its path.
+
+**What a shared build refuses**, before anything is judged: no salt or share id, `--attach-input-originals`,
+`--payloads selected` and `--cases person=ID`, each of which can put a customer's own id in the copy. A shared build
+needs a profile with case books and is refused otherwise, because the rollup path's bundle carries each
+conversation's full text.
+
+**What a handle does.** A handle is pseudonymous: it names a contact within one share, not outside it. Each share gets
+its own handles, so a handle alone does not follow a contact from one share to another. Two copies of the same report
+still carry the same cases and records, so whoever holds both can match a conversation across them, and with it the
+contact's two handles. The script cannot tell whether a share id is fresh: a reused id gives both copies the same
+handles.
+
+**What to hand over.** The page only: `run.json` and the run's logs are yours, and can quote a conversation when a
+judge fails.
+
 `--subject-facts` supplies `follow_up_of` (a `references[]` cite) and halves (from the bilateral
 records); they are validated, never inferred. Synthetic fixtures: `tests/fixtures/subject-history/`.
 `rollup_day.py --day-record` adds a `day_record` section beside it in the same `x-<pack_id>` member
