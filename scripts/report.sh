@@ -719,17 +719,23 @@ build_record() {
 }
 if ! build_page ${CHARTS_ARGS[@]+"${CHARTS_ARGS[@]}"} 2>"$WORK/report-build.err" >"$WORK/report-build.json"; then
   # A build that wrote the page and then failed (sealing it, say) leaves it in the run directory, never handed over.
-  if [[ -f "$PAGE" ]]; then mv "$PAGE" "$WORK/report.html"; build_record "$WORK/report.html"; else cat "$WORK/report-build.json"; fi
+  NOT_HANDED="no page was handed over to --out"
+  if [[ -f "$PAGE" ]]; then
+    mv "$PAGE" "$WORK/report.html"; build_record "$WORK/report.html"
+    NOT_HANDED="$NOT_HANDED (the page the build wrote stays in $WORK/report.html)"
+  else
+    cat "$WORK/report-build.json"
+  fi
   cat "$WORK/report-build.err" >&2
   # A viewer older than capsule-viewer#819 refuses a week or an open month, and a capsulectl from before
   # evidencebook#1226 refuses a calendar lane with no rows: the run stops (calendar_rows.py refusal names the
   # release that draws it), and is never rebuilt without the calendar (#916). Any other refusal stops it too.
   if [[ ${#CHARTS_ARGS[@]} -gt 0 ]] && ! python3 "$REPO/scripts/calendar_rows.py" refusal <"$WORK/report-build.err"; then
-    write_calendar_record "none: this capsulectl's viewer refused to draw the calendar over ${DATES[0]} to $LAST_DATE; no page was written"
-    fail "the calendar over ${DATES[0]} to $LAST_DATE was refused (above); no page was written"
+    write_calendar_record "none: this capsulectl's viewer refused to draw the calendar over ${DATES[0]} to $LAST_DATE; $NOT_HANDED"
+    fail "the calendar over ${DATES[0]} to $LAST_DATE was refused (above); $NOT_HANDED"
   fi
-  write_calendar_record "none: book report build failed; no page was written"
-  fail "book report build failed; no page was written"
+  write_calendar_record "none: book report build failed; $NOT_HANDED"
+  fail "book report build failed; $NOT_HANDED"
 else
   cat "$WORK/report-build.err" >&2
 fi

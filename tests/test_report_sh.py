@@ -585,7 +585,7 @@ class ReportShJudgedPath(unittest.TestCase):
                                keep_out=True, env_extra={"STUB_REFUSE_CHARTS": refusal})
         self.assertNotEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertIn("capsulectl v0.1.5", proc.stderr)
-        self.assertIn("no page was written", proc.stderr)
+        self.assertIn("no page was handed over to --out", proc.stderr)
         (build,) = self.builds()  # one build, with the calendar: never rebuilt without it
         self.assertIn("--charts", build)
         self.assert_out(seal, earlier)
@@ -679,6 +679,8 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertTrue((run / "report.html").is_file())
         self.assertEqual(pathlib.Path(json.loads((run / "report-build.json").read_text())["report"]).resolve(),
                          run / "report.html")
+        for told in (proc.stderr, self.record()["calendar"]):
+            self.assertIn("no page was handed over to --out (the page the build wrote stays in", told)
         self.assertFalse(list(self.tmp.glob(".report-build.*")), "the private folder is removed")
 
     def test_the_build_record_names_the_page_at_out(self):
