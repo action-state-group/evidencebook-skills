@@ -407,3 +407,66 @@ def test_a_payment_queued_on_an_assessment_since_replaced_pays_nothing(s, monkey
         s.pay_lock.release()
     th.join(10)
     assert not th.is_alive() and "No pick of Kestrel Print can be paid now" in out[0] and sent == [], out
+
+
+def test_a_yes_after_the_assessment_and_pick_were_cleared_in_the_same_search_sends_nothing(s, monkeypatch):
+    held, sent = Held(), []
+    monkeypatch.setattr(ds, "gate_off", lambda: False)
+    monkeypatch.setattr(ds, "dialog_answer", lambda *a: (held.wait(), "yes")[1])
+
+    def open_and_pay(home, maya, seller, key, chosen, adjudicator, rail, summary, ask, say, **kw):
+        assert ask(buyer.Question("Approve this payment", "text", "Pay", "Cancel")) == "yes"
+        sent.append(seller)
+        return None
+    monkeypatch.setattr(buyer, "open_and_pay", open_and_pay)
+    ds.ard_pick("kestrel")
+    th, out = _in_thread(ds.ard_pay, "kestrel")
+    assert held.arrived.wait(10)
+    s.assessed.pop("kestrel"), s.picked.pop("kestrel")  # a later step of the same search drops both while she answers
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0] and sent == [], out
+
+
+def test_an_assess_that_read_a_failed_card_since_replaced_deletes_nothing(s, monkeypatch):
+    """The failed reading is old: Alder's card was fetched again and assessed GO and picked since; the old call's
+    deletion of Alder's assessment and pick must not run."""
+    held, old_ev = Held(), s.evidence["alder"]
+    s.evidence["alder"] = buyer.Evidence("alder", card=None)  # the card this assess call reads: failed
+    import builtins
+    orig_print = print
+
+    def gated(*a, **kw):  # hold the call at Alder's not-assessed line, which is printed before the deletion
+        if a and "not assessed: no checked History card" in str(a[0]):
+            held.wait()
+        return orig_print(*a, **kw)
+    monkeypatch.setattr(builtins, "print", gated)
+    th, out = _in_thread(ds.ard_assess)
+    assert held.arrived.wait(10)
+    s.evidence["alder"] = old_ev  # the card is fetched again, assessed and picked
+    s.assessed["alder"] = _assessment()
+    s.picked["alder"] = "Pick Alder Print Co."
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
+    assert "alder" in s.assessed and s.picked == {"alder": "Pick Alder Print Co."}
+
+
+def test_a_late_hosted_refusal_deletes_no_newer_pick(s, monkeypatch):
+    """An ard_pick held at its hosted check, then a newer pick of the same seller on a newer assessment in the same
+    search: the late refusal must not delete the newer pick."""
+    held = Held()
+
+    def hosted_problem(*a):
+        held.wait()
+        return "Kestrel's allowance is used up"
+    monkeypatch.setattr(buyer, "hosted_problem", hosted_problem)
+    th, out = _in_thread(ds.ard_pick, "kestrel")
+    assert held.arrived.wait(10)
+    newer = _assessment()
+    s.assessed["kestrel"] = newer
+    s.picked["kestrel"] = "Pick Kestrel Print."
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
+    assert s.picked == {"kestrel": "Pick Kestrel Print."}
