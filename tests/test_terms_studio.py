@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import pathlib
+import shlex
 import subprocess
 import sys
 import os
@@ -826,17 +827,32 @@ class CoverageReport(unittest.TestCase):
 
 
 def v1_bundle(offer=150, received="175", scale=2, status="settled", legs=1, delivers=1, code="USD", extra=()):
-    """The members of a `deal report --bundle` an x-deal-v1 sale is read from (evidence-bundle/v2)."""
+    """The members of a `deal report --bundle` an x-deal-v1 sale is read from (evidence-bundle/v2), as capsulectl
+    8bd92267 writes them: a capsule's `settlement` member, its disclosure's payload_commitments naming its payload, and
+    a settle payload's body.supersedes / body.reverses naming an earlier record's payload digest. `extra` is
+    (name, settlement leg fields, body fields) for further payee-observed legs."""
     import base64
+    payloads, disclosures, records = {}, {}, []
 
-    def payload(record_type, body, at):
-        return base64.urlsafe_b64encode(json.dumps({"body": body, "x-deal-v1": {"record_type": record_type, "at": at}}).encode()).decode()
-    leg = {"settlement": {"leg": "payee_observed", "observed_at": "2026-12-06T19:30:21Z", "status": status,
-                          "received": {"assetCode": code, "assetScale": scale, "value": received}}}
-    return {"records": [dict(leg, capsule_id=f"leg{i}") for i in range(legs)] + list(extra),
+    def add(name, record_type, body, at, settlement=None):
+        digest = f"payload-{name}"
+        payloads[digest] = base64.urlsafe_b64encode(json.dumps({"body": body, "x-deal-v1": {"record_type": record_type, "at": at}}).encode()).decode()
+        if settlement is not None:
+            records.append({"capsule_id": name, "settlement": settlement})
+            disclosures[name] = {"agent_input": {"payload_commitments": [digest]}}
+
+    def leg(**fields):
+        return dict({"leg": "payee_observed", "observed_at": "2026-12-06T19:30:21Z", "status": status,
+                     "received": {"assetCode": code, "assetScale": scale, "value": received}}, **fields)
+    for i in range(legs):
+        add(f"leg{i}", "settle", {"leg": "payee", "statements": []}, "2026-12-06T19:30:21Z", leg())
+    for name, fields, body in extra:
+        add(name, "settle", dict({"leg": "payee", "statements": []}, **body), "2026-12-06T19:30:23Z", leg(**fields))
+    for i in range(delivers):
+        add(f"deliver{i}", "perform", {"act": "deliver"}, "2026-12-06T19:30:22Z")
+    return {"records": records, "disclosures": disclosures,
             "extensions": {"x-deal-v1": {"book": {"offer": {"agent_input": {"body": {"terms": {"price_minor": offer, "currency": "USD"}}}}}},
-                           "evidencebook/payloads": {f"d{i}": payload("perform", {"act": "deliver"}, "2026-12-06T19:30:22Z")
-                                                     for i in range(delivers)}}}
+                           "evidencebook/payloads": payloads}}
 
 
 class V1StoreRead(unittest.TestCase):
@@ -864,16 +880,15 @@ class V1StoreRead(unittest.TestCase):
 
     def test_a_superseded_leg_and_a_refund_leg_are_not_the_payment(self):
         import deal_store
-        settled = {"capsule_id": "settled", "references": [{"citation_purpose": "supersedes", "digest": "leg0"}],
-                   "settlement": {"leg": "payee_observed", "observed_at": "2026-12-06T19:30:23Z", "status": "settled",
-                                  "received": {"assetCode": "USD", "assetScale": 2, "value": "150"}}}
+        ref = lambda name: {"digest": f"payload-{name}", "digest_alg": "SHA-256", "type": "deal-record"}
+        settled = ("settled", {"status": "settled", "observed_at": "2026-12-06T19:30:23Z", "received": {"assetCode": "USD", "assetScale": 2, "value": "150"}},
+                   {"supersedes": ref("leg0")})
         sale = deal_store.sale_from_bundle("d", v1_bundle(status="pending", received="0", extra=[settled]))
         self.assertEqual((sale["accepted_price"], sale["paid_at"]), (150, "2026-12-06T19:30:23Z"))
-        refund = {"capsule_id": "refund", "references": [{"citation_purpose": "reverses", "digest": "settled"}],
-                  "settlement": {"leg": "payee_observed", "observed_at": "2026-12-06T19:30:30Z", "status": "settled",
-                                 "received": {"assetCode": "USD", "assetScale": 2, "value": "150"}}}
+        refund = ("refund", {"status": "settled", "observed_at": "2026-12-06T19:30:30Z", "received": {"assetCode": "USD", "assetScale": 2, "value": "150"}},
+                  {"reverses": ref("settled")})
         sale = deal_store.sale_from_bundle("d", v1_bundle(status="pending", received="0", extra=[settled, refund]))
-        self.assertEqual(sale["accepted_price"], 150)
+        self.assertEqual((sale["accepted_price"], sale["paid_at"]), (150, "2026-12-06T19:30:23Z"))
 
     def fake(self, listing, bundles):
         calls = []
@@ -915,6 +930,10 @@ class V1StoreRead(unittest.TestCase):
         self.assertIn("v1w", str(cm.exception))
         self.assertIn("deal tick --now", str(cm.exception))
         self.assertIn(f"XDG_CONFIG_HOME={t}", str(cm.exception))
+        spaced = pathlib.Path(t) / "Seller Store"
+        with self.assertRaises(deal_store.StoreError) as cm:
+            deal_store.sales_from_store(spaced, run=run)
+        self.assertIn(f"XDG_CONFIG_HOME={shlex.quote(str(spaced))}", str(cm.exception))
 
     def test_a_store_with_no_agreed_v1_deal_and_no_closed_v0_deal_says_so(self):
         import deal_store

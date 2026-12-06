@@ -49,6 +49,7 @@ import base64
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import tempfile
 
@@ -138,15 +139,15 @@ V1_AGREED_STATES = ("open", "settled")
 
 
 def _payloads(bundle):
-    """The bundle's payloads as parsed JSON objects (extensions.evidencebook/payloads, base64url)."""
-    out = []
+    """The bundle's payloads by digest (extensions.evidencebook/payloads, base64url JSON); one that does not parse is left out."""
+    out = {}
     ext = bundle.get("extensions") if isinstance(bundle.get("extensions"), dict) else {}
-    for raw in (ext.get("evidencebook/payloads") or {}).values():
+    for digest, raw in (ext.get("evidencebook/payloads") or {}).items():
         try:
-            out.append(json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))))
+            out[digest] = json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)))
         except (ValueError, TypeError):
             continue
-    return out
+    return {d: p for d, p in out.items() if isinstance(p, dict)}
 
 
 def _one(items):
@@ -164,18 +165,26 @@ def sale_from_bundle(deal_id, bundle):
     if isinstance(terms, dict) and _minor(terms.get("price_minor")) is not None:
         sale["offered_price"] = terms["price_minor"]
     # The deal's payment: the payee-observed legs a later observation has not superseded (a pending leg
-    # replaced by its settled one) and that are not a refund (a reversal's own leg). A record names what it
-    # supersedes or reverses in references[].citation_purpose (evidencebook testdata/legacy-citation-purpose).
-    records = [r for r in bundle.get("records") or [] if isinstance(r, dict)]
+    # replaced by its settled one) and that are not a refund. A settle payload names what it supersedes or
+    # reverses in body.supersedes / body.reverses, by the digest of that record's payload; a capsule's own
+    # payload is the one its disclosure's payload_commitments names.
+    by_digest = _payloads(bundle)
+    replaced = {((p.get("body") or {}).get("supersedes") or {}).get("digest") for p in by_digest.values()}
+    disclosures = bundle.get("disclosures") if isinstance(bundle.get("disclosures"), dict) else {}
 
-    def cited(purpose):
-        return {ref.get("digest") for r in records for ref in r.get("references") or []
-                if isinstance(ref, dict) and ref.get("citation_purpose") == purpose}
-    replaced = cited("supersedes")
-    legs = [r["settlement"] for r in records
-            if isinstance(r.get("settlement"), dict) and r["settlement"].get("leg") == "payee_observed"
-            and r.get("capsule_id") not in replaced
-            and not any(isinstance(ref, dict) and ref.get("citation_purpose") == "reverses" for ref in r.get("references") or [])]
+    def payload_of(record):
+        commits = (((disclosures.get(record.get("capsule_id")) or {}).get("agent_input") or {}).get("payload_commitments")) or []
+        return commits[0] if len(commits) == 1 else None
+    legs = []
+    for r in bundle.get("records") or []:
+        if not isinstance(r, dict) or not isinstance(r.get("settlement"), dict) or r["settlement"].get("leg") != "payee_observed":
+            continue
+        digest = payload_of(r)
+        body = (by_digest.get(digest) or {}).get("body") or {}
+        if digest is None or digest not in by_digest:
+            continue  # a leg whose payload the bundle does not carry cannot be told from a replaced or refund one
+        if digest not in replaced and not body.get("reverses"):
+            legs.append(r["settlement"])
     leg = _one(legs)
     if leg and leg.get("status") == "settled":
         got = leg.get("received") if isinstance(leg.get("received"), dict) else {}
@@ -186,7 +195,7 @@ def sale_from_bundle(deal_id, bundle):
             sale["accepted_price"] = int(value)
         if isinstance(leg.get("observed_at"), str):
             sale["paid_at"] = leg["observed_at"]
-    delivered = [p for p in _payloads(bundle) if isinstance(p, dict)
+    delivered = [p for p in by_digest.values() if isinstance(p, dict)
                  and (p.get("x-deal-v1") or {}).get("record_type") == "perform"
                  and (p.get("body") or {}).get("act") == "deliver"]
     d = _one(delivered)
@@ -238,7 +247,8 @@ def sales_from_store(home, profile="deal", capsulectl="capsulectl", run=subproce
     waiting = [i["deal_id"] for i in deals if i.get("version") == "x-deal-v1" and i.get("state") == "not_checkpointed"]
     if waiting:
         raise StoreError(f"{len(waiting)} x-deal-v1 deal(s) have records no checkpoint covers yet ({', '.join(waiting)}): "
-                         f"run `XDG_CONFIG_HOME={home} XDG_DATA_HOME={home} XDG_STATE_HOME={home} capsulectl --profile {profile} deal tick --now`, "
+                         f"run `XDG_CONFIG_HOME={shlex.quote(str(home))} XDG_DATA_HOME={shlex.quote(str(home))} "
+                         f"XDG_STATE_HOME={shlex.quote(str(home))} capsulectl --profile {profile} deal tick --now`, "
                          "then read the store again")
     if any("/" in d or ".." in d for d, _ in ids):
         raise StoreError("a deal id in the listing is not a plain id")
