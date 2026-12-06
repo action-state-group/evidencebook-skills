@@ -689,7 +689,10 @@ def test_the_timeout_text_offers_the_other_seller_only_after_a_go_assessment():
     assert ('say "The approval timed out, so nothing was paid. Say if you want to order from <the seller> again." and, only '
             'when the most recent ard_assess line for the other seller said GO, end it "again, or choose the other seller." '
             'instead') in pay
-    assert "if she chooses the other seller, call ard_pick for it first" in pay
+    # both ways out of the payment (the client's timeout, and the order's refusal): the same seller again is ard_pay, the
+    # other seller is ard_pick first, since ard_pay refuses a seller with no pick
+    assert pay.count("if she chooses the other seller, call ard_pick for it first") == 2
+    assert "if she asks for the order, call ard_pay again" not in pay
 
 
 class _Stop(Exception):

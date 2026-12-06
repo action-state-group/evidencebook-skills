@@ -1106,7 +1106,8 @@ _PAY = ("Step 6: pay the picked seller on the {rail}. A dialog appears in this w
         "seller again, call ard_pay again: its dialog asks her; if she chooses the other seller, call ard_pick for it first. "
         "If it ends instead in an error saying the order was not placed or was held, nothing was paid: do not retry on your "
         "own. Tell Maya, with no question, first every reason the error lists, each on its own line, then its closing "
-        "sentence or statement word for word; if she asks for the order, call ard_pay again: its dialog asks her. Never "
+        "sentence or statement word for word; if she asks for the same seller again, call ard_pay again: its dialog asks "
+        "her; if she chooses the other seller, call ard_pick for it first. Never "
         "offer to change her spending limit: change it only when she asks for that in her own words. When the error says "
         "she did not answer in time or the question could not be shown, never say she declined it.")
 
