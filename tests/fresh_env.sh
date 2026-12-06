@@ -136,7 +136,7 @@ jq -e 'all(.closes[]; .already_closed == false and .unilateral and .window == [1
   || fail "a Close for $day was already sealed, or its window is not the case's root, import and conversation, all backfilled: $(jq -c '[.closes[] | [.window, .window_records, .window_backfilled]]' "$work/daily.json")"
 jq -e --argjson n "$CASES" '.window_records == 3 * $n and .window_backfilled == 3 * $n' "$work/daily.json" >/dev/null \
   || fail "the run log's totals do not state the day's backfilled records: $(jq -c '[.window_records, .window_backfilled]' "$work/daily.json")"
-python3 - "$work/daily.json" "$day" "$CTL" <<'PYEOF' || fail "a report does not state its case's day"
+report_days() { python3 - "$1" "$2" "$CTL" <<'PYEOF' || fail "a report does not state its case's day"
 import json, subprocess, sys
 run, day, ctl = json.load(open(sys.argv[1])), sys.argv[2], sys.argv[3]
 for cid in run["reports"]:
@@ -146,6 +146,8 @@ for cid in run["reports"]:
     assert body["period"] == f"day:{day}", (cid, body["period"])
 print(f"{len(run['reports'])} reports, each `period: day:{day}`, one Close per case book over its three backfilled records")
 PYEOF
+}
+report_days "$work/daily.json" "$day"
 
 step "daily-judge-and-close again for $day: nothing new is sealed"
 shelf_state >"$work/state-before"
@@ -183,6 +185,7 @@ daily "$day2" >"$work/daily2.json"
 jq -e --argjson n "$CASES2" 'all(.closes[]; .already_closed == false and .window == [1, 3] and .window_records == 3 and .window_backfilled == 3)
                              and (.closes | length) == $n and .window_backfilled == 3 * $n' "$work/daily2.json" >/dev/null \
   || fail "$day2's Closes are not each one case's root, import and conversation, all backfilled: $(jq -c '[.closes[] | [.window, .window_records, .window_backfilled]]' "$work/daily2.json")"
+report_days "$work/daily2.json" "$day2"
 
 step "weekly-blind-expert: sample, then pause for the designated rater"
 set +e

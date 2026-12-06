@@ -251,7 +251,7 @@ range_dir=$work/range-runs/last-run
 for d in "$first" "$day"; do
   jq -e '.cases == 1 and .reports_new == 0 and all(.closes[]; .already_closed)' "$range_dir/runs/day-$d/run.json" >/dev/null \
     || fail "report.sh's rerun with the right key judged or closed $d's case again: $(jq -c . "$range_dir/runs/day-$d/run.json")"
-    # a rerun into another folder reads the counts from the sealed Close's bundle, so they are the first run's
+  # a rerun into another folder reads the counts from `book close`'s output (a repeat reads the sealed Close), so they are the first run's
   diff <(jq -c '[.closes[] | [.case, .window_records, .window_backfilled]] | sort' "$work/range-wrong/last-run/runs/day-$d/run.json") \
        <(jq -c '[.closes[] | [.case, .window_records, .window_backfilled]] | sort' "$range_dir/runs/day-$d/run.json") >/dev/null \
     || fail "the rerun for $d reports other window counts than the run that sealed the Close"

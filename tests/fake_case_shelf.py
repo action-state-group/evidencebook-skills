@@ -171,7 +171,9 @@ def main(argv):
             kinds = {}
             for r in covered:
                 kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
-            return {"close": {"counts_by_kind": kinds}, "placed_records": sum(1 for r in covered if r.get("placed"))}
+            placed = sum(1 for r in covered if r.get("placed"))
+            # as capsulectl's output: the field is left out when no record of the window is placed
+            return {"close": {"counts_by_kind": kinds}, **({"placed_records": placed} if placed else {})}
 
         def outputs(record_id):  # written on a repeat too, as closeOutputs does after either path
             for flag in ("--capsule-out", "--bundle-out"):
