@@ -540,12 +540,6 @@ _search_run = threading.Lock()
 _generation = 0
 
 
-def _search_state() -> int:
-    """The current search generation, for a call to hold until its writes."""
-    with _state_lock:
-        return _generation
-
-
 def _same_search(gen: int) -> None:
     """Refuse a call whose search was replaced since it started. Call with ``_state_lock`` held, right before a write."""
     if gen != _generation:
@@ -971,6 +965,10 @@ def ard_assess() -> None:
         ev = evidence.get(e["id"])
         if ev is None or ev.card is None:
             print(f"  {e['name']:18} not assessed: no checked History card")
+            with _state_lock:  # an assessment and a pick from a card that no longer checks out stand for nothing (#929)
+                _same_search(gen)
+                s.assessed.pop(e["id"], None)
+                s.picked.pop(e["id"], None)
             continue
         a = buyer.assess(s.maya, ev, e["commitment"]["key_id"], e["offer"]["price_msat"], p)
         with _state_lock:
@@ -1092,6 +1090,8 @@ def ard_pick(seller: str, said: str = "") -> None:
         sellers = " and ".join(v["label"] for v in SELLERS.values())
         raise RuntimeError(f"Those words don't match one seller, so no seller was picked. The sellers are {sellers}.")
     a = assessed[key]
+    with _state_lock:  # a search that already replaced this one seals nothing (the write below is the gate for payment)
+        _same_search(gen)
     buyer.seal_pick(s.maya, keys[key], a, [m for k, m in assessed.items() if k != key], said)
     print(f"pick sealed before any payment: {SELLERS[key]['label']} at {screens.msat(a.price_msat)}, citing every assessment")
     if a.verdict != "GO":
@@ -1125,8 +1125,8 @@ def usable_other(s, key: str) -> bool:
     """Whether the seller other than ``key`` can be picked now: its last assessment is GO, the one verdict ard_pick lets
     proceed (a LIMIT or NO stops there, and a seller with no assessment cannot be picked: screens.REOPENED), so Maya
     is offered only a seller she can use (evidencebook-skills#926)."""
-    others = [k for k in SELLERS if k != key]
-    return any(k in s.assessed and s.assessed[k].verdict == "GO" for k in others)
+    assessed = s.assessed  # one read: a new search rebinds it (#929)
+    return any(k in assessed and assessed[k].verdict == "GO" for k in SELLERS if k != key)
 
 
 def declined_next(name: str, reasons: list[str] | None = None, other: bool = True) -> str:
@@ -1164,7 +1164,7 @@ _PAY = ("Step 6: pay the picked seller on the {rail}. A dialog appears in this w
         "seller again, call ard_pay again: its dialog asks her; if she chooses the other seller, call ard_pick for it first. "
         "If it ends instead with the held order's answer (the hold's sentence, then that she chose Don't buy or did not answer in "
         "time) or in an error saying the order was not placed or was held, nothing was paid: do not retry on your "
-        "own. Tell Maya, with no question, first every reason the error lists, each on its own line, then its closing "
+        "own. Tell Maya, with no question, first every reason it lists, each on its own line, then its closing "
         "sentence or statement word for word; if she asks for the same seller again, call ard_pay again: its dialog asks "
         "her; if she chooses the other seller, call ard_pick for it first. Never "
         "offer to change her spending limit: change it only when she asks for that in her own words. When the error says "
@@ -1194,11 +1194,14 @@ def ard_pay(seller: str) -> None:
                 answer["how"] = "yes"
             else:
                 answer["how"] = dialog_answer(q.title, q.text, q.yes, q.no)
-            with _state_lock:  # a new search while she answered: nothing is sent or paid on the old search's pick (#929)
-                _same_search(gen)
+            if answer["how"] == "yes":  # a new search while she answered: nothing is sent or paid on the old search's pick (#929)
+                with _state_lock:  # her Don't buy or no answer sends nothing, and is recorded and told as it was
+                    _same_search(gen)
             return answer["how"]
-        with _state_lock:  # waiting for the lock above may have taken as long as another payment's dialog
-            _same_search(gen)
+        with _state_lock:  # waiting for the lock above may have taken as long as another payment's dialog: the pick must
+            _same_search(gen)  # still stand, as this call read it (an ard_pick for this seller may have dropped it since)
+            if s.picked.get(key) != picked:
+                raise RuntimeError(f"No pick of {name} can be paid now, so nothing was paid. Pick a seller first.")
         made = buyer.open_and_pay(s.home, s.maya, key, seller_key, a, s.adjudicator.named(), s.rail, summary, ask,
                                   print, simulated=not _real(), said=lambda w: dialog_text(w) + typed_note(), rail_words=words,
                                   request=request, picked=picked)

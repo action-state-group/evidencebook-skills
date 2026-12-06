@@ -10,7 +10,8 @@ The writes to per-search state from a tool call, found by searching desktop_serv
   2. ard_show_history: ``s.evidence[id] = ev``;
   3. ard_assess: ``s.assessed[id] = a``;
   4. ard_pick: ``s.picked.pop(key)`` (a seller that will refuse the payment);
-  5. ard_pick: ``s.picked[key] = said``.
+  5. ard_pick: ``s.picked[key] = said``;
+  6. ard_assess: ``s.assessed.pop`` and ``s.picked.pop`` for a seller whose card no longer checks out.
 ard_pay reads the pick and holds its snapshot; it is checked against the search before it sends or pays anything."""
 from __future__ import annotations
 
@@ -41,6 +42,15 @@ class FakeMaya:
         return "intent"
 
 
+#: A card the History step can word (no deals, no disputes).
+CARD = {"derivation": "standard_history/3",
+        "outcomes": {"of": 0, "held": 0, "did_not_hold": 0, "undecided": 0},
+        "disputes": {"received": {"of": 0, "by_outcome": {"against": 0, "open": 0, "for": 0, "split": 0, "no_finding": 0,
+                                                          "withdrawn": 0, "of": 0},
+                                  "by_forum": {"auto": 0, "network": 0, "rail": 0, "external": 0, "of": 0}},
+                     "raised": {"of": 0, "by_outcome": {}}}}
+
+
 def _entry(key, price=1000):
     return {"id": key, "name": key.title(), "commitment": {"key_id": f"k-{key}"}, "offer": {"price_msat": price}}
 
@@ -61,6 +71,26 @@ class Held:
         assert self.go.wait(10), "the held call was never released"
 
 
+class WatchedLock:
+    """A lock that says when a thread has reached it, so a test waits for the thread to be blocked there, not for time."""
+
+    def __init__(self):
+        self.lock, self.reached = threading.Lock(), threading.Event()
+
+    def __enter__(self):
+        self.reached.set()
+        self.lock.acquire()
+
+    def __exit__(self, *exc):
+        self.lock.release()
+
+    def acquire(self):
+        self.lock.acquire()
+
+    def release(self):
+        self.lock.release()
+
+
 def _in_thread(fn, *args):
     out: list = []
     th = threading.Thread(target=lambda: out.append(fn(*args)))
@@ -76,7 +106,7 @@ def s(monkeypatch):
     sess = types.SimpleNamespace(
         maya=maya, home=None, entries=list(entries), ask="the first ask", picked={}, pack=None, deals=[], log=[],
         keys={"alder": "k-alder", "kestrel": "k-kestrel"},
-        evidence={k: buyer.Evidence(k, card={"outcomes": {}}) for k in ("alder", "kestrel")},
+        evidence={k: buyer.Evidence(k, card=dict(CARD)) for k in ("alder", "kestrel")},
         assessed={"alder": _assessment(), "kestrel": _assessment()},
         adjudicator=types.SimpleNamespace(named=dict), rail=None, pay_lock=threading.Lock())
     sess.next_search = list(entries)  # what the next ard_find_sellers finds
@@ -117,8 +147,9 @@ def test_a_seller_whose_card_fails_to_verify_on_reassessment_cannot_be_picked(s,
     _search(s, "alder", "kestrel")
     assert s.assessed == {} and s.evidence == {}
     monkeypatch.setattr(buyer, "gather", lambda home, maya, e: buyer.Evidence(e["id"], card=None if e["id"] == "alder"
-                                                                               else {"outcomes": {}}))
-    ds.ard_show_history()
+                                                                               else dict(CARD)))
+    history = ds.ard_show_history()
+    assert "REFUSED" not in history and "History card:" in history, history  # the tool itself ran through
     out = ds.ard_assess()
     assert "Alder" in out and "not assessed: no checked History card" in out, out
     assert set(s.assessed) == {"kestrel"}
@@ -204,6 +235,8 @@ def test_an_older_search_cannot_overwrite_a_newer_one(s, monkeypatch):
     """Searches run one at a time: the second waits for the first, so the first never finishes after the second and the
     state at the end is the second's."""
     held, calls = Held(), []
+    run = WatchedLock()
+    monkeypatch.setattr(ds, "_search_run", run)
 
     def find(home, who):
         calls.append(len(calls))
@@ -214,8 +247,9 @@ def test_an_older_search_cannot_overwrite_a_newer_one(s, monkeypatch):
     monkeypatch.setattr(ds.finder, "find", find)
     first, _ = _in_thread(ds.ard_find_sellers, "first")
     assert held.arrived.wait(10)
+    run.reached.clear()  # the first search holds the run lock; the next arrival is the second
     second, _ = _in_thread(ds.ard_find_sellers, "second")
-    second.join(0.5)
+    assert run.reached.wait(10)
     assert second.is_alive() and calls == [0]  # the second search has not begun: nothing of it can be overwritten
     held.go.set()
     first.join(10), second.join(10)
@@ -232,11 +266,11 @@ def test_a_payment_held_at_its_lock_sends_and_pays_nothing_after_a_new_search(s,
     monkeypatch.setattr(buyer, "open_and_pay", open_and_pay)
     ds.ard_pick("kestrel")
     assert s.picked == {"kestrel": ""}
+    s.pay_lock = WatchedLock()
     s.pay_lock.acquire()  # another step holds the payment lock, as a payment waiting for its delivery does
     try:
         th, out = _in_thread(ds.ard_pay, "kestrel")
-        th.join(0.5)
-        assert th.is_alive()
+        assert s.pay_lock.reached.wait(10)  # the payment is blocked at the lock
         _search(s, "alder", "kestrel")
     finally:
         s.pay_lock.release()
@@ -263,3 +297,59 @@ def test_a_payment_answered_after_a_new_search_sends_and_pays_nothing(s, monkeyp
     th.join(10)
     assert not th.is_alive() and out[0].startswith("REFUSED") and screens.SEARCH_CHANGED in out[0], out
     assert sent == []
+
+
+def test_a_payment_whose_pick_was_dropped_while_it_waited_pays_nothing(s, monkeypatch):
+    """A payment queued at the lock holds the pick it read; an ard_pick of the same seller in the same search that drops
+    the pick (the seller refuses it) leaves the queued payment nothing to pay, even if the seller recovers."""
+    sent = []
+    monkeypatch.setattr(buyer, "open_and_pay", lambda *a, **kw: sent.append(a[2]))
+    ds.ard_pick("kestrel")
+    s.pay_lock = WatchedLock()
+    s.pay_lock.acquire()
+    try:
+        th, out = _in_thread(ds.ard_pay, "kestrel")
+        assert s.pay_lock.reached.wait(10)
+        monkeypatch.setattr(buyer, "hosted_problem", lambda *a: "Kestrel's allowance is used up")
+        assert "REFUSED: Kestrel's allowance is used up" in ds.ard_pick("kestrel")  # drops the pick
+        monkeypatch.setattr(buyer, "hosted_problem", lambda *a: None)  # and the seller is back
+    finally:
+        s.pay_lock.release()
+    th.join(10)
+    assert not th.is_alive() and "No pick of Kestrel Print can be paid now" in out[0] and sent == [], out
+
+
+def test_her_dont_buy_after_a_new_search_is_still_told_as_her_answer(s, monkeypatch):
+    """A new search while the dialog is open sends nothing on a yes; her no is recorded and told as it was, not
+    replaced by the search line."""
+    held, sent = Held(), []
+    monkeypatch.setattr(ds, "gate_off", lambda: False)
+    monkeypatch.setattr(ds, "dialog_answer", lambda *a: (held.wait(), ds.NO)[1])
+
+    def open_and_pay(home, maya, seller, key, chosen, adjudicator, rail, summary, ask, say, **kw):
+        assert ask(buyer.Question("Approve this payment", "text", "Pay", "Cancel")) == ds.NO
+        return None
+    monkeypatch.setattr(buyer, "open_and_pay", open_and_pay)
+    ds.ard_pick("kestrel")
+    th, out = _in_thread(ds.ard_pay, "kestrel")
+    assert held.arrived.wait(10)
+    _search(s, "alder", "kestrel")
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and "You chose Cancel, so the order was not placed" in out[0], out
+    assert screens.SEARCH_CHANGED not in out[0]
+
+
+def test_a_card_that_stops_checking_out_in_the_same_search_drops_its_assessment_and_pick(s, monkeypatch):
+    """Maya's agent shows the history again before a second order, and Alder's card no longer verifies: the GO and the
+    pick it had from the same search stand for nothing."""
+    ds.ard_pick("alder")
+    assert set(s.picked) == {"alder"}
+    monkeypatch.setattr(buyer, "gather", lambda home, maya, e: buyer.Evidence(e["id"], card=None if e["id"] == "alder"
+                                                                               else dict(CARD)))
+    ds.ard_show_history()
+    out = ds.ard_assess()
+    assert "not assessed: no checked History card" in out, out
+    assert set(s.assessed) == {"kestrel"} and s.picked == {}
+    assert screens.REOPENED in ds.ard_pick("alder")
+    assert "No pick of Alder Print Co. can be paid now" in ds.ard_pay("alder")
