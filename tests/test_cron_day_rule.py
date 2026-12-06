@@ -40,22 +40,25 @@ JUDGE = f"{sys.executable} {ROOT / 'tests' / 'stub_judge.py'}"
 HISTORICAL, IMPORTED, NEXT = "2026-09-02", "2026-10-07", "2026-10-08"
 
 
-def ticket(task_id, happened, imported):
+def ticket(task_id, happened, imported, placed=False):
     """A case book as `book backfill run --case-books` and `book case publish` leave it: root, import
-    record (its rows' first source time) and the conversation Capsule, all committed when imported."""
-    at = f"{imported}T09:00:00Z"
+    record (its rows' first source time) and the conversation Capsule, all committed when imported; with
+    `placed`, as a dated backfill leaves it (evidencebook#1325): committed at the ticket's own day, each record
+    marked placed."""
+    at = f"{happened}T14:30:00Z" if placed else f"{imported}T09:00:00Z"
     hexid = lambda kind: hashlib.sha256(f"{kind}-{task_id}".encode()).hexdigest()
     case = f"urn:tau2:airline:task-{task_id}:trial-0"
     conversation = {"case": {"benchmark": "tau2", "domain": "airline", "task_id": str(task_id), "trial": 0},
                     "agent_interaction": {"messages": [{"role": "user", "content": "Cancel my flight."},
                                                        {"role": "assistant", "content": "Done."}]}}
-    return case, [
+    records = [
         {"capsule_id": hexid("root"), "action_id": f"p/case/{case}#1", "kind": "root", "committed_at": at},
         {"capsule_id": hexid("import"), "action_id": f"p/case/{case}#2", "kind": "import", "committed_at": at,
          "source_earliest": f"{happened}T14:00:00Z"},
         {"capsule_id": hexid("conv"), "action_id": case, "kind": "capsule", "committed_at": at,
          "timestamp": f"{happened}T14:30:00Z", "body": conversation},
     ]
+    return case, [dict(r, placed=True) if placed else r for r in records]
 
 
 class DayRule(unittest.TestCase):
@@ -134,6 +137,23 @@ class DayRule(unittest.TestCase):
         for case in (self.current, self.historical):
             self.assertIn("report", self.covered(case, NEXT))
             self.assertNotIn("conversation", self.covered(case, NEXT))
+
+    def test_a_dated_backfill_closes_on_its_own_day_and_says_it_is_one(self):
+        # A ticket whose records were committed at its own day (a dated backfill): that day's Close covers all
+        # three records, and the run log says all three are the backfill's, not records committed that day.
+        case, book = ticket(3, HISTORICAL, IMPORTED, placed=True)
+        shelf = self.shelf()
+        shelf["books"] = {case: book}
+        self.state.write_text(json.dumps(shelf))
+        run = self.daily(HISTORICAL, f"{NEXT}T01:00:00Z")
+        (close,) = run["closes"]
+        self.assertEqual(close["window"], [1, 3])
+        self.assertEqual((close["window_records"], close["window_backfilled"]), (3, 3))
+        self.assertEqual((run["window_records"], run["window_backfilled"]), (3, 3))
+        self.assertEqual(self.covered(case, HISTORICAL), ["conversation", "import", "root"])
+        # a repeat reads the sealed Close and reports the same
+        again = self.daily(HISTORICAL, f"{NEXT}T02:00:00Z")
+        self.assertEqual((again["window_records"], again["window_backfilled"]), (3, 3))
 
     def test_only_its_days_week_samples_it(self):
         self.daily(HISTORICAL, f"{NEXT}T01:00:00Z")
