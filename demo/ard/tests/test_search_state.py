@@ -12,8 +12,9 @@ The writes to per-search state from a tool call, found by searching desktop_serv
   4. ard_pick: ``s.picked.pop(key)`` (a seller that will refuse the payment);
   5. ard_pick: ``s.picked[key] = said``;
   6. ard_assess: ``s.assessed.pop`` and ``s.picked.pop`` for a seller whose card no longer checks out.
-Within one search a write is also bound to what the call read: an assessment to the evidence it read, a pick and a
-payment to the assessment they cite.
+Within one search every write is a compare-and-swap (``_still``): evidence, assessment and pick are each written only if
+the member is still the very object the call read before its write, an assessment also only on the evidence it read,
+a pick and a payment on the assessment they cite; replacing evidence drops its assessment and pick.
 ard_pay reads the pick and holds its snapshot; it is checked against the search before it sends or pays anything."""
 from __future__ import annotations
 
@@ -470,3 +471,95 @@ def test_a_late_hosted_refusal_deletes_no_newer_pick(s, monkeypatch):
     th.join(10)
     assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
     assert s.picked == {"kestrel": "Pick Kestrel Print."}
+
+
+def _gather_gated(held):
+    """gather: the first call for Alder is held; later calls return a card that fails to check out."""
+    calls = []
+
+    def gather(home, maya, e):
+        if e["id"] == "alder":
+            calls.append(1)
+            if len(calls) == 1:
+                held.wait()
+                return buyer.Evidence("alder", card=dict(CARD))  # the older call's (stale) good card
+            return buyer.Evidence("alder", card=None)
+        return buyer.Evidence(e["id"], card=dict(CARD))
+    return gather
+
+
+def test_an_older_show_history_does_not_overwrite_a_newer_one_and_a_replaced_card_drops_its_pick(s, monkeypatch):
+    held = Held()
+    monkeypatch.setattr(buyer, "gather", _gather_gated(held))
+    ds.ard_pick("alder")
+    th, out = _in_thread(ds.ard_show_history)
+    assert held.arrived.wait(10)
+    ds.ard_show_history()  # the newer call: Alder's card fails, its GO and pick are dropped with the replaced card
+    newer = s.evidence["alder"]
+    assert newer.card is None and "alder" not in s.assessed and "alder" not in s.picked
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
+    assert s.evidence["alder"] is newer  # the older call's good card did not come back
+    assert "No pick of Alder Print Co. can be paid now" in ds.ard_pay("alder")
+
+
+def test_a_late_assessment_does_not_overwrite_a_newer_one_and_its_pick_does_not_pay(s, monkeypatch):
+    held, calls = Held(), []
+
+    def assess(maya, ev, key_id, price, pack):
+        if key_id == "k-alder":
+            calls.append(1)
+            if len(calls) == 1:
+                held.wait()
+                return _assessment("GO")  # the older call's late GO
+            return _assessment("NO")
+        return _assessment()
+    monkeypatch.setattr(buyer, "assess", assess)
+    th, out = _in_thread(ds.ard_assess)
+    assert held.arrived.wait(10)
+    ds.ard_assess()  # the newer call: Alder is NO
+    assert s.assessed["alder"].verdict == "NO"
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
+    assert s.assessed["alder"].verdict == "NO"  # the late GO did not overwrite it
+
+
+def test_a_late_agent_pick_does_not_overwrite_a_newer_pick_in_her_words(s, monkeypatch):
+    held, calls = Held(), []
+
+    def hosted_problem(*a):
+        calls.append(1)
+        if len(calls) == 1:
+            held.wait()
+    monkeypatch.setattr(buyer, "hosted_problem", hosted_problem)
+    th, out = _in_thread(ds.ard_pick, "kestrel", "")  # the agent's pick, held at its hosted check
+    assert held.arrived.wait(10)
+    assert "Going with Kestrel" in ds.ard_pick("kestrel", "Pick Kestrel Print.")  # her own pick, completed meanwhile
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
+    assert s.picked == {"kestrel": "Pick Kestrel Print."}  # her words stand; the agent's empty pick did not replace them
+
+
+def test_an_assessment_replaced_by_an_equal_one_still_refuses_the_payment_yes(s, monkeypatch):
+    """The comparison is identity, not equality: a replacement whose fields are equal is still another assessment."""
+    held, sent = Held(), []
+    monkeypatch.setattr(ds, "gate_off", lambda: False)
+    monkeypatch.setattr(ds, "dialog_answer", lambda *a: (held.wait(), "yes")[1])
+
+    def open_and_pay(home, maya, seller, key, chosen, adjudicator, rail, summary, ask, say, **kw):
+        assert ask(buyer.Question("Approve this payment", "text", "Pay", "Cancel")) == "yes"
+        sent.append(seller)
+        return None
+    monkeypatch.setattr(buyer, "open_and_pay", open_and_pay)
+    ds.ard_pick("kestrel")
+    th, out = _in_thread(ds.ard_pay, "kestrel")
+    assert held.arrived.wait(10)
+    equal = _assessment()
+    assert equal == s.assessed["kestrel"] and equal is not s.assessed["kestrel"]
+    s.assessed["kestrel"] = equal
+    held.go.set()
+    th.join(10)
+    assert not th.is_alive() and screens.SEARCH_CHANGED in out[0] and sent == [], out
