@@ -1601,7 +1601,7 @@ def _own() -> tuple[pt.Party, str]:
 @_tool("maya", "alder", "kestrel", plain=ROLE in SELLERS)  # a seller's answers are the tool's lines alone (#456)
 def ard_show_card() -> None:
     """Show THIS window's own History card as of a checkpoint taken now (or its last one, if the witness does not take a
-    new one): deals counted, held, did not hold, and disputes others raised about it; in the buyer's window also the
+    new one): deals counted, held, did not hold, and the disputes it received from other parties; in the buyer's window also the
     spending limit the person confirmed (ard_set_limit), or that none is set. The buyer's first turn calls it."""
     p, name = _own()
     limit = limits.Limits() if ROLE in SELLERS else limits.sealed(p)
