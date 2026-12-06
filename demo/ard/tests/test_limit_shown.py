@@ -151,7 +151,7 @@ def test_only_a_seller_that_can_be_paid_gets_the_limit_words(monkeypatch, capsys
     s.entries = [{"id": "kestrel", "name": "Seller One", "commitment": {"key_id": "k"}, "offer": {"price_msat": 1000}},
                  {"id": "alder", "name": "Seller Two", "commitment": {"key_id": "k"}, "offer": {"price_msat": 400}}]
     s.evidence = {e["id"]: buyer.Evidence(e["id"], card={"outcomes": {}}) for e in s.entries}
-    s.assessed, s.maya, s.pack = {}, Book(), packs.starting()
+    s.assessed, s.picked, s.maya, s.pack = {}, {}, Book(), packs.starting()
     limits.seal(s.maya, 500, "Set your spending limit to 500 msat?\nAnswer: Set limit")
     verdicts = {1000: "LIMIT", 400: "GO"}
     monkeypatch.setattr(ds, "session", lambda: s)
@@ -180,7 +180,7 @@ def test_a_go_seller_with_an_open_dispute_gets_the_line_under_it(monkeypatch):
                  {"id": "third", "name": "Third Seller", "commitment": {"key_id": "k"}, "offer": {"price_msat": 3000}}]
     cards = {"kestrel": open1, "alder": {"outcomes": {}}, "third": open1}
     s.evidence = {e["id"]: buyer.Evidence(e["id"], card=cards[e["id"]]) for e in s.entries}
-    s.assessed, s.maya, s.pack = {}, Book(), packs.starting()
+    s.assessed, s.picked, s.maya, s.pack = {}, {}, Book(), packs.starting()
     verdicts = {1000: "GO", 2000: "GO", 3000: "LIMIT"}
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(buyer, "assess", lambda m, ev, key, price, p: type("A", (), {

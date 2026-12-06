@@ -544,18 +544,17 @@ _UNREAD = object()  # a member the call did not read (None is a read: "there was
 
 
 def _still(s: Session, gen: int, key: str | None = None, *, evidence=_UNREAD, assessed=_UNREAD, picked=_UNREAD) -> None:
-    """Refuse a call whose view of the search is out of date. Call with ``_state_lock`` held, right before every write,
-    deletion or acceptance made on what the call read: the search must be the one the call started under, and each
-    member named (the seller ``key``'s card, assessment or pick words) must still be the very object the call read, or
-    still be none when it read none. A call that outlives a later step of the same search (another assessment, a card
-    fetched again, a pick dropped) then restores, deletes or accepts nothing on its own old reading."""
+    """The compare-and-swap of a write to the search's state (#929). Call with ``_state_lock`` held, right before every
+    write, deletion or accepted yes made on what the call read: the search must be the one the call started under, and
+    each member named (the seller ``key``'s card, assessment or pick words) must still be the very object the call read
+    before its write (identity, never equality), or still be none when it read none. A call that outlives a later
+    step of the same search (another card fetched, another assessment, a newer pick) then restores, replaces, deletes
+    or accepts nothing on its old reading."""
     if gen != _generation:
         raise RuntimeError(screens.SEARCH_CHANGED)
     for read, member in ((evidence, "evidence"), (assessed, "assessed"), (picked, "picked")):
-        if read is not _UNREAD:  # only what the call read is looked at
-            now = getattr(s, member).get(key)
-            if now is not read and now != read:
-                raise RuntimeError(screens.SEARCH_CHANGED)
+        if read is not _UNREAD and getattr(s, member).get(key) is not read:  # only what the call read is looked at
+            raise RuntimeError(screens.SEARCH_CHANGED)
 
 
 def _commit_search(s: Session, found: list[dict], ask: str) -> None:
@@ -932,14 +931,16 @@ def ard_show_history() -> None:
 
     s = session()
     with _state_lock:
-        gen, entries = _generation, list(s.entries)
+        gen, entries, seen = _generation, list(s.entries), dict(s.evidence)
     if not entries:
         raise RuntimeError(screens.REOPENED)
     for e in entries:
         ev = buyer.gather(s.home, s.maya, e)
-        with _state_lock:
-            _still(s, gen)
+        with _state_lock:  # a card fetched again stands for the seller's card: what was assessed or picked on the old one does not
+            _still(s, gen, e["id"], evidence=seen.get(e["id"]))
             s.evidence[e["id"]] = ev
+            s.assessed.pop(e["id"], None)
+            s.picked.pop(e["id"], None)
         print(f"\n{e['name']}")
         print("\n".join("  " + line for line in screens.check_lines(ev)))
         if ev.card:
@@ -962,7 +963,7 @@ def ard_assess() -> None:
     Never add up prices or payments against the limit yourself: say only what the tool's lines and the payment check say."""
     s = session()
     with _state_lock:
-        gen, entries, evidence = _generation, list(s.entries), dict(s.evidence)
+        gen, entries, evidence, before = _generation, list(s.entries), dict(s.evidence), dict(s.assessed)
     if not evidence:
         raise RuntimeError(screens.REOPENED)
     s.pack = s.pack or packs.starting()
@@ -978,14 +979,15 @@ def ard_assess() -> None:
         if ev is None or ev.card is None:
             print(f"  {e['name']:18} not assessed: no checked History card")
             with _state_lock:  # an assessment and a pick from a card that no longer checks out stand for nothing (#929)
-                _still(s, gen, e["id"], evidence=ev)
+                _still(s, gen, e["id"], evidence=ev, assessed=before.get(e["id"]))
                 s.assessed.pop(e["id"], None)
                 s.picked.pop(e["id"], None)
             continue
         a = buyer.assess(s.maya, ev, e["commitment"]["key_id"], e["offer"]["price_msat"], p)
         with _state_lock:  # the evidence this assessment read is still the search's (another step may have fetched it again)
-            _still(s, gen, e["id"], evidence=ev)
+            _still(s, gen, e["id"], evidence=ev, assessed=before.get(e["id"]))
             s.assessed[e["id"]] = a
+            s.picked.pop(e["id"], None)  # a pick cites the assessment it was made on, not its replacement
         ceiling = p.ceiling_msat(a.tier) if a.tier else None
         # the limit words only for a seller that can be paid: a pick that is not GO pays nothing (ard_pick)
         fits = screens.within_limit(a.price_msat, limit) if a.verdict == "GO" else ""
@@ -1120,7 +1122,7 @@ def ard_pick(seller: str, said: str = "") -> None:
             s.picked.pop(key, None)
         raise pt.Refused(problem)
     with _state_lock:  # the assessment this pick cites is still the search's
-        _still(s, gen, key, assessed=a)
+        _still(s, gen, key, assessed=a, picked=dropped)
         s.picked[key] = said
     # One line, one plain statement and no question: the payment's own dialog is the one confirmation, never a chat
     # question first (evidencebook-skills#584; Sherlock2's what answer, buzz event 6b761ae6a5b6498665a7d5d49a2ba49bea1f32e1d2a7080774bab258353f1e4e, which also merge the misspelling's "Going with X." of
@@ -1212,7 +1214,7 @@ def ard_pay(seller: str) -> None:
             return answer["how"]
         with _state_lock:  # waiting for the lock above may have taken as long as another payment's dialog: the pick must
             _still(s, gen)
-            if s.picked.get(key) != picked or s.assessed.get(key) is not a:  # what _still checks, said as a pick gone
+            if s.picked.get(key) is not picked or s.assessed.get(key) is not a:  # what _still checks, said as a pick gone
                 raise RuntimeError(f"No pick of {name} can be paid now, so nothing was paid. Pick a seller first.")
         made = buyer.open_and_pay(s.home, s.maya, key, seller_key, a, s.adjudicator.named(), s.rail, summary, ask,
                                   print, simulated=not _real(), said=lambda w: dialog_text(w) + typed_note(), rail_words=words,
