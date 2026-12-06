@@ -15,7 +15,7 @@ seal either succeeds or the run stops and says so; nothing here waits on a human
 
 Runnable with `capsulectl` built from `capsule-cli` main and its `capsulectl-book` plugin, over a book
 profile whose case shelf holds one case book per support ticket (`book backfill run --case-books`, then
-`book case publish --case` for each conversation). [`../../scripts/run_daily.py`](../../scripts/run_daily.py)
+`book case publish --case` for each conversation, with `--backfilled` for a backfill so the conversation is committed at the ticket's stated day like the rest of its book). [`../../scripts/run_daily.py`](../../scripts/run_daily.py)
 performs exactly the steps below for one day; `tests/fresh_env.sh` and `tests/fresh_env_outcomes.sh` run it
 end to end on case books, and `tests/test_cron_day_rule.py` shows the day rule below with a ticket imported
 long after its day. Still pending: the `capsulectl-engine` plugin. Until it exists, a `tier: recomputed`
@@ -77,7 +77,7 @@ self-attested, not witnessed. A Close covers what its book committed in its peri
   day, each record saying so itself (`placement`: a self-attested time, plus the time the book
   really committed it), so the Close for that day covers them, and the Close states how many of
   its window's records are placed (`placed_records`). The run log reports it per Close
-  (`window_records`, `window_backfilled`) and in total, read from the Close's sealed bundle, and a
+  (`window_records`, `window_backfilled`) and in total, read from `book close`'s output (a repeat reads the sealed Close), and a
   reader says a window with `window_backfilled > 0` holds records imported for that day, never
   records observed on it. `capsulectl` requires a counterparty: the one the contract
   names. With no peer bundle held, the Close is unilateral (every correlated exchange in

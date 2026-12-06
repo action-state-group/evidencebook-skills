@@ -167,22 +167,22 @@ def main(argv):
         case = opts.get("--case")
         book = st["books"][case] if case else st["profile_book"]
         key = f"{case}|{opts['--period']}|{day}"
-        def outputs(record_id, covered):  # written on a repeat too, as closeOutputs does after either path
+        def stated(covered):  # a Close's statement of its window and its header's placed_records, as capsulectl prints them
             kinds = {}
             for r in covered:
                 kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
-            # A Close bundle's root is the Close's record id, as capsulectl's is, and discloses that record: its
-            # statement's counts_by_kind and its header's placed_records (records a backfill committed at a stated day).
-            close = {"record_type": "close", "placed_records": sum(1 for r in covered if r.get("placed")),
-                     "statement": {"counts_by_kind": kinds}}
+            return {"close": {"counts_by_kind": kinds}, "placed_records": sum(1 for r in covered if r.get("placed"))}
+
+        def outputs(record_id):  # written on a repeat too, as closeOutputs does after either path
             for flag in ("--capsule-out", "--bundle-out"):
                 if flag in opts:
-                    pathlib.Path(opts[flag]).write_text(json.dumps(
-                        {"close": record_id, "root": record_id, "disclosures": {record_id: {"agent_input": close}}}))
+                    # A Close bundle's root is the Close's record id, as capsulectl's is.
+                    pathlib.Path(opts[flag]).write_text(json.dumps({"close": record_id, "root": record_id}))
 
         if key in st["closes"]:
-            outputs(st["closes"][key]["record_id"], st["closes"][key]["records"])
-            return out({"record_id": st["closes"][key]["record_id"], "already_closed": True})
+            outputs(st["closes"][key]["record_id"])
+            return out({"record_id": st["closes"][key]["record_id"], "already_closed": True,
+                        **stated(st["closes"][key]["records"])})
         window = [i + 1 for i, r in enumerate(book) if day_of(r["committed_at"]) == day]
         seqs = (window[0], window[-1]) if window else (len(book) + 1, len(book))
         record_id = h(key)
@@ -190,8 +190,8 @@ def main(argv):
                              "records": [book[s - 1] for s in window]}
         book.append({"capsule_id": record_id, "action_id": f"p/case/{case}#{len(book) + 1}", "kind": "close",
                      "committed_at": NOW})
-        outputs(record_id, st["closes"][key]["records"])
-        return out({"record_id": record_id, "already_closed": False,
+        outputs(record_id)
+        return out({"record_id": record_id, "already_closed": False, **stated(st["closes"][key]["records"]),
                     "reconciliation": {"from_seq": seqs[0], "to_seq": seqs[1]}})
     return refuse(f"fake case shelf: unsupported verb {argv!r}")
 

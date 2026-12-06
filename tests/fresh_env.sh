@@ -180,6 +180,9 @@ listed=$("$CTL" book case list --profile tau2 | jq '.cases | length')
 [[ "$listed" -eq $((CASES + CASES2)) ]] || fail "capsulectl lists $listed case books, not $((CASES + CASES2))"
 daily "$day2" >"$work/daily2.json"
 [[ $(jq '.reports | length' "$work/daily2.json") -eq "$CASES2" ]] || fail "not one report per case of $day2"
+jq -e --argjson n "$CASES2" 'all(.closes[]; .already_closed == false and .window == [1, 3] and .window_records == 3 and .window_backfilled == 3)
+                             and (.closes | length) == $n and .window_backfilled == 3 * $n' "$work/daily2.json" >/dev/null \
+  || fail "$day2's Closes are not each one case's root, import and conversation, all backfilled: $(jq -c '[.closes[] | [.window, .window_records, .window_backfilled]]' "$work/daily2.json")"
 
 step "weekly-blind-expert: sample, then pause for the designated rater"
 set +e

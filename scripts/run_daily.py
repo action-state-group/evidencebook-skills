@@ -456,18 +456,16 @@ def _bundle_root(path):
         return None
 
 
-def window_records(bundle_path, record_id):
-    """(records in the Close's window, how many of them are backfilled), read from the Close's own disclosed record
-    in its bundle: `counts_by_kind` is the Close's statement of what its window holds, and `placed_records` the
-    header member that says how many of those records were committed at a stated past time (a backfill's
-    self-attested day, never the time anything was observed; evidencebook#1325). Read from the sealed evidence, not
-    from `book close`'s output, which a repeat does not print, so a re-run into another folder reports the same."""
+def window_records(closed):
+    """(records in the Close's window, how many of them are backfilled), from `book close`'s own output, which
+    reads the sealed Close on a repeat too: the statement's `counts_by_kind` is what its window holds, and
+    `placed_records` how many of those records were committed at a stated past time (a backfill's self-attested
+    day, never the time anything was observed; evidencebook#1325)."""
     try:
-        disclosed = json.loads(bundle_path.read_text())["disclosures"][record_id]["agent_input"]
-        return sum(disclosed["statement"]["counts_by_kind"].values()), disclosed.get("placed_records", 0)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        raise EvidenceUnavailable(f"the bundle {bundle_path} does not disclose Close {record_id}'s window "
-                                  f"(counts_by_kind, placed_records): {e!r}") from e
+        return sum(closed["close"]["counts_by_kind"].values()), closed.get("placed_records", 0)
+    except (KeyError, TypeError, AttributeError) as e:
+        raise EvidenceUnavailable(f"`book close` does not state Close {closed.get('record_id')}'s window "
+                                  f"(close.counts_by_kind, placed_records): {e!r}") from e
 
 
 def close_case(ctl, profile, book_case, day, counterparty, folder):
@@ -499,7 +497,7 @@ def close_case(ctl, profile, book_case, day, counterparty, folder):
     else:
         kept = json.loads(window_file.read_text()) if window_file.exists() else {}
         window = kept.get("window") if kept.get("record_id") == closed["record_id"] else None
-    records, backfilled = window_records(bundle_out, closed["record_id"])
+    records, backfilled = window_records(closed)
     return {"case": book_case, "record_id": closed["record_id"], "already_closed": closed["already_closed"],
             "unilateral": not closed.get("peer_bundle"), "window": window,
             "window_records": records, "window_backfilled": backfilled,
