@@ -407,8 +407,8 @@ REOPENED = ("This window has no search to work from (it was opened again, or the
             "I look them up through DNS-AID, show their History cards, assess them, and then you can pick.")
 #: A step that was running when a new search replaced the sellers found, or a later step replaced the card or assessment
 #: it read: its result is not used (evidencebook-skills#929).
-SEARCH_CHANGED = ("The sellers or their cards were searched or checked again while this step was running, so its result "
-                  "was not used. Nothing was paid. Ask me to run the step again.")
+SEARCH_CHANGED = ("While I was doing this, the sellers were found again, or a card, assessment or pick changed, so I did "
+                  "not use the result. Nothing was paid. Ask me to do it again.")  # Sherlock2's words (buzz b3567cb3)
 #: A dispute against a hosted seller.
 HOSTED_NO_DISPUTE = "The guest run does not include disputes: this is a demo seller."
 
