@@ -210,7 +210,7 @@ def read_subject_args(tier, salt_file, share_id):
     try:
         salt = open(salt_file, "rb").read()
     except OSError as e:
-        raise RollupError(f"--subject-salt-file: {e.strerror or e}") from e
+        raise RollupError(f"--subject-salt-file: {e.strerror or type(e).__name__}") from e
     _check_salt(salt)
     if tier == "shared":
         share_key(salt, share_id)

@@ -722,11 +722,9 @@ def main(argv):
     # the per-case documents above. Built from the same sealed reports and tiers.
     try:
         subject_facts = json.loads(args.subject_facts.read_text()) if args.subject_facts else None
-        subject_salt = args.subject_salt_file.read_bytes() if args.subject_salt_file else None
-        if args.subject_tier:
-            subject_history.salt_id(subject_salt)
-        if args.subject_tier == "shared":
-            subject_history.share_key(subject_salt, args.subject_share_id)
+        # read_subject_args words a failure without the salt file's path (#950).
+        subject_salt = (subject_history.read_subject_args(args.subject_tier, args.subject_salt_file, args.subject_share_id)
+                        if args.subject_tier else None)
     except (OSError, ValueError, RollupError) as e:
         ap.error(f"--subject-*: {e}")
     try:

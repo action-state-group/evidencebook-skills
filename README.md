@@ -211,6 +211,8 @@ its path. A shared build with no salt or share id is refused before anything is 
 A handle is never reused across shares, so a contact cannot be followed from one share to another. Two copies of
 the same report still carry the same cases and records, so a holder of both can match a conversation, and so its
 two handles. The script cannot tell whether a share id is fresh: reusing one gives both copies the same handles.
+Hand over the page only: `run.json` and the run's logs are yours, and can quote a conversation when a judge fails.
+A shared build needs a profile with case books (the rollup path's bundle carries each conversation's text).
 `--subject-facts` supplies `follow_up_of` (a `references[]` cite) and halves (from the bilateral
 records); they are validated, never inferred. Synthetic fixtures: `tests/fixtures/subject-history/`.
 `rollup_day.py --day-record` adds a `day_record` section beside it in the same `x-<pack_id>` member

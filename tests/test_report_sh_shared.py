@@ -78,6 +78,38 @@ class ReportShSharedCopy(unittest.TestCase):
     def test_a_shared_build_refuses_attached_input_originals(self):
         self.assert_refused_before_judging(self.shared("--attach-input-originals"), "--attach-input-originals")
 
+    def test_a_refused_shared_build_with_seal_leaves_no_earlier_page_at_out(self):
+        for extra, share in ((("--seal",), None), (("--seal", "--attach-input-originals"), "x1")):
+            (self.tmp / "report.html").write_text("an earlier operator page")
+            proc = self.shared(*extra, share=share)
+            self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
+            self.assertFalse((self.tmp / "report.html").exists(), "the earlier page is not left as this copy")
+            self.assertFalse(self.log.exists(), "no judge, rollup or case-set step ran")
+
+    def test_a_shared_build_over_a_profile_with_no_case_books_is_refused_before_judging(self):
+        proc = self.run_report("--date", "2026-10-01", "--subject-tier", "shared", "--subject-salt-file", self.salt(),
+                               "--subject-share-id", "x1", env_extra={"STUB_CASE_BOOKS": ""})
+        self.assertNotEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertIn("applies to a report over case books", proc.stderr)
+        self.assertFalse(self.log.exists(), "no judge, rollup or case-set step ran")
+        self.assertFalse((self.tmp / "report.html").exists())
+
+    def test_an_operator_build_over_a_profile_with_no_case_books_passes_the_flags_to_the_rollup(self):
+        proc = self.run_report("--date", "2026-10-01", "--subject-tier", "operator", "--subject-salt-file", self.salt(),
+                               env_extra={"STUB_CASE_BOOKS": ""})
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        (call,) = self.calls("rollup_day")
+        argv = call["argv"]
+        self.assertEqual([argv[argv.index(k) + 1] for k in ("--subject-tier", "--subject-salt-file")],
+                         ["operator", str(self.tmp / "subject-salt")])
+
+    def test_a_refused_tier_on_a_report_spec_with_seal_leaves_no_earlier_page(self):
+        self.spec = harness.ROOT / "scripts" / "specs" / "tau2-airline-no-judge.yaml"
+        (self.tmp / "report.html").write_text("an earlier operator page")
+        proc = self.shared("--seal")
+        self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
+        self.assertFalse((self.tmp / "report.html").exists())
+
     def test_a_tier_on_a_pack_with_no_row_per_conversation_is_refused(self):
         self.spec = harness.ROOT / "scripts" / "specs" / "tau2-airline-no-judge.yaml"
         proc = self.shared()

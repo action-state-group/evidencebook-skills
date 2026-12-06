@@ -206,10 +206,16 @@ done
 [[ -z "$PERIOD" || -z "$TO" ]] || { echo "report.sh: --period and --to both set the window; give one" >&2; exit 2; }
 [[ -n "$WORDING" && -n "$WORDING_DIGEST" || -z "$WORDING" && -z "$WORDING_DIGEST" ]] \
   || { echo "report.sh: --wording and --wording-digest come together" >&2; exit 2; }
+# --seal's own contract (#69): a run that fails leaves no page at --out, so an earlier page there, sealed or
+# not, is never read as this run's. Without --seal an earlier page stays until a run hands over its own
+# (publish_page says which runs may replace it).
+# --out names a page: a directory, or a link to one, is refused here, before the removal below could unlink it.
+[[ ! -d "$OUT" ]] || { echo "report.sh: --out $OUT is a directory; give the page's file path" >&2; exit 2; }
+if [[ "$SEAL" -eq 1 ]]; then rm -f "$OUT"; fi
 # Subject history (evidencebook-skills#950): a copy handed to someone else is built with --subject-tier shared,
 # the producer's salt and a share id picked fresh for that share, so a contact's handle never carries from one
-# share to another; your own copy uses --subject-tier operator. Checked here, before the first judgment, seal
-# or write: a shared build with no salt or share id, or with a flag that puts a customer's own id in the copy
+# share to another; your own copy uses --subject-tier operator. Checked here, after --seal has cleared --out and
+# before the first judgment, seal or write: a shared build with no salt or share id, or with a flag that puts a customer's own id in the copy
 # (--attach-input-originals carries each conversation's text), delivers nothing. The salt is read from its
 # file by the scripts below only; its bytes and path appear in no output.
 SUBJECT_ARGS=()
@@ -226,12 +232,6 @@ if [[ -n "$SUBJECT_TIER" || -n "$SUBJECT_SALT_FILE" || "$SUBJECT_SHARE_GIVEN" -e
   SUBJECT_ARGS=(--subject-tier "$SUBJECT_TIER" --subject-salt-file "$SUBJECT_SALT_FILE")
   if [[ "$SUBJECT_SHARE_GIVEN" -eq 1 ]]; then SUBJECT_ARGS+=(--subject-share-id "$SUBJECT_SHARE_ID"); fi
 fi
-# --seal's own contract (#69): a run that fails leaves no page at --out, so an earlier page there, sealed or
-# not, is never read as this run's. Without --seal an earlier page stays until a run hands over its own
-# (publish_page says which runs may replace it).
-# --out names a page: a directory, or a link to one, is refused here, before the removal below could unlink it.
-[[ ! -d "$OUT" ]] || { echo "report.sh: --out $OUT is a directory; give the page's file path" >&2; exit 2; }
-if [[ "$SEAL" -eq 1 ]]; then rm -f "$OUT"; fi
 [[ "$RECEIPTS_GIVEN" -eq 0 || -f "$RECEIPTS" ]] || { echo "report.sh: no such receipts file: $RECEIPTS" >&2; exit 2; }
 if [[ "$RECEIPTS_GIVEN" -eq 1 ]]; then
   # Before the first write to the book: an older capsulectl would seal a Result for a page it cannot build.
@@ -495,6 +495,8 @@ except jev_judge.JudgeError as e:
       [[ -n "$HOLDER_KEY" ]] || fail "profile $PROFILE does not trust exactly one checkpoint key: give --holder-checkpoint-key; nothing was judged"
     fi
   else
+    [[ "$SUBJECT_TIER" != "shared" ]] \
+      || fail "--subject-tier shared applies to a report over case books: this profile has none, and the rollup's bundle would carry each conversation's text with the customer's own id; nothing was judged"
     # Since #755 every backfill writes case books and the daily run judges only those: a profile with none
     # gets no new judgment, and the rollup below reports the clause reports its own book already holds.
     printf 'note: profile %s has no case books; the daily runs judge nothing, and the report covers only the clause reports its own book already holds\n' "$PROFILE" >&2

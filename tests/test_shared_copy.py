@@ -129,6 +129,14 @@ class SharedCopy(base.ShelfFixture):
             self.assertNotIn("synthetic_ann_1001", code.stderr.replace(f"person=synthetic_ann_1001", ""))
         self.assertEqual((self.load()["seal_args"], self.calls()), ([], 0))
 
+    def test_a_salt_that_cannot_be_read_is_refused_without_its_path(self):
+        import subject_history
+        from rollup import RollupError
+        gone = str(self.dir / "gone-salt-file")
+        with self.assertRaises(RollupError) as caught:
+            subject_history.read_subject_args("shared", gone, "x1")
+        self.assertNotIn("gone-salt-file", str(caught.exception))
+
     def test_a_report_spec_has_no_row_per_conversation_so_a_tier_is_refused(self):
         spec = ROOT / "scripts" / "specs" / "tau2-airline-no-judge.yaml"
         proc = subprocess.run(
