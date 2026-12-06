@@ -141,13 +141,16 @@ start, and `run_case_set.py` keeps it and names it in `run.json`
 when it built none).
 
 A report over case books for a pack with a customer id (tau2) is built for the person's own use with
-`--subject-tier operator --subject-salt-file SALT`, and, when the person will hand the page to someone else (you
-still hand it to no one), with `--subject-tier shared --subject-salt-file SALT --subject-share-id ID`: SALT is your producer salt (at least 16 random bytes in a file
-kept outside the repository, never handed over) and ID is a new id for each share
-(`python3 -c 'import secrets; print(secrets.token_hex(16))'`), so a contact's handle never carries from one share
-to another. `run_case_set.py` and `report.sh` take the same flags; `report.sh` refuses a shared build for a profile with no case books.
-A shared build refuses `--payloads selected` and `--attach-input-originals`; hand over only the page it built
-(`run.json` and the logs are yours). Copies of one report stay linkable through their shared records.
+`--subject-tier operator --subject-salt-file SALT`. When the person will hand the page to someone else, build it with
+`--subject-tier shared --subject-salt-file SALT --subject-share-id ID`. You do not hand the page to anyone yourself.
+SALT is the subject salt: at least 16 random bytes in a file kept outside the repository. Never print it, read it
+aloud or hand it over. ID is a new id for each share (`python3 -c 'import secrets; print(secrets.token_hex(16))'`);
+never reuse one. `run_case_set.py` and `report.sh` take the same flags. A shared build refuses `--payloads selected`,
+`--attach-input-originals` and a profile without case books. Hand over only the page it built (`run.json` and the
+logs are yours). A handle is pseudonymous: it names a contact within one share, not outside it. A fresh share id gives
+each share different handles for the same contact, so a handle alone joins nothing across shares. Copies of the same
+report still carry the same cases and records, so a holder of two copies can match a conversation, and so its two
+handles.
 
 A pack that declares a calendar view (the airline support and EU AI Act packs, whose
 views `scripts/chart_views.py` lists) is reported only through one of these two

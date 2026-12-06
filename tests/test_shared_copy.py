@@ -94,7 +94,8 @@ class SharedCopy(base.ShelfFixture):
         for blob in blobs:
             for needle in (*(u.encode() for u in USERS), SALT, SALT.hex().encode(), b"share-a-0001"):
                 self.assertNotIn(needle, blob)
-        self.assertNotIn(str(self.salt), json.dumps(log))
+        for blob in blobs:
+            self.assertNotIn(str(self.salt).encode(), blob, "the salt file's path is in no output either")
 
     def test_a_shared_build_with_no_salt_or_share_id_refuses_and_delivers_nothing(self):
         short = self.dir / "short"
