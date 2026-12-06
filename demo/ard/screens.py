@@ -202,9 +202,11 @@ def card_line(card: dict, own: bool = False, samples: tuple[int, dict | None] | 
         # time-stamp", ending like #362's sentence when there is no dispute
         counted = (f"No deals counted yet: {plural(waiting, 'deal')} waiting for a time-stamp" if waiting
                    else "No deals yet")
-        ds = card.get("disputes", {})
-        if not any(ds.get(k, {}).get("of", 0) or any(ds.get(k, {}).get("by_outcome", {}).values())
-                   for k in ("received", "raised")):
+        ds = card.get("disputes")
+        ds = ds if isinstance(ds, dict) else {}
+        tallies = [t if isinstance(t, dict) else {} for t in (ds.get("received"), ds.get("raised"))]
+        if not any(t.get("of", 0) or any((t.get("by_outcome") if isinstance(t.get("by_outcome"), dict) else {}).values())
+                   for t in tallies):
             return f"{counted}{plus}, and no disputes."
         left = ""
     else:

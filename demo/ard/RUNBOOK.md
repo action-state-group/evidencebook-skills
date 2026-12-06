@@ -168,7 +168,7 @@ Only 150 arrived. Dispute the delivery.
 Show my History card.
 ```
 
-**Expect:** 1 deal with "you fell short on 1", plus the operator's 10 sample deals, not counted (or "1 can still be disputed" before the ruling; with a slow witness the card counts only the stamped deals and says how many wait). The reply says the time the card is as of, and its disputes in the History page's own words: once a dispute is ruled, "Disputes received from other parties, across all counted deals: 1 (1 ruled against Kestrel Print)." in Maya's window ("…ruled against you" in Kestrel's own), only the nonzero counts, and no such sentence while none was received. Once Kestrel has kept Maya's dispute, the card's lines also show its "dispute received" time beside the card's own; the card's counts say whether it includes the dispute. In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
+**Expect:** 1 deal with "you fell short on 1", plus the operator's 10 sample deals, not counted (or "1 can still be disputed" before the ruling; with a slow witness the card counts only the stamped deals and says how many wait). The reply says the time the card is as of, and its dispute counts as the card prints them. Once Kestrel has kept Maya's dispute, the card's lines also show its "dispute received" time beside the card's own; the card's counts say whether it includes the dispute. In a seller's window you are the shop's owner: the reply says "you" and never names the shop as a third party.
 
 Then, in the same window:
 
@@ -218,7 +218,7 @@ What happened with the buyer since then?
 Show my History card.
 ```
 
-**Expect:** 1 deal and "you fell short on 1", plus the operator's 10 sample deals, not counted.
+**Expect:** 1 deal and "you fell short on 1", plus the operator's 10 sample deals, not counted, then the card's disputes in the History page's own words: "Disputes received from other parties, across all counted deals: 1 (1 ruled against you)." (only the nonzero counts, and no such sentence while none was received).
 
 ### Run 13. Maya's window: the receipt, then order again
 
@@ -234,7 +234,7 @@ Then, in Maya's window:
 Order 200 more badges. Show me each seller's History card again, then assess both.
 ```
 
-**Expect:** "NO" for Kestrel (you hold a ruling against it) and "GO" for Alder.
+**Expect:** "NO" for Kestrel (you hold a ruling against it) and "GO" for Alder; Kestrel's History card line ends with "Disputes received from other parties, across all counted deals: 1 (1 ruled against Kestrel Print)." (Alder's says nothing of disputes), the words its card page uses.
 
 ### Run 14. Maya's window: buy from Alder and say you received it
 

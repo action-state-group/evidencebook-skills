@@ -1576,15 +1576,24 @@ def test_the_engine_text_names_the_flag_not_a_release(monkeypatch):
 
 def test_a_received_tally_the_page_refuses_is_not_counted_in_the_chat_829():
     """The page refuses a card whose received disputes are not a tally (readReceivedDisputes), so the chat states no count
-    of one either: buckets that do not add up to ``of``, no forum split, a bucket the page does not know."""
+    of one either: buckets that do not add up to ``of``, no forum split, a bucket the page does not know, a total that is
+    not a whole count (``True`` equals 1 in Python), and members of another shape."""
     good = card(of=3, held=3, against=2, open_=1)
     assert wording.received_disputes(good, "Kestrel Print") == f"{RECEIVED}3 (2 ruled against Kestrel Print, 1 still open)."
-    for broken in (lambda c: c["disputes"]["received"].pop("by_forum"),
-                   lambda c: c["disputes"]["received"]["by_outcome"].update({"against": 1}),
-                   lambda c: c["disputes"]["received"]["by_outcome"].update({"mystery": 0}),
-                   lambda c: c["disputes"]["received"].update({"of": 4})):
-        bad = card(of=3, held=3, against=2, open_=1)
+    one = dict(of=1, held=1, against=1)
+    for kw, broken in ((dict(of=3, held=3, against=2, open_=1), lambda c: c["disputes"]["received"].pop("by_forum")),
+                       (dict(of=3, held=3, against=2, open_=1), lambda c: c["disputes"]["received"]["by_outcome"].update({"against": 1})),
+                       (dict(of=3, held=3, against=2, open_=1), lambda c: c["disputes"]["received"]["by_outcome"].update({"mystery": 0})),
+                       (dict(of=3, held=3, against=2, open_=1), lambda c: c["disputes"]["received"].update({"of": 4})),
+                       (one, lambda c: c["disputes"]["received"]["by_outcome"].update({"of": True})),
+                       (one, lambda c: c["disputes"]["received"]["by_forum"].update({"of": True})),
+                       (one, lambda c: c["disputes"].update({"received": [1]})),
+                       (one, lambda c: c.update({"disputes": 5}))):
+        bad = card(**kw)
         broken(bad)
         assert wording.received_disputes(bad, None) == "" and "Disputes" not in screens.card_line(bad), bad
     assert wording.received_disputes(card(), None) == "" and wording.received_disputes({}, None) == ""
     assert wording.received_disputes(good, None, unsplit=True) == wording.DISPUTES_NOT_SHOWN
+    zero = card(of=0, held=0)
+    zero["disputes"]["received"] = [1]  # no deals counted and a received member of another shape: no crash, no count
+    assert screens.card_line(zero) == "No deals yet, and no disputes."

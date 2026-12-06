@@ -67,12 +67,12 @@ def _is_tally(r: dict, by: dict) -> bool:
     keys = [k for k, _ in _DISPUTE_BUCKETS]
     forums = ("auto", "network", "rail", "external")
     bf = r.get("by_forum")
-    if not (isinstance(by, dict) and isinstance(bf, dict) and count(r.get("of"))):
+    if not (isinstance(by, dict) and isinstance(bf, dict) and count(r.get("of")) and count(by.get("of")) and count(bf.get("of"))):
         return False
     if set(by) - {"of", *keys} or set(bf) - {"of", *forums}:
         return False
     of = r["of"]
-    return (by.get("of") == of and bf.get("of") == of and all(count(by.get(k)) for k in keys)
+    return (by["of"] == of and bf["of"] == of and all(count(by.get(k)) for k in keys)
             and all(count(bf.get(k)) for k in forums)
             and sum(by[k] for k in keys) == of and sum(bf[k] for k in forums) == of)
 
@@ -83,11 +83,11 @@ def received_disputes(card: dict, name: str | None, *, unsplit: bool = False) ->
     (the page's ``disputesLine``), the page's withheld sentence when ``unsplit`` (sample and real deals cannot be told
     apart), else the total, then only the buckets above zero in the page's order. ``name`` is the holder's name by the
     page's own rule (pages.received_holder_name), or None."""
-    r = (card.get("disputes") or {}).get("received") or {}
-    total = r.get("of", 0)
-    if not total:
+    ds = card.get("disputes") if isinstance(card, dict) else None
+    r = ds.get("received") if isinstance(ds, dict) else None
+    if not isinstance(r, dict) or not r.get("of"):
         return ""
-    by = r.get("by_outcome") or {}
+    total, by = r["of"], r.get("by_outcome")
     if not _is_tally(r, by):  # the page refuses such a card whole (readReceivedDisputes); the chat states no count of it
         return ""
     if unsplit:

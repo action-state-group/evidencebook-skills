@@ -159,7 +159,7 @@ def test_the_sample_count_is_known_only_for_a_seller_seeded_here(monkeypatch, tm
 
 # -- Maya's chat (#816) -----------------------------------------------------------------------------------
 
-def _history(monkeypatch, tmp_path, entry, marker=str(T - 3600), deals=()):
+def _history(monkeypatch, tmp_path, entry, marker=str(T - 3600), deals=(), keys=(SAMPLE_KEY,)):
     import dnsaid
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
     monkeypatch.setenv(dnsaid.ENV_SELLERS, "local")
@@ -167,6 +167,7 @@ def _history(monkeypatch, tmp_path, entry, marker=str(T - 3600), deals=()):
     s = types.SimpleNamespace(home=tmp_path, maya=object(), evidence={}, entries=[entry], deals=list(deals))
     ev = buyer.Evidence("kestrel")
     ev.card = card()
+    (tmp_path / "c.json").write_text(json.dumps({"records": [{"key_id": k} for k in keys]}))  # what the page names the holder by
     ev.read = flow.CardRead(ev.card, "anchor", AS_OF, SAMPLE_KEY, "VALID", "pass", tmp_path / "c.json")
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(buyer, "gather", lambda home, m, e: ev)
@@ -186,6 +187,9 @@ def test_marys_chat_names_the_holder_when_her_deal_ties_the_name_to_the_signing_
     deal = types.SimpleNamespace(seller="kestrel", seller_key=SAMPLE_KEY)  # pages.received_holder_name's rule (#829)
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"}, deals=[deal])
     assert f"1 (1 ruled against {pages.seller_label('kestrel')})." in out, out
+    # the page names no holder of a card with a second signing key: neither does the chat
+    assert "ruled against them" in _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"}, deals=[deal],
+                                            keys=(SAMPLE_KEY, "another key"))
     other = types.SimpleNamespace(seller="kestrel", seller_key="someone else")
     assert "ruled against them" in _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"}, deals=[other])
 

@@ -892,7 +892,7 @@ def ard_show_history() -> None:
             # counted as her received card page counts it (#816): the operator's sample deals apart, for a seeded seller
             # whose card fetch_card verified as signed by the key its commitment names
             samples = None if e.get("hosted") or ev.read is None else _card_samples(e["id"], ev.card, ev.read.anchor_time)
-            holder = None if ev.read is None else pages.received_holder_name(ev.read.signer, e["id"], s.deals)  # the page's rule (#829)
+            holder = pages.chat_holder_name(ev.read, e["id"], s.deals)  # the page's rule for the holder's name (#829)
             print(f"  History card: {screens.card_line(ev.card, samples=samples, holder=holder)}")
             own = bool(e.get("hosted")) and "commitment" in e and buyer.has_deal_with(s.home, s.maya, e["id"], e["commitment"]["key_id"])
             print(f"  {screens.signed_line(e['name'], e['id'], ev.read is not None and ev.read.witness_status == 'pass', bool(e.get('hosted')), own, counted=samples is not None)}")

@@ -844,6 +844,7 @@ def _drawn_disputes_line(view, tmp_path) -> str | None:
     draws none."""
     import re
     dom = _drawn_text(view, tmp_path, dom_only=True)
+    assert 'data-stamp="shared"' in dom, dom[:500]  # the card itself was drawn, so a missing line is the page's choice
     m = re.search(r'<p[^>]*data-history="disputes-received"[^>]*>(.*?)</p>', dom, flags=re.S)
     return html.unescape(re.sub(r"<[^>]+>", "", m.group(1))) if m else None
 
