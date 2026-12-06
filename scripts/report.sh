@@ -204,6 +204,8 @@ done
 # --seal's own contract (#69): a run that fails leaves no page at --out, so an earlier page there, sealed or
 # not, is never read as this run's. Without --seal an earlier page stays until a run hands over its own
 # (publish_page says which runs may replace it).
+# --out names a page: a directory, or a link to one, is refused here, before the removal below could unlink it.
+[[ ! -d "$OUT" ]] || { echo "report.sh: --out $OUT is a directory; give the page's file path" >&2; exit 2; }
 if [[ "$SEAL" -eq 1 ]]; then rm -f "$OUT"; fi
 [[ "$RECEIPTS_GIVEN" -eq 0 || -f "$RECEIPTS" ]] || { echo "report.sh: no such receipts file: $RECEIPTS" >&2; exit 2; }
 if [[ "$RECEIPTS_GIVEN" -eq 1 ]]; then
@@ -716,7 +718,8 @@ build_record() {
   cat "$WORK/report-build.json"
 }
 if ! build_page ${CHARTS_ARGS[@]+"${CHARTS_ARGS[@]}"} 2>"$WORK/report-build.err" >"$WORK/report-build.json"; then
-  cat "$WORK/report-build.json"
+  # A build that wrote the page and then failed (sealing it, say) leaves it in the run directory, never handed over.
+  if [[ -f "$PAGE" ]]; then mv "$PAGE" "$WORK/report.html"; build_record "$WORK/report.html"; else cat "$WORK/report-build.json"; fi
   cat "$WORK/report-build.err" >&2
   # A viewer older than capsule-viewer#819 refuses a week or an open month, and a capsulectl from before
   # evidencebook#1226 refuses a calendar lane with no rows: the run stops (calendar_rows.py refusal names the

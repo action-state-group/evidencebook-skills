@@ -138,6 +138,7 @@ elif argv[:3] == ["book", "report", "build"]:
     if "--charts" in argv:
         if os.environ.get("STUB_REFUSE_CHARTS"):
             open(opt("--out"), "w").write("<html>partial</html>")  # what a refused build may leave behind
+            print(os.environ.get("STUB_BUILD_PRINTS", "{}"))
             sys.exit(os.environ["STUB_REFUSE_CHARTS"])
         shutil.copy(opt("--charts"), os.path.join(cap, "charts.json"))
     if "--charts" not in argv and os.environ.get("STUB_REFUSE_PLAIN"):
@@ -652,24 +653,33 @@ class ReportShJudgedPath(unittest.TestCase):
         self.assertEqual((self.tmp / "report.html").read_bytes(), earlier)
         self.assertTrue(self.record()["calendar"].startswith("none: the pack's chart views could not be written"))
 
-    def test_an_out_that_is_a_directory_or_a_link_to_one_is_refused_and_the_page_kept(self):
+    def test_an_out_that_is_a_directory_or_a_link_to_one_is_refused_before_anything_is_judged(self):
         target = self.tmp / "reports"
         target.mkdir()
         link = self.tmp / "reports-link"
         link.symlink_to(target)
         for out in (target, link):
-            for case_shelf in (False, True):  # the case-shelf path replaces an existing page, never a directory
-                with self.subTest(out=out.name, case_shelf=case_shelf):
-                    shutil.rmtree(self.capture); self.capture.mkdir()
-                    proc = self.run_report("--date", "2026-10-01", "--out", str(out), days="2026-10-01",
-                                           env_extra={"STUB_CASE_BOOKS": "urn:a"} if case_shelf else None)
-                    self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
-                    self.assertIn("nothing was overwritten", proc.stderr)
-                    self.assertEqual(list(target.iterdir()), [], "nothing is written into the directory")
-                    kept = "case-set/report.html" if case_shelf else "report.html"
-                    self.assertTrue((self.tmp / "work" / "last-run" / kept).is_file(), "the built page is kept")
-                    self.assertIn("not handed over (--out was refused)", self.record()["calendar"])
-                    self.assertTrue(link.is_symlink() and target.is_dir())
+            for seal in (False, True):
+                shutil.rmtree(self.capture); self.capture.mkdir()
+                proc = self.run_report("--date", "2026-10-01", "--out", str(out), *(["--seal"] if seal else []),
+                                       days="2026-10-01")
+                self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
+                self.assertIn("is a directory", proc.stderr)
+                self.assertEqual(self.builds(), [], "refused before anything is judged")
+                self.assertTrue(link.is_symlink() and target.is_dir())
+
+    def test_a_build_that_wrote_the_page_and_failed_keeps_it_in_the_run_directory(self):
+        self.calendar_pack()
+        proc = self.run_report("--date", "2026-10-01", "--seal", days="2026-10-01",
+                               env_extra={"STUB_REFUSE_CHARTS": "book report build: seal: the store is locked",
+                                          "STUB_BUILD_PRINTS": json.dumps({"report": "staged"})})
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertFalse((self.tmp / "report.html").exists())
+        run = (self.tmp / "work" / "last-run").resolve()
+        self.assertTrue((run / "report.html").is_file())
+        self.assertEqual(pathlib.Path(json.loads((run / "report-build.json").read_text())["report"]).resolve(),
+                         run / "report.html")
+        self.assertFalse(list(self.tmp.glob(".report-build.*")), "the private folder is removed")
 
     def test_the_build_record_names_the_page_at_out(self):
         # The real build prints {"report": <its --out>, ...}: the staged path, removed on exit.
