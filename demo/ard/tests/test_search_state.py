@@ -138,9 +138,9 @@ def test_a_new_search_clears_the_assessments_and_evidence_with_the_entries_it_re
     assert [e["id"] for e in s.entries] == ["kestrel"] and s.ask == "a new ask"
     assert s.assessed == {} and s.evidence == {} and s.picked == {}
     out = ds.ard_pick("alder")
-    assert out.startswith("REFUSED") and screens.REOPENED in out, out
+    assert out.startswith("REFUSED") and screens.NOT_ASSESSED in out and screens.REOPENED not in out, out
     out = ds.ard_pick("kestrel")  # Kestrel was found again, but the new search never assessed it
-    assert out.startswith("REFUSED") and screens.REOPENED in out, out
+    assert out.startswith("REFUSED") and screens.NOT_ASSESSED in out, out
     assert s.maya.notes_made == [] and s.picked == {}
 
 
@@ -157,7 +157,7 @@ def test_a_seller_whose_card_fails_to_verify_on_reassessment_cannot_be_picked(s,
     assert "Alder" in out and "not assessed: no checked History card" in out, out
     assert set(s.assessed) == {"kestrel"}
     refused = ds.ard_pick("alder")
-    assert refused.startswith("REFUSED") and screens.REOPENED in refused and s.picked == {}, refused
+    assert refused.startswith("REFUSED") and screens.NOT_ASSESSED in refused and s.picked == {}, refused
     assert "Going with Kestrel" in ds.ard_pick("kestrel") and set(s.picked) == {"kestrel"}
 
 
@@ -354,7 +354,7 @@ def test_a_card_that_stops_checking_out_in_the_same_search_drops_its_assessment_
     out = ds.ard_assess()
     assert "not assessed: no checked History card" in out, out
     assert set(s.assessed) == {"kestrel"} and s.picked == {}
-    assert screens.REOPENED in ds.ard_pick("alder")
+    assert screens.NOT_ASSESSED in ds.ard_pick("alder")
     assert "No pick of Alder Print Co. can be paid now" in ds.ard_pay("alder")
 
 
@@ -607,3 +607,8 @@ def test_a_pick_is_not_sealed_citing_an_assessment_replaced_before_the_seal(s, m
     th.join(10)
     assert not th.is_alive() and screens.SEARCH_CHANGED in out[0], out
     assert s.maya.notes_made == [] and s.picked == {}  # nothing sealed in the ledger, nothing picked
+
+
+def test_a_pick_with_no_search_at_all_still_says_the_window_has_none(s):
+    s.entries, s.assessed, s.evidence, s.picked = [], {}, {}, {}
+    assert screens.REOPENED in ds.ard_pick("kestrel") and screens.NOT_ASSESSED not in ds.ard_pick("kestrel")

@@ -1097,7 +1097,8 @@ def ard_pick(seller: str, said: str = "") -> None:
     with _state_lock:
         gen, assessed, keys, dropped = _generation, dict(s.assessed), s.keys, s.picked.get(key)
     if key not in assessed:
-        raise RuntimeError(screens.REOPENED)
+        with _state_lock:  # a search ran: the missing step is the assessment, whichever seller this is
+            raise RuntimeError(screens.NOT_ASSESSED if s.entries else screens.REOPENED)
     said = said.strip()
     how_named = buyer.named_how(said, key) if said else 2
     if said and not how_named:
