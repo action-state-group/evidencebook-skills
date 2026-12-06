@@ -5,7 +5,8 @@
 #                                          profile's shelf (evidencebook#1209), with its person and its import record
 #   demo/quickstart/tau2_reader.py cases   one seal request per conversation, provenance_mode "backfilled", naming
 #                                          the import record of its own ticket's book
-#   capsulectl book case publish --case    each seal request into its ticket's book (tau2_publish)
+#   capsulectl book case publish --case --backfilled   each seal request into its ticket's book, committed at the
+#                                          ticket's stated day (tau2_publish)
 #
 # Needs the caller's step/fail and TAU2_REPO (the skills checkout).
 #
@@ -32,11 +33,13 @@ tau2_pass() {
     "$(jq -r .rows_read "$work/tau2/pass.json")" "$(jq '.cases | length' "$work/tau2/pass.json")" "$(ls "$work/tau2/requests" | wc -l | tr -d ' ')"
 }
 
-# tau2_publish CTL PROFILE WORK: every seal request of the pass into its own ticket's book.
+# tau2_publish CTL PROFILE WORK: every seal request of the pass into its own ticket's book. --backfilled commits the
+# conversation Capsule at the day the pass placed the ticket's book on (its request is backfilled and self-attested and
+# names that book's import record), so the Close for that day covers it; the judge's later reports are not placed.
 tau2_publish() {
   local ctl=$1 profile=$2 work=$3 task book n=0
   while read -r task book; do
-    "$ctl" book case publish --profile "$profile" --case "$book" --request "$work/tau2/requests/task-$task.json" >/dev/null \
+    "$ctl" book case publish --profile "$profile" --case "$book" --backfilled --request "$work/tau2/requests/task-$task.json" >/dev/null \
       || fail "book case publish refuses the seal request of $book"
     n=$((n + 1))
   done < <(jq -r '.conversations[] | "\(.task_id) \(.book_id)"' "$work/tau2/plan.json")

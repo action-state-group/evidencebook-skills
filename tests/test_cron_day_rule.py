@@ -8,7 +8,9 @@ capsulectl whose clock the test sets (FAKE_NOW), so one test can do what a real 
 - only the weekly blind sample of that day's week can draw its report;
 - a Close covers what its book committed in its period, by commit time: the Close for the ticket's own
   day covers none of its records, the Close for its import day covers its root, import record and
-  conversation, and the Close for the day its reports were sealed covers those reports.
+  conversation, and the Close for the day its reports were sealed covers those reports. (That is an
+  ordinary late import. A backfill commits at the ticket's stated day, so that day's Close does cover its
+  records and says how many are backfilled: evidencebook#1325, shown on the real capsulectl by tests/fresh_env.sh.)
 
 The real capsulectl's behaviour behind these rules (commit-time Close windows, `--from/--to` by the first
 source row, idempotent publish) is evidencebook's; tests/fresh_env.sh runs the skills on it.
@@ -107,6 +109,10 @@ class DayRule(unittest.TestCase):
         self.assertEqual(sorted(c["case"] for c in run["closes"]), sorted([self.current, self.historical]))
         for case in (self.current, self.historical):
             self.assertEqual(self.covered(case, IMPORTED), ["conversation", "import", "root"])
+        # An ordinary late import commits at its real time, so nothing in these windows is a backfill's stated day:
+        # the run log counts three records per window and none backfilled (a backfilled window says so; fresh_env.sh).
+        self.assertEqual((run["window_records"], run["window_backfilled"]), (6, 0))
+        self.assertTrue(all((c["window_records"], c["window_backfilled"]) == (3, 0) for c in run["closes"]))
 
         # The backfill's run for the ticket's own day judges it, and its report says that day. That day's
         # Close covers none of its records: its book was made on IMPORTED.
@@ -119,6 +125,7 @@ class DayRule(unittest.TestCase):
         self.assertEqual(close["case"], self.historical)
         self.assertEqual(self.covered(self.historical, HISTORICAL), [])
         self.assertGreater(close["window"][0], close["window"][1], "an empty window: from after to")
+        self.assertEqual((close["window_records"], close["window_backfilled"]), (0, 0))
 
         # The reports both runs sealed on NEXT are covered by NEXT's Close, sealed by the run for NEXT.
         run = self.daily(NEXT, "2026-10-09T01:00:00Z")
