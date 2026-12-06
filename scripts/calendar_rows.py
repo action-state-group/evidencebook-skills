@@ -333,7 +333,12 @@ def _main(argv):
     current = current_book(args.capsulectl, args.profile)
     tag = rows_tag(contract_ref, rows, current or "")
     appended = append_rows(capsulectl_calls.run, args.capsulectl, args.profile, rows, tag)
-    book_id, through_seq, elsewhere = plan_book(current_book(args.capsulectl, args.profile), appended)
+    after = current_book(args.capsulectl, args.profile)
+    book_id, through_seq, elsewhere = plan_book(after, appended)
+    # A roll between the read above and the first append puts every row in the new book under a tag naming the
+    # old one, so a rerun there would seal them again under another tag: stop and rerun instead.
+    if after != current:
+        elsewhere = elsewhere or len(appended)
     if elsewhere or book_id is None:
         raise capsulectl_calls.EvidenceUnavailable(
             f"{elsewhere} of the {len(appended)} calendar rows are held in another book than the profile's current "

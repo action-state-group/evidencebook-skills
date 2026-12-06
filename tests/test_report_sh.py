@@ -95,6 +95,8 @@ if argv[:3] == ["book", "result", "build"]:
 elif argv[:3] == ["book", "record", "append"]:
     if os.environ.get("STUB_NO_APPEND"):
         sys.exit("unknown command")
+    if os.environ.get("STUB_APPEND_FAILS") and "--help" not in argv:
+        sys.exit("book record append: the store is locked")
     if "--help" in argv:
         print("usage")
     else:
@@ -142,7 +144,7 @@ elif argv[:3] == ["book", "report", "build"]:
         sys.exit(os.environ["STUB_REFUSE_PLAIN"])
     shutil.copy(opt("--presentation"), os.path.join(cap, "page-presentation.json"))
     open(opt("--out"), "w").write("<html></html>")
-    print("{}")
+    print(os.environ.get("STUB_BUILD_PRINTS", "{}"))
 else:
     sys.exit("stub capsulectl: unexpected call " + " ".join(argv))
 '''
@@ -616,7 +618,7 @@ class ReportShJudgedPath(unittest.TestCase):
         cmd_out = ["--out", str(out)]
         proc = self.run_report("--date", "2026-10-01", *cmd_out, days="2026-10-01")
         self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("already exists; nothing was overwritten", proc.stderr)
+        self.assertIn("nothing was overwritten", proc.stderr)
         self.assertEqual(out.read_text(), "<html>someone else's page</html>")
         (build,) = self.builds()
         self.assertEqual(pathlib.Path(build[build.index("--out") + 1]).name, "weekly report.html")
@@ -624,6 +626,68 @@ class ReportShJudgedPath(unittest.TestCase):
         proc = self.run_report("--date", "2026-10-01", "--seal", *cmd_out, days="2026-10-01")
         self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
         self.assertEqual(out.read_text(), "<html></html>")
+
+    def test_calendar_rows_that_cannot_be_appended_stop_the_run_before_any_build(self):
+        self.calendar_pack()
+        earlier = self.earlier_page()
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", keep_out=True,
+                               env_extra={"STUB_APPEND_FAILS": "1"})
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertIn("the store is locked", proc.stderr)
+        self.assertEqual(self.builds(), [])
+        self.assertFalse((self.capture / "sealed-result.json").exists(), "no Result is sealed")
+        self.assertEqual((self.tmp / "report.html").read_bytes(), earlier)
+        self.assertTrue(self.record()["calendar"].startswith("none: the calendar rows could not be appended"))
+
+    def test_chart_views_that_cannot_be_written_stop_the_run_before_the_page_build(self):
+        self.calendar_pack()
+        rows = self.tmp / "scripts" / "calendar_rows.py"
+        rows.write_text(rows.read_text().replace("return 0 if write_charts(args.spec, args.out) else 3",
+                                                 'sys.exit("charts: cannot write")'))
+        earlier = self.earlier_page()
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01", keep_out=True)
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertIn("charts: cannot write", proc.stderr)
+        self.assertEqual(self.builds(), [])
+        self.assertEqual((self.tmp / "report.html").read_bytes(), earlier)
+        self.assertTrue(self.record()["calendar"].startswith("none: the pack's chart views could not be written"))
+
+    def test_an_out_that_is_a_directory_or_a_link_to_one_is_refused_and_the_page_kept(self):
+        target = self.tmp / "reports"
+        target.mkdir()
+        link = self.tmp / "reports-link"
+        link.symlink_to(target)
+        for out in (target, link):
+            with self.subTest(out=out.name):
+                shutil.rmtree(self.capture); self.capture.mkdir()
+                proc = self.run_report("--date", "2026-10-01", "--out", str(out), days="2026-10-01")
+                self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+                self.assertIn("nothing was overwritten", proc.stderr)
+                self.assertEqual(list(target.iterdir()), [], "nothing is written into the directory")
+                self.assertTrue((self.tmp / "work" / "last-run" / "report.html").is_file(), "the built page is kept")
+        self.assertTrue(link.is_symlink())
+
+    def test_the_build_record_names_the_page_at_out(self):
+        # The real build prints {"report": <its --out>, ...}: the staged path, removed on exit.
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01",
+                               env_extra={"STUB_BUILD_PRINTS": json.dumps({"report": "staged", "page": "written"})})
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        build = json.loads((self.tmp / "work" / "last-run" / "report-build.json").read_text())
+        self.assertEqual(build["report"], str(self.tmp / "report.html"))
+
+    def test_a_case_shelf_rerun_without_seal_replaces_its_page_as_before(self):
+        books = {"STUB_CASE_BOOKS": "urn:a"}
+        for _ in range(2):
+            proc = self.run_report("--date", "2026-10-01", keep_out=True, env_extra=books)
+            self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        self.assertEqual((self.tmp / "report.html").read_text(), "<html>case set</html>")
+
+    def test_the_deterministic_path_refuses_a_pack_that_declares_a_calendar_view(self):
+        self.spec.write_text(json.dumps({"contract": "airline-support-outcomes/v1", "clauses": [{"id": "c1"}],
+                                         "evaluator": "stub_eval"}))
+        proc = self.run_report("--date", "2026-10-01", days="2026-10-01")
+        self.assertEqual(proc.returncode, 1, proc.stderr + proc.stdout)
+        self.assertIn("does not draw; nothing was evaluated", proc.stderr)
 
     def test_no_chart_views_are_passed_without_the_calendar_plan(self):
         proc = self.run_report("--date", "2026-10-01", days="2026-10-01")  # the stub pack declares no calendar

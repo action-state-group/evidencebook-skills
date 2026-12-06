@@ -62,7 +62,13 @@
 # unchanged). Intermediate files (never the final --out) go in a fresh,
 # empty run directory: under --work when given (a new run.XXXXXX inside it,
 # so a reused --work never mixes an earlier run's results into this one, and
-# --work/last-run points at the newest), else a temp directory.
+# --work/last-run points at the newest), else a temp directory. The page is
+# built in a private folder beside --out under --out's file name and reaches
+# --out only once it is built (and, with --seal, checked); without --seal an
+# existing --out is refused and the page built stays in the run directory as
+# report.html. The run directory's calendar.json says whether the page drew
+# the pack's calendar ("drawn") or why it has none; a pack that declares a
+# calendar view gets it or no page (#916).
 #
 # --card defaults to the spec's own `presentation.card` (report-spec path)
 # or, on the judged path, the card the pack's own presentation block selects
@@ -127,9 +133,8 @@
 # --seal is the evidencebook-report skill's grade 2 (sealed and checked):
 # `book report build --seal` writes the page's SHA-256 into the book and
 # checkpoints it, then `book report check` must answer page "match" with the
-# embedded evidence VALID. The page is built in the run directory and moved to
-# --out only then; any earlier copy at --out is removed when the run starts, so
-# a failed run leaves no page there. Anything else is printed verbatim and the
+# embedded evidence VALID. The page reaches --out only then; any earlier copy
+# at --out is removed when the run starts, so a failed run leaves no page there. Anything else is printed verbatim and the
 # page stays in the run directory as report.html: a page that does not check is
 # never handed over.
 #
@@ -236,9 +241,10 @@ write_calendar_record() {
 }
 # The page is built under its final file name (the page names it in its own `capsulectl verify --bundle` line,
 # evidencebook capsulectl/internal/book/report.go) in a private folder beside --out, and reaches --out only by
-# publish_page, a rename on the same file system: a run that stops, a refused calendar build included, never
-# writes a page to --out (#916). Without --seal an existing --out is refused, as `book report build --out`
-# refuses it.
+# publish_page on that exact path (never into a directory --out names): a run that stops, a refused calendar
+# build included, never writes a page to --out (#916). The direct build without --seal refuses an existing
+# --out, as `book report build --out` refuses it, and keeps the page it built in the run directory; --seal and
+# the case-shelf path replace it, as they did.
 PAGE_DIR=
 trap '[[ -z "$PAGE_DIR" ]] || rm -rf "$PAGE_DIR"' EXIT
 stage_page() {
@@ -246,12 +252,15 @@ stage_page() {
   PAGE_DIR=$(mktemp -d "$(dirname "$OUT")/.report-build.XXXXXX")
   PAGE="$PAGE_DIR/$(basename "$OUT")"
 }
-publish_page() {
-  if [[ "$SEAL" -eq 1 ]]; then
-    mv -f "$PAGE" "$OUT"
-  else
-    ln "$PAGE" "$OUT" 2>/dev/null || fail "--out $OUT already exists; nothing was overwritten (pass another path)"
-  fi
+publish_page() {  # $1: replace, or new (an existing --out of any kind is refused)
+  python3 -c '
+import os, sys
+page, out, mode = sys.argv[1:]
+try:
+    os.replace(page, out) if mode == "replace" else os.link(page, out)
+except OSError as e:
+    sys.exit(f"--out {out}: {e.strerror}; nothing was overwritten")
+' "$PAGE" "$OUT" "$1"
 }
 
 # the day range this report covers. A plain command-substitution assignment
@@ -345,6 +354,10 @@ if [[ "$MODE" == "no-judge" ]]; then
     --generated-at "$GENERATED_AT" --out "$WORK/rollup" --date-from "${DATES[0]}" --date-to "$LAST_DATE"
   DEFAULT_CARD=$(python3 -c "import yaml,sys; print((yaml.safe_load(open(sys.argv[1])).get('presentation') or {}).get('card', 'outcome'))" "$SPEC")
 elif [[ "$MODE" == "evaluator" ]]; then
+  # This path draws no calendar: a deterministic pack that declared one would lose it, so it is refused (#916).
+  python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import calendar_rows; sys.exit(calendar_rows.calendar_decl(sys.argv[2]) is not None)" \
+    "$REPO/scripts" "$SPEC" \
+    || fail "the pack declares a calendar view, which the deterministic (evaluator) path does not draw; nothing was evaluated"
   [[ -z "$TO" ]] || fail "--to does not apply to a deterministic pack: its window is whole closed periods ending at --date"
   [[ -z "$PERIOD" ]] || fail "--period does not apply to a deterministic pack: its window is set by its own period policy"
   EVALUATOR=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['evaluator'])" "$SPEC")
@@ -487,7 +500,7 @@ except jev_judge.JudgeError as e:
     [[ -s "$WORK/case-set/report.html" ]] || fail "run_case_set.py handed over no page"
     stage_page
     cp "$WORK/case-set/report.html" "$PAGE"
-    publish_page
+    publish_page replace || fail "the page was not handed over (above); it stays in $WORK/case-set/report.html"
     write_calendar_record "$(jq -r '.calendar // "none: run_case_set.py recorded no calendar"' "$WORK/case-set/run.json")"
     if [[ "$SEAL" -eq 1 ]]; then printf 'sealed and checked: run_case_set.py checked the page against the book\n'; fi
     printf '\nreport complete -- %s (%s bytes)\n' "$OUT" "$(stat -c%s "$OUT" 2>/dev/null || stat -f%z "$OUT")"
@@ -696,6 +709,7 @@ if ! build_page ${CHARTS_ARGS[@]+"${CHARTS_ARGS[@]}"} 2>"$WORK/report-build.err"
     write_calendar_record "none: this capsulectl's viewer refused to draw the calendar over ${DATES[0]} to $LAST_DATE; no page was written"
     fail "the calendar over ${DATES[0]} to $LAST_DATE was refused (above); no page was written"
   fi
+  write_calendar_record "none: book report build failed; no page was written"
   fail "book report build failed; no page was written"
 else
   cat "$WORK/report-build.err" >&2
@@ -713,11 +727,22 @@ if [[ "$SEAL" -eq 1 ]]; then
   if [[ "$checked" -ne 0 || "$verdict" != "match VALID" ]]; then
     cat "$WORK/report-check.err" >&2
     mv "$PAGE" "$WORK/report.html"
+    write_calendar_record "none: report check did not match; no page was handed over"
     fail "report check did not match (exit $checked, page and verification: ${verdict:-none}); the page is not handed over, it stays in $WORK/report.html"
   fi
 fi
-publish_page
-if [[ ${#CHARTS_ARGS[@]} -gt 0 ]]; then write_calendar_record "drawn"; else write_calendar_record "none: the pack declares no calendar view"; fi
+if [[ "$SEAL" -eq 1 ]]; then publish_mode=replace; else publish_mode=new; fi
+if ! publish_page "$publish_mode"; then
+  mv "$PAGE" "$WORK/report.html"
+  write_calendar_record "none: the page was built but not handed over (--out was refused)"
+  fail "the page was not handed over (above); it stays in $WORK/report.html"
+fi
+# The build named the folder it was built in; the page is at --out now.
+jq --arg out "$OUT" 'if type == "object" and has("report") then .report = $out else . end' "$WORK/report-build.json" \
+  >"$WORK/report-build.json.tmp" && mv "$WORK/report-build.json.tmp" "$WORK/report-build.json"
+if [[ ${#CHARTS_ARGS[@]} -gt 0 ]]; then write_calendar_record "drawn"
+elif [[ "$MODE" == "no-judge" ]]; then write_calendar_record "none: a report spec declares no calendar view"
+else write_calendar_record "none: the pack declares no calendar view"; fi
 if [[ "$SEAL" -eq 1 ]]; then
   printf 'sealed and checked: report check says match, embedded evidence VALID; bundle %s\n' "$BUNDLE"
 fi

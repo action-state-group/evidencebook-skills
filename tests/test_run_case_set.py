@@ -730,6 +730,16 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(code, 2, log)
         self.assertIn("chart views could not be written", log["evidence_unavailable"])
         self.assertFalse((self.dir / "noviews" / "report.html").exists())
+        # A write error is the same stop, recorded in this run's run.json, never a crash that leaves an earlier one.
+        stdout = io.StringIO()
+        with mock.patch.object(calendar_rows, "write_charts", side_effect=IsADirectoryError(21, "Is a directory")), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+            code = run_case_set.main(argv)
+        log = json.loads(stdout.getvalue())
+        self.assertEqual(code, 2, log)
+        self.assertIn("Is a directory", log["evidence_unavailable"])
+        self.assertEqual(json.loads((self.dir / "noviews" / "run.json").read_text())["evidence_unavailable"],
+                         log["evidence_unavailable"])
 
     def test_the_title_names_the_period_asked_for(self):
         self.assertEqual(self.run_case_set("p", "--from", "2026-11-28", "--to", "2026-12-03")[0], 0)

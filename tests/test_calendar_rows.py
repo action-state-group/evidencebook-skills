@@ -358,6 +358,12 @@ class CalendarOrStop(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse((self.dir / "plan.json").exists())
 
+    def test_a_roll_before_the_first_append_stops_the_run(self):
+        # Every row is in the new book, but under a tag naming the old one: a rerun there would seal them again.
+        rc, _ = self.main("--day-result", f"2026-10-05={self.dir / 'day.json'}", books=("old", "new"))
+        self.assertEqual(rc, 1)
+        self.assertFalse((self.dir / "plan.json").exists())
+
     def test_the_plan_reads_every_row_and_the_tag_names_the_book(self):
         day = f"2026-10-05={self.dir / 'day.json'}"
         rc, calls = self.main("--day-result", day, books=("w2", "w2"))

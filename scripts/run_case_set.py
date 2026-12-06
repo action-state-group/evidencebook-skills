@@ -819,7 +819,12 @@ def publish_report(ctl, args, result_path, presentation, card, work, out, plan=N
     # build is given them: `book report build --charts`. Without a plan there is no dataset to draw from.
     charts = []
     if plan is not None:
-        if not calendar_rows.write_charts(args.spec, work / "charts.json"):
+        try:
+            written = calendar_rows.write_charts(args.spec, work / "charts.json")
+        except OSError as e:
+            raise EvidenceUnavailable(f"the pack's chart views could not be written ({e}), so the page would have no "
+                                      "calendar; no page was written") from e
+        if not written:
             raise EvidenceUnavailable("the calendar's rows were planned but the pack's chart views could not be "
                                       "written, so the page would have no calendar; no page was written")
         charts = ["--charts", str(work / "charts.json")]
