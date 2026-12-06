@@ -971,8 +971,10 @@ def ard_assess() -> None:
                 s.picked.pop(e["id"], None)
             continue
         a = buyer.assess(s.maya, ev, e["commitment"]["key_id"], e["offer"]["price_msat"], p)
-        with _state_lock:
+        with _state_lock:  # the evidence this assessment read is still the search's (another step may have fetched it again)
             _same_search(gen)
+            if s.evidence.get(e["id"]) is not ev:
+                raise RuntimeError(screens.SEARCH_CHANGED)
             s.assessed[e["id"]] = a
         ceiling = p.ceiling_msat(a.tier) if a.tier else None
         # the limit words only for a seller that can be paid: a pick that is not GO pays nothing (ard_pick)
@@ -1107,8 +1109,10 @@ def ard_pick(seller: str, said: str = "") -> None:
             _same_search(gen)
             s.picked.pop(key, None)
         raise pt.Refused(problem)
-    with _state_lock:
+    with _state_lock:  # the assessment this pick cites is still the search's
         _same_search(gen)
+        if s.assessed.get(key) is not a:
+            raise RuntimeError(screens.SEARCH_CHANGED)
         s.picked[key] = said
     # One line, one plain statement and no question: the payment's own dialog is the one confirmation, never a chat
     # question first (evidencebook-skills#584; Sherlock2's what answer, buzz event 6b761ae6a5b6498665a7d5d49a2ba49bea1f32e1d2a7080774bab258353f1e4e, which also merge the misspelling's "Going with X." of
@@ -1200,7 +1204,7 @@ def ard_pay(seller: str) -> None:
             return answer["how"]
         with _state_lock:  # waiting for the lock above may have taken as long as another payment's dialog: the pick must
             _same_search(gen)  # still stand, as this call read it (an ard_pick for this seller may have dropped it since)
-            if s.picked.get(key) != picked:
+            if s.picked.get(key) != picked or s.assessed.get(key) is not a:
                 raise RuntimeError(f"No pick of {name} can be paid now, so nothing was paid. Pick a seller first.")
         made = buyer.open_and_pay(s.home, s.maya, key, seller_key, a, s.adjudicator.named(), s.rail, summary, ask,
                                   print, simulated=not _real(), said=lambda w: dialog_text(w) + typed_note(), rail_words=words,
