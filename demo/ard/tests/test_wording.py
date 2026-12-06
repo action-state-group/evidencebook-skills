@@ -69,7 +69,7 @@ def test_the_scan_catches_each_retired_phrasing(line):
 
 @pytest.mark.parametrize("line", [
     "2 deals: 1 ruled for you, 1 still open",  # the page's headline: an open deal
-    "Disputes others raised about you: 0 decided against you, of 0 decided; 0 open.",  # the Disputes tile
+    "Disputes received from other parties, across all counted deals: 1 (1 still open).",  # the page's line
     "The payment term is still open to dispute until Dec 9.",  # one deal's own line
     "Another part of the deal is still open to dispute, so this deal is too.",
     "11 deals, 0 didn't go as agreed, 1 not final yet",  # third-party card

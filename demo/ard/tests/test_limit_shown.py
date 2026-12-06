@@ -629,8 +629,7 @@ def test_the_buyers_own_card_beside_a_ruling_never_says_not_final_yet(monkeypatc
                                                       {"anchor_time": "2026-11-25T22:00:00Z"}, "k"))
     out = ds.ard_show_card()
     lines = out.splitlines()
-    assert lines[1] == (f"  2 deals · you fell short on none · 2 {wording.CAN_STILL_BE_DISPUTED}. Disputes others raised about "
-                        "you: 0 decided against you, of 0 decided; 0 open.")
+    assert lines[1] == (f"  2 deals · you fell short on none · 2 {wording.CAN_STILL_BE_DISPUTED}.")
     assert lines[-1].startswith("  deal 11111111 with Kestrel Print: The adjudicator ruled for you: delivery not met, "
                               "against Kestrel")
     assert lines[-1].endswith(f"The payment term is {wording.DEAL_STILL_OPEN}.")  # Sherlock2 on #462, #674
