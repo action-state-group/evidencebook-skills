@@ -27,9 +27,10 @@ class ReportShSharedCopy(unittest.TestCase):
         path.write_bytes(SALT)
         return str(path)
 
-    def shared(self, *extra, share="share-0001"):
+    def shared(self, *extra, share="share-0001", keep_out=False):
         return self.run_report("--date", "2026-10-01", "--subject-tier", "shared", "--subject-salt-file", self.salt(),
-                               *(["--subject-share-id", share] if share else []), *extra, env_extra=self.books)
+                               *(["--subject-share-id", share] if share else []), *extra, env_extra=self.books,
+                               keep_out=keep_out)
 
     def assert_refused_before_judging(self, proc, text):
         self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
@@ -81,7 +82,7 @@ class ReportShSharedCopy(unittest.TestCase):
     def test_a_refused_shared_build_with_seal_leaves_no_earlier_page_at_out(self):
         for extra, share in ((("--seal",), None), (("--seal", "--attach-input-originals"), "x1")):
             (self.tmp / "report.html").write_text("an earlier operator page")
-            proc = self.shared(*extra, share=share)
+            proc = self.shared(*extra, share=share, keep_out=True)
             self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
             self.assertFalse((self.tmp / "report.html").exists(), "the earlier page is not left as this copy")
             self.assertFalse(self.log.exists(), "no judge, rollup or case-set step ran")
@@ -106,7 +107,7 @@ class ReportShSharedCopy(unittest.TestCase):
     def test_a_refused_tier_on_a_report_spec_with_seal_leaves_no_earlier_page(self):
         self.spec = harness.ROOT / "scripts" / "specs" / "tau2-airline-no-judge.yaml"
         (self.tmp / "report.html").write_text("an earlier operator page")
-        proc = self.shared("--seal")
+        proc = self.shared("--seal", keep_out=True)
         self.assertEqual(proc.returncode, 2, proc.stderr + proc.stdout)
         self.assertFalse((self.tmp / "report.html").exists())
 

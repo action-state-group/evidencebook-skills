@@ -650,6 +650,8 @@ def main(argv):
         ap.error("--day-spans goes with --day-record")
     if args.subject_tier and not args.subject_salt_file:
         ap.error(f"--subject-tier {args.subject_tier} needs --subject-salt-file")
+    if args.subject_salt_file and not args.subject_tier:
+        ap.error("--subject-salt-file goes with --subject-tier")
     if (args.subject_tier == "shared") != (args.subject_share_id is not None):
         ap.error("--subject-share-id goes with --subject-tier shared, and only with it")
     # An explicit blank id (an unset shell variable, say) is a caller error,

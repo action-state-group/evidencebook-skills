@@ -387,8 +387,9 @@ def collect(ctl, args, spec, work):
 def add_subject_history(document, spec, args, conversations):
     """The pack's `x-<pack>` subject_history member (scripts/subject_history.py) for the cases the Result
     states, with the handle key of the tier the build was given: the operator's own copy keys it per pack, a
-    copy for someone else per share (evidencebook-skills#950). The salt is read from --subject-salt-file only
-    here and in main()'s check; nothing written holds its bytes. Case ids stay as they are (Sherlock2, #950:
+    copy for someone else per share (evidencebook-skills#950).
+    main() reads the salt from --subject-salt-file (subject_history.read_subject_args); nothing written holds its
+    bytes. Case ids stay as they are (Sherlock2, #950:
     copies of one report are linkable through their shared records; the handle never carries across shares)."""
     if args.subject_tier is None:
         return document
