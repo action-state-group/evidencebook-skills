@@ -192,8 +192,8 @@ def test_deal_2_reads_no_from_her_own_ruling_and_the_card_is_not_a_second_strike
 def test_a_second_buyer_sees_limit_from_the_card_alone():
     ev = buyer.Evidence("kestrel", card=card(of=13, dnh=1, against=1))
     line = screens.decision_line(assessment("LIMIT", ["disputes-against"], cap=10), ev)
-    assert line == ("LIMIT: a dispute about this seller was decided against it (1 of 1 decided); this pack limits any lost "
-                    "dispute. At this limit the pack allows deals under 10 msat only, so no deal opens at 1,000 msat.")
+    assert line == (f"LIMIT: a dispute about this seller was decided against it. Its card says: {RECEIVED}1 (1 ruled against "
+                    "them). This pack limits any lost dispute. At this limit the pack allows deals under 10 msat only, so no deal opens at 1,000 msat.")
 
 
 def test_no_line_a_person_reads_names_the_demo():
@@ -1386,10 +1386,21 @@ def test_a_go_names_the_seller_s_open_disputes_from_its_card():
     # Sherlock2 on #418 (2026-11-27): right after Maya disputed Kestrel, a bare GO read as if the dispute changed
     # nothing; the line under it says the card's open count and that the pack only records it
     assert screens.open_disputes_line("Kestrel Print", card(open_=1)) == (
-        f"Kestrel Print has 1 open dispute ({wording.NOT_FINAL_YET}). This pack records open disputes but does not hold for "
+        f"Kestrel Print's card says: {RECEIVED}1 (1 still open). This pack records open disputes but does not hold for "
         "them, since anyone can open one. A dispute decided against the seller would lower its limit, and a ruling "
         "against it that you hold would block buying from it for 180 days.")
-    assert screens.open_disputes_line("Kestrel Print", card(open_=2)).startswith("Kestrel Print has 2 open disputes ")
+    assert screens.open_disputes_line("Kestrel Print", card(open_=2, against=1)).startswith(
+        f"Kestrel Print's card says: {RECEIVED}3 (1 ruled against them, 2 still open). ")
+    # a tally the page refuses is not counted here either; and a card with no dispute open has no line
+    bad = card(open_=1)
+    bad["disputes"]["received"].pop("by_forum")
+    assert screens.open_disputes_line("Kestrel Print", bad) == "" and screens.open_disputes_line("Kestrel Print", card(against=1)) == ""
+    assert screens.decision_line(assessment("LIMIT", ["disputes-against"], cap=10), buyer.Evidence("kestrel", card=card(against=1))
+                                 ).startswith("LIMIT: a dispute about this seller was decided against it. Its card says: ")
+    nocount = card(against=1)
+    nocount["disputes"]["received"].pop("by_forum")
+    assert screens.decision_line(assessment("LIMIT", ["disputes-against"]), buyer.Evidence("kestrel", card=nocount)).startswith(
+        "LIMIT: a dispute about this seller was decided against it; this pack limits any lost dispute.")
     assert screens.open_disputes_line("Alder Print Co.", card()) == ""
 
 

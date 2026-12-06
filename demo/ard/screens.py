@@ -475,12 +475,12 @@ def open_disputes_line(name: str, card: dict) -> str:
     """Under a GO, the disputes still open about this seller, from its card. The pack's open-disputes row only records
     them (pack-source.yaml: anyone can open one), so a bare GO right after the buyer disputed this seller would read as
     if the dispute had changed nothing without saying why (Sherlock2 on #418, 2026-11-27). Empty when none is open."""
-    n = card.get("disputes", {}).get("received", {}).get("by_outcome", {}).get("open", 0)
-    if not n:
+    counted = wording.received_disputes(card, None)  # the card's words, as its page draws them (#829)
+    if not counted or not card["disputes"]["received"]["by_outcome"].get("open", 0):
         return ""
-    return (f"{name} has {plural(n, 'open dispute')} ({wording.NOT_FINAL_YET}). This pack records open disputes but does not hold "
-            "for them, since anyone can open one. A dispute decided against the seller would lower its limit, and a "
-            "ruling against it that you hold would block buying from it for 180 days.")
+    return (f"{name}'s card says: {counted} This pack records open disputes but does not hold for them, since anyone can "
+            "open one. A dispute decided against the seller would lower its limit, and a ruling against it that you hold "
+            "would block buying from it for 180 days.")
 
 
 def decision_line(a: Assessment, ev: Evidence, ceiling_msat_for_tier: int | None = None) -> str:
@@ -491,7 +491,6 @@ def decision_line(a: Assessment, ev: Evidence, ceiling_msat_for_tier: int | None
     card = ev.card or {}
     b = card.get("disputes", {}).get("received", {}).get("by_outcome", {})
     against = b.get("against", 0)
-    decided = sum(b.get(k, 0) for k in ("for", "against", "split", "no_finding"))
     ruled = own_ruling(a)
     if a.verdict == "NO" and ruled:
         when = local_time(ruled.get("at") or "", date=True).split(" ")[0] if ruled.get("at") else ""
@@ -504,8 +503,9 @@ def decision_line(a: Assessment, ev: Evidence, ceiling_msat_for_tier: int | None
     if a.verdict == "LIMIT" and "disputes-against" in a.reasons:
         cap = f" At this limit the pack allows deals under {msat(a.cap_msat)} only, so no deal opens at {msat(a.price_msat)}." \
             if a.cap_msat else ""
-        return (f"LIMIT: a dispute about this seller was decided against it ({against} of {decided} decided); this pack "
-                f"limits any lost dispute.{cap}")
+        counted = wording.received_disputes(card, None)  # the card's words, as its page draws them (#829)
+        said = f". Its card says: {counted} This" if counted else "; this"
+        return f"LIMIT: a dispute about this seller was decided against it{said} pack limits any lost dispute.{cap}"
     if a.verdict == "LIMIT" and a.cap_msat is not None:
         why = "; " + ", ".join(a.reasons) if a.reasons else ""
         return f"LIMIT: this history supports deals under {msat(a.cap_msat)}; the {msat(a.price_msat)} price is not under that{why}"
