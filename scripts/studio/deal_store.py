@@ -35,7 +35,8 @@ the same sale members (evidencebook capsulectl/internal/deal, deal_v1_list.go an
     offered_price   the offer's terms.price_minor (extensions.x-deal-v1.book.offer)
     accepted_price  the amount the seller's own payee-observed settlement record says it
                     received (records[].settlement, leg payee_observed, status settled, in
-                    minor units: assetScale 2). On a v1 deal the seller's commit is the
+                    minor units: assetScale 2, the offer's currency; a leg a later one
+                    supersedes and a refund leg are not the payment). On a v1 deal the seller's commit is the
                     agreed price, so a payment that differs from the offer is only visible
                     here: price_as_offered reads "the seller was paid the price offered"
     paid_at         that settlement record's observed_at
@@ -162,13 +163,26 @@ def sale_from_bundle(deal_id, bundle):
     terms = (((book.get("offer") or {}).get("agent_input") or {}).get("body") or {}).get("terms")
     if isinstance(terms, dict) and _minor(terms.get("price_minor")) is not None:
         sale["offered_price"] = terms["price_minor"]
-    legs = [r["settlement"] for r in bundle.get("records") or []
-            if isinstance(r, dict) and isinstance(r.get("settlement"), dict) and r["settlement"].get("leg") == "payee_observed"]
+    # The deal's payment: the payee-observed legs a later observation has not superseded (a pending leg
+    # replaced by its settled one) and that are not a refund (a reversal's own leg). A record names what it
+    # supersedes or reverses in references[].citation_purpose (evidencebook testdata/legacy-citation-purpose).
+    records = [r for r in bundle.get("records") or [] if isinstance(r, dict)]
+
+    def cited(purpose):
+        return {ref.get("digest") for r in records for ref in r.get("references") or []
+                if isinstance(ref, dict) and ref.get("citation_purpose") == purpose}
+    replaced = cited("supersedes")
+    legs = [r["settlement"] for r in records
+            if isinstance(r.get("settlement"), dict) and r["settlement"].get("leg") == "payee_observed"
+            and r.get("capsule_id") not in replaced
+            and not any(isinstance(ref, dict) and ref.get("citation_purpose") == "reverses" for ref in r.get("references") or [])]
     leg = _one(legs)
     if leg and leg.get("status") == "settled":
         got = leg.get("received") if isinstance(leg.get("received"), dict) else {}
         value = got.get("value")
-        if got.get("assetScale") == 2 and isinstance(value, str) and value.isdigit():
+        # the offer's price is in minor units of the offer's own currency: another asset's amount is no price
+        same = isinstance(terms, dict) and got.get("assetCode") == terms.get("currency")
+        if same and got.get("assetScale") == 2 and isinstance(value, str) and value.isdigit():
             sale["accepted_price"] = int(value)
         if isinstance(leg.get("observed_at"), str):
             sale["paid_at"] = leg["observed_at"]
@@ -224,7 +238,8 @@ def sales_from_store(home, profile="deal", capsulectl="capsulectl", run=subproce
     waiting = [i["deal_id"] for i in deals if i.get("version") == "x-deal-v1" and i.get("state") == "not_checkpointed"]
     if waiting:
         raise StoreError(f"{len(waiting)} x-deal-v1 deal(s) have records no checkpoint covers yet ({', '.join(waiting)}): "
-                         f"run `capsulectl --profile {profile} deal tick --now` on this store, then read it again")
+                         f"run `XDG_CONFIG_HOME={home} XDG_DATA_HOME={home} XDG_STATE_HOME={home} capsulectl --profile {profile} deal tick --now`, "
+                         "then read the store again")
     if any("/" in d or ".." in d for d, _ in ids):
         raise StoreError("a deal id in the listing is not a plain id")
     if not ids:

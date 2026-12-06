@@ -825,16 +825,16 @@ class CoverageReport(unittest.TestCase):
         self.assertEqual(call("verify", res["page"])[0], 0)
 
 
-def v1_bundle(offer=150, received="175", scale=2, status="settled", legs=1, delivers=1):
+def v1_bundle(offer=150, received="175", scale=2, status="settled", legs=1, delivers=1, code="USD", extra=()):
     """The members of a `deal report --bundle` an x-deal-v1 sale is read from (evidence-bundle/v2)."""
     import base64
 
     def payload(record_type, body, at):
         return base64.urlsafe_b64encode(json.dumps({"body": body, "x-deal-v1": {"record_type": record_type, "at": at}}).encode()).decode()
     leg = {"settlement": {"leg": "payee_observed", "observed_at": "2026-12-06T19:30:21Z", "status": status,
-                          "received": {"assetCode": "USD", "assetScale": scale, "value": received}}}
-    return {"records": [dict(leg) for _ in range(legs)],
-            "extensions": {"x-deal-v1": {"book": {"offer": {"agent_input": {"body": {"terms": {"price_minor": offer}}}}}},
+                          "received": {"assetCode": code, "assetScale": scale, "value": received}}}
+    return {"records": [dict(leg, capsule_id=f"leg{i}") for i in range(legs)] + list(extra),
+            "extensions": {"x-deal-v1": {"book": {"offer": {"agent_input": {"body": {"terms": {"price_minor": offer, "currency": "USD"}}}}}},
                            "evidencebook/payloads": {f"d{i}": payload("perform", {"act": "deliver"}, "2026-12-06T19:30:22Z")
                                                      for i in range(delivers)}}}
 
@@ -853,6 +853,7 @@ class V1StoreRead(unittest.TestCase):
         for name, bundle, absent in (("two payee legs", v1_bundle(legs=2), ("accepted_price", "paid_at")),
                                      ("an unsettled leg", v1_bundle(status="pending"), ("accepted_price", "paid_at")),
                                      ("another scale", v1_bundle(scale=6, received="1750000"), ("accepted_price",)),
+                                     ("another currency", v1_bundle(code="EUR", received="150"), ("accepted_price",)),
                                      ("no leg", v1_bundle(legs=0), ("accepted_price", "paid_at")),
                                      ("two deliveries", v1_bundle(delivers=2), ("delivered_at",)),
                                      ("no delivery", v1_bundle(delivers=0), ("delivered_at",))):
@@ -860,6 +861,19 @@ class V1StoreRead(unittest.TestCase):
             for key in absent:
                 self.assertNotIn(key, sale, name)
             self.assertEqual(sale["offered_price"], 150, name)
+
+    def test_a_superseded_leg_and_a_refund_leg_are_not_the_payment(self):
+        import deal_store
+        settled = {"capsule_id": "settled", "references": [{"citation_purpose": "supersedes", "digest": "leg0"}],
+                   "settlement": {"leg": "payee_observed", "observed_at": "2026-12-06T19:30:23Z", "status": "settled",
+                                  "received": {"assetCode": "USD", "assetScale": 2, "value": "150"}}}
+        sale = deal_store.sale_from_bundle("d", v1_bundle(status="pending", received="0", extra=[settled]))
+        self.assertEqual((sale["accepted_price"], sale["paid_at"]), (150, "2026-12-06T19:30:23Z"))
+        refund = {"capsule_id": "refund", "references": [{"citation_purpose": "reverses", "digest": "settled"}],
+                  "settlement": {"leg": "payee_observed", "observed_at": "2026-12-06T19:30:30Z", "status": "settled",
+                                 "received": {"assetCode": "USD", "assetScale": 2, "value": "150"}}}
+        sale = deal_store.sale_from_bundle("d", v1_bundle(status="pending", received="0", extra=[settled, refund]))
+        self.assertEqual(sale["accepted_price"], 150)
 
     def fake(self, listing, bundles):
         calls = []
@@ -900,6 +914,7 @@ class V1StoreRead(unittest.TestCase):
             deal_store.sales_from_store(t, run=run)
         self.assertIn("v1w", str(cm.exception))
         self.assertIn("deal tick --now", str(cm.exception))
+        self.assertIn(f"XDG_CONFIG_HOME={t}", str(cm.exception))
 
     def test_a_store_with_no_agreed_v1_deal_and_no_closed_v0_deal_says_so(self):
         import deal_store
