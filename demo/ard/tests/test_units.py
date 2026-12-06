@@ -192,7 +192,7 @@ def test_deal_2_reads_no_from_her_own_ruling_and_the_card_is_not_a_second_strike
 def test_a_second_buyer_sees_limit_from_the_card_alone():
     ev = buyer.Evidence("kestrel", card=card(of=13, dnh=1, against=1))
     line = screens.decision_line(assessment("LIMIT", ["disputes-against"], cap=10), ev)
-    assert line == (f"LIMIT: a dispute about this seller was decided against it. Its card says: {RECEIVED}1 (1 ruled against "
+    assert line == (f"LIMIT: a dispute about this seller was decided against them. Its card says: {RECEIVED}1 (1 ruled against "
                     "them). This pack limits any lost dispute. At this limit the pack allows deals under 10 msat only, so no deal opens at 1,000 msat.")
 
 
@@ -1396,11 +1396,11 @@ def test_a_go_names_the_seller_s_open_disputes_from_its_card():
     bad["disputes"]["received"].pop("by_forum")
     assert screens.open_disputes_line("Kestrel Print", bad) == "" and screens.open_disputes_line("Kestrel Print", card(against=1)) == ""
     assert screens.decision_line(assessment("LIMIT", ["disputes-against"], cap=10), buyer.Evidence("kestrel", card=card(against=1))
-                                 ).startswith("LIMIT: a dispute about this seller was decided against it. Its card says: ")
+                                 ).startswith("LIMIT: a dispute about this seller was decided against them. Its card says: ")
     nocount = card(against=1)
     nocount["disputes"]["received"].pop("by_forum")
     assert screens.decision_line(assessment("LIMIT", ["disputes-against"]), buyer.Evidence("kestrel", card=nocount)).startswith(
-        "LIMIT: a dispute about this seller was decided against it; this pack limits any lost dispute.")
+        "LIMIT: a dispute about this seller was decided against them; this pack limits any lost dispute.")
     assert screens.open_disputes_line("Alder Print Co.", card()) == ""
 
 

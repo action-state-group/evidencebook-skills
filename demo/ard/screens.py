@@ -505,7 +505,7 @@ def decision_line(a: Assessment, ev: Evidence, ceiling_msat_for_tier: int | None
             if a.cap_msat else ""
         counted = wording.received_disputes(card, None)  # the card's words, as its page draws them (#829)
         said = f". Its card says: {counted} This" if counted else "; this"
-        return f"LIMIT: a dispute about this seller was decided against it{said} pack limits any lost dispute.{cap}"
+        return f"LIMIT: a dispute about this seller was decided against them{said} pack limits any lost dispute.{cap}"
     if a.verdict == "LIMIT" and a.cap_msat is not None:
         why = "; " + ", ".join(a.reasons) if a.reasons else ""
         return f"LIMIT: this history supports deals under {msat(a.cap_msat)}; the {msat(a.price_msat)} price is not under that{why}"
