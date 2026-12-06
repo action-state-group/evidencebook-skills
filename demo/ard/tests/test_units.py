@@ -182,7 +182,11 @@ def test_deal_2_reads_no_from_her_own_ruling_and_the_card_is_not_a_second_strike
     line = screens.decision_line(assessment("NO", ["adverse-adjudication", "disputes-against"], [ruled]), ev)
     assert line.startswith("NO: you hold a ruling against this seller (deal 01234567, delivery not met, ruled 2026-11-25).")
     assert "Your rules block a seller you hold a ruling against for 180 days." in line
-    assert line.endswith("Its card also counts 1 dispute decided against it, of 1 decided; the card does not say which deal.")
+    assert line.endswith(f"Its card also says: {RECEIVED}1 (1 ruled against them). The card does not say which deal.")  # #829
+    assert "decided against it, of" not in line
+    # no dispute received: nothing of the card's disputes is said beside the ruling
+    none = screens.decision_line(assessment("NO", ["adverse-adjudication"], [ruled]), buyer.Evidence("kestrel", card=card(of=13)))
+    assert "Its card also says" not in none and "does not say which deal" not in none
 
 
 def test_a_second_buyer_sees_limit_from_the_card_alone():
