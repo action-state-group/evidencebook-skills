@@ -313,7 +313,7 @@ def run_report_spec(args, work):
     log = {"case_set": final["set"], "cases": len(records), "metrics": group["metrics"],
            **({"not_evaluable": group["not_evaluable"]} if group.get("not_evaluable") else {}),
            **({"out_of_scope": group["out_of_scope"]} if group.get("out_of_scope") else {}),
-           "calendar": "none (a report spec declares no calendar view)"}
+           "calendar": "none: a report spec declares no calendar view"}
     result = work / "result-v0.json"
     result.write_text(json.dumps(document, indent=2))
     card = args.card or (spec.get("presentation") or {}).get("card") or "outcome"
@@ -653,7 +653,7 @@ def calendar(ctl, args, spec, claims, days, work, set_id, regrades, verdict_of, 
     until the page is built; its `adjudication_rows`). A pack that declares one gets its plan or the run stops
     (EvidenceUnavailable, #916)."""
     if decl is None:
-        return None, "none (no calendar view declared)", None
+        return None, "none: the pack declares no calendar view", None
     _, good = decl
     contract_ref = resolve_contract_ref(spec)
     informational = informational_from_clauses(spec["clauses"])
@@ -942,7 +942,7 @@ def main(argv):
         try:
             decl = calendar_rows.preflight(args.spec, args.capsulectl)
         except calendar_rows.CalendarUnavailable as e:
-            log["calendar"] = "none (this capsulectl cannot draw the pack's calendar view)"
+            log["calendar"] = "none: this capsulectl cannot draw the pack's calendar view"
             raise EvidenceUnavailable(f"nothing was judged or sealed: {e}") from e
         with shelf_lock(args.profile):  # no other run judges these books between our read and our publish
             before_seal = window_now(args.capsulectl, args.profile)
@@ -982,6 +982,8 @@ def main(argv):
         # run.json and report.html are never read as one run.
         old = args.out / "report.html"
         log["page_of_this_run"] = None
+        if log.get("calendar") == "rows appended":  # one vocabulary with report.sh: drawn, or none: <why>
+            log["calendar"] = "none: the rows are in the book but no page drew them (evidence_unavailable says why)"
         if old.is_file():
             log["page_kept_from_earlier_run"] = {"path": str(old), "sha256": hashlib.sha256(old.read_bytes()).hexdigest()}
         (args.out / "run.json").write_text(json.dumps(log, indent=2))

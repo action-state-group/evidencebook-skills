@@ -669,7 +669,7 @@ class CalendarRows(unittest.TestCase):
         builds = self.load()["report_builds"]
         self.assertEqual(len(builds), 1, "never rebuilt without the calendar")
         self.assertIn("--charts", builds[0])
-        self.assertEqual(log["calendar"], "rows appended", "the rows are in the book; no page drew them")
+        self.assertEqual(log["calendar"], "none: the rows are in the book but no page drew them (evidence_unavailable says why)")
 
     def test_a_refused_calendar_keeps_the_page_an_earlier_run_left(self):
         code, log = self.run_case_set("out")
@@ -696,7 +696,7 @@ class CalendarRows(unittest.TestCase):
         self.assertIn("capsulectl v0.1.5", log["evidence_unavailable"])
         st = self.load()
         self.assertEqual((st["seal_args"], st["results"], st["rows"], st.get("report_builds", [])), ([], [], [], []))
-        self.assertEqual(log["calendar"], "none (this capsulectl cannot draw the pack's calendar view)")
+        self.assertEqual(log["calendar"], "none: this capsulectl cannot draw the pack's calendar view")
 
     def test_a_capsulectl_without_record_append_is_refused_before_anything_is_sealed(self):
         st = self.load()
@@ -772,7 +772,7 @@ class CalendarRows(unittest.TestCase):
         self.assertEqual(code, 0, log)
         self.assertEqual(self.load()["plans"], [None])
         self.assertEqual(self.load()["rows"], [])
-        self.assertEqual(log["calendar"], "none (no calendar view declared)")
+        self.assertEqual(log["calendar"], "none: the pack declares no calendar view")
 
 
 class ContractHandoff(ShelfFixture):

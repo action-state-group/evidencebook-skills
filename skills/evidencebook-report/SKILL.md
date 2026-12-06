@@ -146,7 +146,8 @@ commands, never by steps 2 to 4 by hand: its Result is sealed over the calendar'
 dataset plan and its page built with `--charts`, which only they do. Each command
 draws the calendar or stops and hands over no page; it never builds the page without
 the calendar, which would read "Days not recorded" for days the book recorded
-(Sherlock2, evidencebook-skills#916):
+(Steven's ruling on capsule-viewer#801: days not recorded are shown as such, never
+inferred; Sherlock2's answer on evidencebook-skills#916: such a run stops):
 
 - A `capsulectl` without `book record append` or without `book report build --charts`
   is refused before anything is judged or sealed, naming what it lacks and capsulectl
