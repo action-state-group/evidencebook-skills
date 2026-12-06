@@ -138,7 +138,8 @@ HOSTED_CARD_NOTE_OWN = ("The other deals counted are guests' deals with this dem
 #: both skills (``skills/*/SKILL.md`` and ``AGENTS.md``, pinned verbatim by ``tests/test_wording.py``): a skill is plain
 #: text and cannot import this module. It names no count phrase, so a ruling changes the tools and this file only.
 REPEAT_TOOL_WORDS = ("Say every count a tool gives in the tool's own words, exactly as printed: never reword, shorten or "
-                     "paraphrase it, and never swap one of its words for another (above all, never call a count \"open\").")
+                     "paraphrase it, and never swap one of its words for another (above all, never call a count \"open\" in place of the card's own word; "
+                     "a word the card prints, such as \"still open\" in a dispute count, is said as printed).")
 
 #: A seller's owner asks for the card, and the card's counts are the one thing its agent says that is not its own
 #: sentence: the agents shortened them to fit the sentence and word limits and dropped the sample-deal clause and the

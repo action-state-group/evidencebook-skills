@@ -687,8 +687,9 @@ def test_the_timeout_text_offers_the_other_seller_only_after_a_go_assessment():
 
     pay = " ".join(ds._PAY.split())
     assert ('say "The approval timed out, so nothing was paid. Say if you want to order from <the seller> again." and, only '
-            'when this window\'s ard_assess line for the other seller said GO, end it "again, or choose the other seller." '
+            'when the most recent ard_assess line for the other seller said GO, end it "again, or choose the other seller." '
             'instead') in pay
+    assert "if she chooses the other seller, call ard_pick for it first" in pay
 
 
 class _Stop(Exception):

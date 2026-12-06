@@ -178,9 +178,9 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
     assert "rules without a person" in facts and "on its own" not in facts
 
 
-def test_every_sentence_of_an_agent_reply_is_held_to_25_words():
+def test_every_sentence_of_an_agent_s_own_is_held_to_25_words():
     # #674 (hand run Job 6): two sentences kept, but Kestrel's Run 8 first sentence ran to about 60 words, which defeats
-    # the limit a person reads. 25 words is about a line and a half of a Goose window, so a reply is at most about 50.
+    # the limit a person reads. 25 words is about a line and a half of a Goose window, so a reply is at most about 50, the card's counts (said whole since #925) apart.
     for role in ("alder", "kestrel", "adjudicator"):
         assert "each of at most 25 words" in _recipe(ow.link(role, "fake"))["prompt"], role
 
