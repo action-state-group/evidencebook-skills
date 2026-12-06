@@ -944,6 +944,9 @@ def main(argv):
         except calendar_rows.CalendarUnavailable as e:
             log["calendar"] = "none: this capsulectl cannot draw the pack's calendar view"
             raise EvidenceUnavailable(f"nothing was judged or sealed: {e}") from e
+        # Until calendar() answers, a run that stops says so in report.sh's vocabulary (drawn, or none: <why>).
+        log["calendar"] = ("none: the pack declares no calendar view" if decl is None
+                           else "none: the run stopped before the calendar was planned")
         with shelf_lock(args.profile):  # no other run judges these books between our read and our publish
             before_seal = window_now(args.capsulectl, args.profile)
             final, records, bodies, pin, pin_input, days, sealed, conversations = collect(args.capsulectl, args, spec, work)

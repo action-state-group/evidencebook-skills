@@ -1358,6 +1358,7 @@ class RegradeRows(ShelfFixture):
         self.assertIn("the calendar's plan reads one book", log["evidence_unavailable"])
         self.assertIn("Rerun", log["evidence_unavailable"])
         self.assertFalse((self.dir / "split" / "report.html").exists())
+        self.assertEqual(log["calendar"], "none: the run stopped before the calendar was planned")
 
     def test_a_windowed_store_plans_over_its_current_window(self):
         st = self.load()
