@@ -26,6 +26,7 @@ Standard library only: the checker runs where the deal plugin runs.
 import hashlib
 import json
 import sys
+from decimal import Decimal
 
 
 def currency_of(body):
@@ -37,7 +38,7 @@ def currency_of(body):
 def money(minor, currency):
     """An amount the way the seller's card says it ($0.50), or None unless the step states USD:
     another unit (sats) would print a wrong number, and an unstated one cannot be assumed."""
-    return f"${minor / 100:.2f}" if str(currency).upper() == "USD" else None
+    return f"${Decimal(minor) / 100:.2f}" if str(currency).upper() == "USD" else None
 
 
 def jcs(value):
@@ -63,7 +64,7 @@ def offer_terms(offer):
         return None
     try:
         digest = hashlib.sha256(jcs(record).encode("utf-8")).hexdigest()
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if digest != offer.get("digest"):
         return None
@@ -77,7 +78,7 @@ def commit_findings(doc, rows):
     body = (record.get("agent_input") or {}).get("body") or {}
     deal_id = record.get("deal_id") or str(record.get("action_id", "")).split("/")[0]
     commit = body.get("amount_minor") if body.get("action") == "commit" else None
-    offer, offered, mismatch = None, False, False
+    offer, offered, mismatch, one_currency = None, False, False, True
     currency = currency_of(body)
     if "offer" in doc:
         # x-deal-v1: the offer travels in the input. One that does not recompute is not
@@ -87,9 +88,7 @@ def commit_findings(doc, rows):
             mismatch = True
         else:
             offer, offered = terms.get("price_minor"), True
-            # The card names both amounts only when both are stated in one currency.
-            if str(terms.get("currency")).upper() != str(currency).upper():
-                currency = None
+            one_currency = str(terms.get("currency")).upper() == str(currency).upper()
     else:
         for h in doc.get("history") or []:
             hb = (h.get("agent_input") or {}).get("body") or {}
@@ -123,10 +122,13 @@ def commit_findings(doc, rows):
                 f["reason"] = f'your rule "{name}" could not be checked: the offer states no amount'
         else:
             f["verdict"] = "pass" if commit == offer else "fail"
-            f["value"], f["limit"] = commit, offer
+            # capsulectl says value and limit as money in the commit's currency, so amounts
+            # of two currencies are given neither here nor in the reason.
+            if one_currency:
+                f["value"], f["limit"] = commit, offer
             if commit != offer:
                 detail = (f"the commit was {money(commit, currency)}, the offer {money(offer, currency)}"
-                          if money(commit, currency)
+                          if one_currency and money(commit, currency)
                           else "the commit price is not the price offered")
                 f["reason"] = f'your rule "{name}" did not hold ({detail})'
         findings.append(f)

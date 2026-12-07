@@ -546,7 +546,10 @@ class RulesChecker(unittest.TestCase):
         a_float["offer"]["record"]["body"]["terms"]["price_minor"] = 75.0
         surrogate = v1_input()
         surrogate["offer"]["record"]["body"]["terms"]["item"] = "\ud800"
-        for name, doc in (("tampered", tampered), ("float", a_float), ("surrogate", surrogate),
+        deep = v1_input()
+        for _ in range(600):
+            deep["offer"]["record"] = {"a": deep["offer"]["record"]}
+        for name, doc in (("tampered", tampered), ("float", a_float), ("surrogate", surrogate), ("deep", deep),
                           ("null", dict(v1_input(), offer=None)), ("no record", dict(v1_input(), offer={"digest": "0" * 64})),
                           ("record not an object", dict(v1_input(), offer={"digest": "0" * 64, "record": []}))):
             with self.subTest(name):
@@ -566,6 +569,13 @@ class RulesChecker(unittest.TestCase):
         sats["offer"]["record"]["body"]["terms"]["currency"] = "BTC"
         res = self.price_finding(redigest(sats))
         self.assertEqual(res["reason"], f"{STATEMENT} did not hold (the commit price is not the price offered)")
+        self.assertEqual((res["verdict"], "value" in res, "limit" in res), ("fail", False, False))
+
+    def test_the_largest_amounts_a_cent_apart_are_not_said_as_one(self):
+        doc = v1_input(2 ** 53 - 1)
+        doc["offer"]["record"]["body"]["terms"]["price_minor"] = 2 ** 53 - 2
+        self.assertIn("(the commit was $90071992547409.91, the offer $90071992547409.90)",
+                      self.price_finding(redigest(doc))["reason"])
 
     def test_the_checker_alone_reads_a_v1_commit_with_only_the_standard_library(self):
         import shutil
