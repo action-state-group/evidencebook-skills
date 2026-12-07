@@ -163,7 +163,8 @@ def test_the_releases_are_resolved_before_the_approval_in_the_image_records_own_
     ("", "true", False),  # nothing approved
 ])
 def test_an_image_that_is_not_what_was_approved_stops_the_run(tmp_path, approved, docker, ok):
-    run = bash(run_of("deploy", "Check the pushed image against what was approved"), tmp_path, {"docker": docker},
+    only_the_pushed_digest = '[[ "$*" == "run --rm --network none --entrypoint cat r/seller@sha256:0 /home/ard/ard-hosted-build" ]] || exit 9\n'
+    run = bash(run_of("deploy", "Check the pushed image against what was approved"), tmp_path, {"docker": only_the_pushed_digest + docker},
                APPROVED_RECORD=approved, DIGEST="r/seller@sha256:0", GITHUB_STEP_SUMMARY=str(tmp_path / "summary"))
     assert (run.returncode == 0) is ok, run.stdout + run.stderr
     names = [s.get("name", "") for s in load()["jobs"]["deploy"]["steps"]]

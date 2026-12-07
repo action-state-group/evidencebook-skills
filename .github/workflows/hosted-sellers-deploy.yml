@@ -152,7 +152,7 @@ jobs:
               if gcloud run services update "$d" --project "$PROJECT_ID" --region "$REGION" --scaling=0; then
                 stopped="$stopped $d"
               else
-                echo "could not disable $d, so its traffic is left where it is. By hand: gcloud run services update $d --region $REGION --scaling=0, wait 180 s, then gcloud run services update-traffic $d --region $REGION --to-revisions ${PREV[$d]}=100"
+                echo "could not disable $d, so its traffic is left where it is. By hand: gcloud run services update $d --project $PROJECT_ID --region $REGION --scaling=0, wait 180 s, then gcloud run services update-traffic $d --project $PROJECT_ID --region $REGION --to-revisions ${PREV[$d]}=100"
               fi
             done
             [ -n "$stopped" ] || return 0
@@ -161,7 +161,7 @@ jobs:
             for d in $stopped; do
               echo "rolling $d back to ${PREV[$d]}"
               gcloud run services update-traffic "$d" --project "$PROJECT_ID" --region "$REGION" --to-revisions "${PREV[$d]}=100" \
-                || echo "could not roll $d back: do it by hand (gcloud run services update-traffic $d --region $REGION --to-revisions ${PREV[$d]}=100)"
+                || echo "could not roll $d back: do it by hand (gcloud run services update-traffic $d --project $PROJECT_ID --region $REGION --to-revisions ${PREV[$d]}=100)"
             done
           }
           trap 'rc=$?; if [ "$rc" -ne 0 ] && [ -n "$DEPLOYED" ]; then rollback; fi' EXIT

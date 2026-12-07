@@ -116,10 +116,11 @@ A CAA record, if the zone has one, must allow `pki.goog` and `letsencrypt.org`. 
   needs; it redeploys only services that exist). Actions, Run workflow, choose the ref and the sellers; the run waits for approval.
   Before approving, read the `resolve` job's summary: the commit, the capsulectl version and the capsule-cli, evidencebook and
   capsule-engine commits the image must contain. The run deploys nothing if the built image's record differs from them. A run that
-  fails after deploying leaves the seller switched off: section 8, step 6, says what to do.
+  fails after deploying switches the seller off, or says in its log that it could not: section 8, step 6, says what to do.
 - Redeploy after a release ships (`hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io` says whether
-  the image is behind): rebuild (section 2), `gcloud run deploy SELLER --image $NEW ...` (state is in the bucket, so keys and
-  base survive; guests' open deals continue because their books are bucket objects).
+  the image is behind): run the workflow above, not `gcloud run deploy` by hand, which skips the record check and the drain that
+  keeps two revisions from writing one book (state is in the bucket, so keys and base survive; guests' open deals continue
+  because their books are bucket objects).
 - Kill switch if the bill climbs: `gcloud run services update SELLER --region us-central1 --scaling=0` on both services.  (a request then gets 503, but a revision change can still start one instance, see section 8)
 - Logs show request lines and the names and sizes of objects, never a key or a file's content.
 - Cost: DESIGN.md 6 (about 3.5 USD a month expected; the ceiling if both services were busy all month is about 137 USD, which is

@@ -280,7 +280,8 @@ failure never leaves an earlier one's new revision unchecked). The commit is res
 and shown in its summary, and the deploy job builds exactly that commit. The same job resolves the capsulectl version and the
 capsule-cli, evidencebook and capsule-engine commits (`scripts/latest_release.sh`) and shows them; the build still resolves for
 itself, and after the push the run compares the image's `/home/ard/ard-hosted-build` with what was approved, deploying nothing on
-a difference. The image is built before the auth step runs, and the
+a difference. This catches a release published between the approval and the build; it is no check on the chosen commit, whose own
+code writes the record, so approving a run is trusting that commit. The image is built before the auth step runs, and the
 auth action's credential file is excluded from the image context. Its existence is not a go to deploy, and this lane never
 dispatches it without the coordinator's relay of Steven's go.
 
@@ -321,7 +322,7 @@ other Cloud Run service's name and gives no defence in depth, so the endpoint ta
 URLs after the fact (the `run.googleapis.com/urls` annotation lists both) and sets `ARD_HOSTED_HOSTS` in the same deploy, from the existing
 service; no second revision is needed because the URLs of an existing service are stable. A failed check disables every service this run
 deployed, waits 180 s and puts each one it disabled back on the revision it served (`update-traffic --to-revisions`), so alder and
-kestrel do not end on different images; a service it could not disable keeps its traffic, and the log says what to do by hand. The next
+kestrel end on the same image; a service it could not disable or move keeps its traffic, and the log says what to do by hand. The next
 deploy restores the traffic (`--to-latest`). The revision rolled back to is the one traffic is allocated to (`status.traffic`), read before the
 deploy, not the latest ready one, so a second failed run goes back to the good revision, and a service is registered for rollback before its
 deploy runs, so a deploy that applied its change and then errored is put back too.
