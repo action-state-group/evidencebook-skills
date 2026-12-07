@@ -85,10 +85,15 @@ def _amount(body):
     return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
+def _currency(v):
+    """The currency a record states, as written (the fold compares codes); None when it states none."""
+    return v if isinstance(v, str) and v.strip() else None
+
+
 def _priced(prefix, body):
     """{<prefix>_price, <prefix>_currency} as one record states them; the currency only when it states one."""
     out = {f"{prefix}_price": _amount(body)}
-    if isinstance(body.get("currency"), str) and body["currency"].strip():
+    if _currency(body.get("currency")):
         out[f"{prefix}_currency"] = body["currency"]
     return out
 
@@ -119,7 +124,7 @@ def sale_from_records(deal_id, records):
             if "commit_seen" in sale:
                 if "price" in names and _minor(terms.get("price_minor")) is not None:
                     changed["accepted_price"] = terms["price_minor"]
-                if "currency" in names and isinstance(terms.get("currency"), str) and terms["currency"].strip():
+                if "currency" in names and _currency(terms.get("currency")):
                     changed["accepted_currency"] = terms["currency"]
         elif kind == "action-record/v0":
             if body.get("action") == "offer" and _amount(body) is not None:
