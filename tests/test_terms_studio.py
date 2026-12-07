@@ -450,6 +450,7 @@ class DealStore(unittest.TestCase):
         # a change is a delta over the commit: it replaces only what body.changed names
         self.assertEqual(read(usd_deal(change(["price"], price_minor=175))), (150, "USD", 175, "USD"))
         self.assertEqual(read(usd_deal(change(["currency"], currency="EUR"))), (150, "USD", 150, "EUR"))
+        self.assertEqual(read(usd_deal(change(["price"], price_minor=175, currency="EUR"))), (150, "USD", 175, "USD"))
         self.assertEqual(read(usd_deal(change(["price", "currency"], price_minor=150, currency="EUR"))), (150, "USD", 150, "EUR"))
         self.assertEqual(read(usd_deal(change(["currency"], currency="EUR"), change(["price"], price_minor=175))),
                          (150, "USD", 175, "EUR"))
@@ -672,6 +673,20 @@ class RulesChecker(unittest.TestCase):
         self.assertEqual({f["id"]: f.get("disposition") for f in res["findings"]}["price_as_offered"], "ask")
         self.assert_currency(check_input("deal-a", 50, 50, "USD", "usd"), "pass")
         self.assert_currency(check_input("deal-a", 50, 50), "pass")
+
+    def test_the_latest_offer_in_the_history_is_the_one_compared(self):
+        # capsulectl hands the history newest first; step 10 is later than step 9
+        def offered(step, amount, currency):
+            return {"action_id": f"deal-a/{step}",
+                    "agent_input": {"body": {"action": "offer", "amount_minor": amount, "currency": currency}}}
+
+        newest_first = [offered(10, 50, "EUR"), offered(9, 50, "USD")]
+        for history in (newest_first, newest_first[::-1]):
+            doc = check_input("deal-a", 50, 50, commit_currency="USD")
+            doc["history"] = history
+            self.assert_currency(doc, "fail", "(the commit is in USD, the offer in EUR)")
+        doc["history"] = [offered(10, 60, "USD"), offered(9, 50, "USD")]
+        self.assertEqual((self.price_finding(doc)["verdict"], self.price_finding(doc)["limit"]), ("fail", 60))
 
     def test_a_currency_on_one_side_only_is_not_evaluable_and_names_the_side(self):
         for commit in (50, 60):

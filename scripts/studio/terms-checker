@@ -12,16 +12,16 @@ the seller's commit check (evidencebook-deal#137). One finding per pack row,
     price_as_offered   fail when the commit's amount_minor differs from the offered
                        price, pass when equal, not_evaluable when either is missing
                        (said as pending on an offer, as decided at the commit on any
-                       other step). The currencies decide first (codes compared without
-                       regard to case, never converted): fail when the two differ,
-                       not_evaluable when only one side states one, naming the side
-                       that does not. The offered price is record.body.terms.price_minor
+                       other step). With both amounts there, the currencies decide before
+                       them (codes compared without regard to case, never converted):
+                       fail when the two differ, not_evaluable when only one side
+                       states one, naming the side that does not. The offered price is record.body.terms.price_minor
                        of the input's `offer` {digest, record} (an x-deal-v1 seller's
                        commit), read only when the record's digest recomputes to
                        `digest` (not_evaluable otherwise, and when `offer` holds no
-                       record); without `offer`, the last
-                       offer of the same deal in the history (action_id starts with
-                       "<deal_id>/")
+                       record); without `offer`, the latest
+                       offer of the same deal in the history (action_id is
+                       "<deal_id>/<step>": the highest step, whatever the order)
     other rows         not_applicable at commit time: they are decided after
                        payment and delivery, over the sale's closed record
 
@@ -48,6 +48,12 @@ def money(minor, currency):
     """An amount the way the seller's card says it ($0.50), or None unless the step states USD:
     another unit (sats) would print a wrong number, and an unstated one cannot be assumed."""
     return f"${Decimal(minor) / 100:.2f}" if currency == "USD" else None
+
+
+def step_of(record):
+    """The step number a history record's action_id ("<deal_id>/<step>") ends in; -1 without one."""
+    step = str(record.get("action_id", "")).rsplit("/", 1)[-1]
+    return int(step) if step.isdecimal() else -1
 
 
 def jcs(value):
@@ -98,11 +104,13 @@ def commit_findings(doc, rows):
                 offer, offered = terms.get("price_minor"), True
                 offer_currency = currency_code(terms.get("currency"))
     else:
-        for h in doc.get("history") or []:
-            hb = (h.get("agent_input") or {}).get("body") or {}
-            if str(h.get("action_id", "")).startswith(deal_id + "/"):
-                if hb.get("action") == "offer":
-                    offer, offered, offer_currency = hb.get("amount_minor"), True, currency_of(hb)
+        # capsulectl hands the history newest first, so the latest offer is chosen by its step.
+        offers = [h for h in doc.get("history") or []
+                  if str(h.get("action_id", "")).startswith(deal_id + "/")
+                  and ((h.get("agent_input") or {}).get("body") or {}).get("action") == "offer"]
+        if offers:
+            hb = max(offers, key=step_of)["agent_input"]["body"]
+            offer, offered, offer_currency = hb.get("amount_minor"), True, currency_of(hb)
     findings = []
     for row in rows:
         f = {"id": row["id"], "check": row["check"]}

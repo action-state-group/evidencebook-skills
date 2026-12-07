@@ -18,8 +18,9 @@ with `at` (or `x-deal-v0.at`), `type` and `body`. Per deal:
     offered_currency, accepted_currency
                     the currency stated by the record each of those amounts comes from.
                     A detail_change is a delta over the commit and replaces only what
-                    body.changed names: a changed price keeps the commit's currency, a
-                    changed currency (body.terms.currency) replaces it
+                    body.changed names: a changed price keeps the currency in force (the
+                    commit's, or an earlier change's), a changed currency
+                    (body.terms.currency) replaces it
     paid_at         `at` of the evidence record with source x402_settle_response (x402)
                     or lightning_wallet (Lightning, `--pay lexe`): the two sources
                     `deal note --kind payment_received` seals
