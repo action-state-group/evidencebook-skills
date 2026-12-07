@@ -265,6 +265,16 @@ def test_the_page_model_gives_the_listings_key_with_its_name_and_only_with_it():
     assert got(("Kestrel Print", SAMPLE_KEY), deals=deals("kestrel", SAMPLE_KEY)) == {"name": "Kestrel Print"}
 
 
+def test_a_listing_key_spelled_in_upper_case_is_sent_in_the_lower_case_the_viewer_takes(tmp_path):
+    """The viewer refuses a page whose ``holder.listed_key`` is not lower-case hex."""
+    upper = {**BUNDLE, "records": [{"key_id": KEY.upper()}]}
+    f = tmp_path / "card.json"
+    f.write_text(json.dumps(upper))
+    got = pages.received_card_input(f, verified(upper), seller="kestrel", deals=[], built_at="2026-12-03T02:00:00Z",
+                                    listing=("Kestrel Print", KEY.upper()))
+    assert got["holder"] == {"listed_name": "Kestrel Print", "listed_key": KEY}
+
+
 @pytest.mark.parametrize("name", [42, None, "", "  ", "\U0001F980" * 101, "\ud800", "Kestrel\u202e", "\u2067Kestrel"],
                          ids=["a number", "none", "empty", "blank", "past 200 UTF-16 units", "a lone surrogate",
                               "a direction override", "a direction isolate"])
