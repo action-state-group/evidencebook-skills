@@ -696,6 +696,7 @@ class RulesChecker(unittest.TestCase):
         long.write_text(json.dumps(compiled))
         self.pin["command"][1] = str(long)
         for doc, detail in ((check_input("deal-a", 50, 50, "USD", "E" * 900), "the offer in USD)"),
+                            (check_input("deal-a", 50, 50, "ABCDEFGHIJKLX", "ABCDEFGHIJKLY"), "in another currency than the offer)"),
                             (check_input("deal-a", 50, 50, "USD", None), "the commit states no currency"),
                             (check_input("deal-a", 2 ** 53 - 2, 2 ** 53 - 1, "USD", "USD"), "the offer $90071992547409.90)"),
                             (dict(v1_input(), offer={"digest": "0" * 64, "record": {}}), "does not match its digest")):
