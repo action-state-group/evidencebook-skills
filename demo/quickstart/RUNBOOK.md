@@ -172,7 +172,9 @@ Show me the criteria, then stop. Do not compile or judge: I will do that.
 **Expect:** the agent may ask you a question or two, one at a time, and ask you
 to approve the commands it runs. It ends by naming the `pack_id`, listing each
 check and criterion in plain words, and waiting for you. It runs on your
-agent's own model account.
+agent's own model account. It may also seal a short record of each check it
+runs. The prompt rules out `informational` criteria because a pack with no
+published contract is refused for them.
 
 The draft is a proposal. Read every criterion, in the list or in
 `packs/my-airline-outcomes/pack-source.yaml`, and change what is not what you
@@ -185,8 +187,8 @@ $ python3 scripts/pack_compile.py compile packs/my-airline-outcomes/pack-source.
 ```
 
 It prints `"valid": true` and the files it wrote. If it lists issues instead,
-nothing was written: fix the source and run it again. Step 8 says how to judge
-with this pack.
+nothing was written: fix the source and run it again. Then go on to step 8,
+which says how to judge with this pack.
 
 ## 4. The EU AI Act obligations pack, as shipped
 
@@ -409,7 +411,7 @@ stay. Check each new page with `capsulectl book report check --profile tau2
 `my-airline-outcomes/v1`, and it says no contract was given to separate the
 must-have rules. On the mock backend its verdicts are placeholders too, so
 they say nothing about your criteria or the agent. With step 5's live judge,
-the new pack's month is more judge calls: at most 50 when its source says
+the new pack's month adds judge calls: at most 50 when its source says
 `judge_batch: true`, and otherwise up to one for each judged criterion of each
 conversation.
 
