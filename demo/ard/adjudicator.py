@@ -537,12 +537,9 @@ def answer_requests(home: Path, p: pt.Party, me: str, side: str, say) -> list[st
     done = []
     for deal_id, f in wire.pending(home, me, "adjrequest"):
         mark = p.dir / "handled" / f"{deal_id}.adjanswer"
-        # the request is for the deal its file is named for, so the offer sent is the one of the deal answered
-        if json.loads(f.read_text()).get("subject", {}).get("correlation") != deal_id:
-            p.log(f"the adjudicator's request for deal {deal_id} names another deal; not answered")
-            continue
         if mark.exists():
-            _send_offer_late(home, p, deal_id, side, say)
+            if _asks_about(f, deal_id):
+                _send_offer_late(home, p, deal_id, side, say)
             continue
         out = p.tmp("answer.json")
         # An answer rests on a checkpoint, as a report does, and the records it carries are timed only by a stamp the
@@ -561,7 +558,7 @@ def answer_requests(home: Path, p: pt.Party, me: str, side: str, say) -> list[st
             say(f"the adjudicator's request for deal {deal_id[5:13]}: {pt.WITNESS_NAME} took no stamp in "
                 f"{ANSWER_WAIT_S} s; answered without one (your records read untimed)")
         # read before ``deal respond`` adds its records, while the checkpoint just taken still covers the book
-        offer = _signed_offer(p, deal_id)
+        offer = _signed_offer(p, deal_id) if _asks_about(f, deal_id) else None
         try:
             got = p.run("respond", "--request", str(f), "--requester", named_key(home), "--output", out)
         except pt.Refused as exc:
@@ -583,6 +580,15 @@ def answer_requests(home: Path, p: pt.Party, me: str, side: str, say) -> list[st
         done.append(deal_id)
         say(books_sent_line(deal_id, bool(offer)))
     return done
+
+
+def _asks_about(request: Path, deal_id: str) -> bool:
+    """Whether a request is about the deal its file is named for, the one ``deal respond`` checks the requester for: only
+    then does that deal's offer go with the answer."""
+    try:
+        return json.loads(request.read_text())["subject"]["correlation"] == deal_id
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def _signed_offer(p: pt.Party, deal_id: str, wait: float = 0) -> str | None:

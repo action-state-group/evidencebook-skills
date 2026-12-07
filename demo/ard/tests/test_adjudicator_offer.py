@@ -218,7 +218,9 @@ def test_a_refused_request_gets_nothing_new(home, sent):
     assert sent == [] and p.steps.count("respond") == 1 and p.steps.count("copy") == 1
 
 
-def test_a_request_naming_another_deal_is_not_answered(home, sent):
-    ask(home, correlation="deal-fedcba9876543210")
+@pytest.mark.parametrize("request_doc", [{"subject": {"correlation": "deal-fedcba9876543210"}}, {"subject": None}])
+def test_a_request_not_about_its_own_deal_gets_no_offer(home, sent, request_doc):
+    wire.send_json(home, "maya", DEAL, "adjrequest", request_doc)
     p = Answering(home)
-    assert answer(home, p, []) == [] and sent == [] and p.steps == []
+    assert answer(home, p, []) == [DEAL] and answer(home, p, []) == []
+    assert sent == ["answer-buyer"] and "copy" not in p.steps

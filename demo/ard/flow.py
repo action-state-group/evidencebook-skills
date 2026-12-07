@@ -346,7 +346,8 @@ class SellerAgent:
         if self._done(deal_id, "dispute"):
             out.append(("dispute", dispute_line(deal_id)))
         if self._done(deal_id, "adjanswer") and wire.path(self.home, adj.ADJUDICATOR, deal_id, "answer-seller").is_file():
-            offer = wire.path(self.home, adj.ADJUDICATOR, deal_id, "offer-seller").is_file()
+            sent_f, offer_f = (wire.path(self.home, adj.ADJUDICATOR, deal_id, f"{k}-seller") for k in ("answer", "offer"))
+            offer = offer_f.is_file() and offer_f.stat().st_mtime_ns <= sent_f.stat().st_mtime_ns  # sent with it
             out.append(("adjanswer", adj.books_sent_line(deal_id, offer)))
         return out
 
