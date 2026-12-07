@@ -1,12 +1,12 @@
 # Design note: the ARD rules hold, reported as an Evidence Result through the one gate
 
-Status: round 4, for Codex, Kimi, the Sherlock2 twin and the real Sherlock2. Codex's plan review (round 0) and rounds 1 to 3
-are folded in. Issue: [evidencebook-skills#943](https://github.com/action-state-group/evidencebook-skills/issues/943), step 1
+Status: round 5. Codex's plan review (round 0) and rounds 1 to 3, and the first review by Sherlock2 and its twin, are
+folded in. Issue: [evidencebook-skills#943](https://github.com/action-state-group/evidencebook-skills/issues/943), step 1
 (design) of the ARD end state epic [#820](https://github.com/action-state-group/evidencebook-skills/issues/820). This
 note's PR has no code.
 
 **The bar.** The register row `rules hold | Evidence Result via the one gate`, filed on Sherlock2's review of the epic
-plan (buzz://message?channel=0d760ea3-529d-4dec-b309-24184967f8e0&id=1414d17193f, thread 3a9f282d, as quoted on #943).
+plan (buzz://message?channel=0d760ea3-529d-4dec-b309-24184967f8e0&id=1414d1719324a3ce7c61c79bf651c6408185f9e35f6b5035d4212e55564ebb22, thread 3a9f282d, as quoted on #943).
 Latest Steven ruling on this row: none yet. The nearest ruling, which this note follows, is ops `spec` u549 (2026-11-01):
 a referee "recomputes the pinned Terms Pack (everyday/seller, by digest) ... and seals an Evidence Result
 (met/not_met/not_evaluable per rule)". When this note is done, the path to the row is designed and split into owned
@@ -136,7 +136,11 @@ Result itself is built later, by a separate verb (section 4).
    the executable (`privateExecutableCopy`, `rules_checker.go:251`). The bytes recorded are then the bytes the checker
    read. The record captures the run whose findings are sealed: with `--history`, that is the run given the
    counterparty's History, not the second run without it that only decides `alone_deny`
-   (`rules_received_history.go:303-314`).
+   (`rules_received_history.go:303-314`). It also holds a fresh random nonce, as journal records do (evidencebook
+   `dealprofile/x-deal-v1/PROFILE.md` section 5), because its digest is carried in the verdict and an owner's bundle,
+   and its content (limits, History) could otherwise be guessed and checked against that digest. It is a record type
+   of evidencebook's deal plugin, and its format is specified in evidencebook (beside the deal book's record types)
+   before it ships.
 2. **The `verdict` record in the deal's journal**, whose rules block holds what the checker answered: `ruleset_id`,
    `definition_digest`, `checker_sha256`, and per finding its `id`, `verdict`, `disposition`, `limit` and `value`
    (evidencebook `capsulectl/internal/deal/deal_profile.go:1162`, `rulesBody` at `:420-470`; on x-deal-v1, `v1Record`
@@ -144,7 +148,12 @@ Result itself is built later, by a separate verb (section 4).
    record, by a new x-deal-v1 member `rules_input` holding that record's digest. The v0 `body_verdict` is closed and
    checked against the v0 schema (evidencebook `dealprofile/xdealv1/check.go:480-483`), so the member sits beside it in
    the v1 record, as `received_history` already does (`deal_v1_events.go:290-294`), and goes through the x-deal-v1
-   typed decoder and validator.
+   typed decoder and validator. A verdict is a journal record, never in a copy of the deal (`PROFILE.md:346-347`), so
+   the member is disclosed to no one. It still changes the closed x-deal-v1 format (`PROFILE.md:34`), and a reader
+   that predates a verdict member refuses a verdict that carries it (`PROFILE.md:347-349`): the readers at risk are the
+   holder's own older tools and the Rust and Python ports. So the member is specified in `PROFILE.md` beside
+   `received_history` (`:335-349`), with its schema and a fixture, and read by Go, Rust and Python from one release
+   under the scoped port exception `received_history` has (`docs/PORT-PARITY.md:19-24`), before any writer emits it.
 
 | Recorded fact | Backs |
 |---|---|
@@ -277,6 +286,9 @@ Result (agent-action-capsule `go/evidenceresult/root.go:308-350`), so this is wh
 
 **Failures never change the check or the payment.**
 
+- **A failed parse, read or copy before the checker runs** (an unsupported pin, a missing or unreadable named file, a
+  failed copy). The checker runs exactly as today, with the original arguments, and the verdict is sealed without
+  `rules_input`. No input record is sealed.
 - **A failed seal of the input record.** The checker still runs on the same bytes, and the verdict is sealed without
   `rules_input`. That verdict is an ordinary, usable verdict, and the check has no Result.
 - **A refusal or a failed seal in `deal rules-result`.** It touches nothing the payment reads. The verb reports it,
@@ -325,7 +337,11 @@ on `r05-spending-limits#per_purchase`.
 2. **evidencebook: the rules check's input record, and `deal rules-result`.** It covers sections 3 and 4:
    - parsing the supported invocation, and private copies of the named files;
    - the input record and the rules book;
-   - `rules_input` through the x-deal-v1 decoder and validator;
+   - `rules_input` through the x-deal-v1 decoder and validator, with a `PROFILE.md` amendment beside
+     `received_history`, its schema and a fixture, and the Go, Rust and Python read of it in one release under the
+     `docs/PORT-PARITY.md` scoped exception, before any writer emits it;
+   - the `rules_check_input` record format, specified in evidencebook;
+   - a failed parse, read or copy that runs the checker exactly as today;
    - the replay and projection in `agentact` over item 1's function;
    - the verb, its admission, its look-up-first retry and the seal.
    Depends on item 1. (link once filed)
@@ -341,7 +357,7 @@ on `r05-spending-limits#per_purchase`.
    completed. Whatever it reports changes nothing the person sees. Depends on item 2. (link once
    filed)
 
-## 8. Questions for Sherlock2
+## 8. Questions for Sherlock2, and its answers
 
 1. **Door confirmation.** The follow-ups add:
    - one private book per deal (`deal/<id>/rules`), holding a new record type, `rules_check_input`, with the checker's
@@ -350,5 +366,13 @@ on `r05-spending-limits#per_purchase`.
    - one expert owner verb, `deal rules-result`, beside `deal terms-result`.
    The book is never in a copy of the deal, and no share verb reads it. Do they carry no product meaning, and do they
    stay inside the neutrality boundary?
-2. **What.** No page shows the hold's Result in this row. The demo's receipt page shows no approval (Sherlock2's ruling
-   on evidencebook-skills#927, option A), and a page that shows the hold is a later what question. Agreed?
+
+   Sherlock2: yes, on condition that item 2 carries the `PROFILE.md` amendment and the three-port read with a fixture
+   (buzz://message?channel=0d760ea3-529d-4dec-b309-24184967f8e0&id=7a31bd37b6595de99f2d8177f8e569ffcdc8e8e43124f76bcaa1c04bdc3b8081).
+   Item 2 now carries both (section 3, the verdict; section 7, item 2). Its reason, that the verdict travels in every
+   copy of the deal, is not taken: a verdict is a journal record, in no copy (`PROFILE.md:346-347`). The readers the
+   condition protects are the holder's own older tools and the other ports.
+2. **What.** No page shows the hold's Result in this row. The demo's receipt page shows no approval (Sherlock2's PM
+   comment on evidencebook-skills#927, option A), and a page that shows the hold is a later what question. Agreed?
+
+   Sherlock2: agreed. The row stays Missing until items 1 to 4 land.
