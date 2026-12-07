@@ -119,7 +119,7 @@ def test_each_skill_carries_the_shared_repeat_instruction_and_no_phrase_of_its_o
     text = _squash((ROOT / "skills" / skill / name).read_text())
     assert _squash(wording.REPEAT_TOOL_WORDS) in text
     for phrase in (wording.CAN_STILL_BE_DISPUTED, wording.NOT_FINAL_YET, wording.DIDNT_GO_AS_AGREED,
-                   wording.EVERY_ONE_WENT_AS_AGREED):
+                   wording.EVERY_ONE_WENT_AS_AGREED, wording.AND_IT_WENT_AS_AGREED):
         assert phrase not in text, f"{skill}/{name} spells out {phrase!r}: say it in wording.py"
 
 

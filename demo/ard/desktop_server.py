@@ -1900,7 +1900,7 @@ def _open_card_page(seller: str) -> None:
         if ev is None or ev.read is None:  # never looked at, or refused when last looked at (it may be published since)
             raise RuntimeError(f"{SELLERS[key]['label']}'s card has not been fetched and checked yet: call ard_show_history first")
         got = _samples(key)  # the seeded sellers' count only (:func:`_samples`)
-        path = pages.received_card_page(s.maya, ev.read, key, s.deals, got[0] if got else None)
+        path = pages.received_card_page(s.maya, ev.read, key, s.deals, got[0] if got else None, ev.listing)
         opened = pages.open_page(path)
         print(f"{SELLERS[key]['label']}'s History card page " + ("opened in the browser." if opened else f"written (not opened): {path}"))
         return
@@ -1922,7 +1922,8 @@ def ard_open_card_page() -> None:
 def ard_open_card_page(seller: str = "") -> None:  # noqa: F811 -- one tool per window: a seller's has no input
     """Open a History card as a page in the browser. With no ``seller``, Maya's own card. With ``seller`` ("alder" or
     "kestrel"), that seller's published card, the one ard_show_history last fetched and checked, headed with the
-    seller's name only when Maya's own deal with that seller names the same key. Call it when the person asks to see a
+    seller's name when Maya's own deal with that seller names the same key, and before that with the name from its ARD
+    listing, said to be not checked, when the card is signed by the key that listing's commitment names. Call it when the person asks to see a
     History card as a page, and answer with this tool's line only: run no assessment and repeat none. Only when this
     tool says the card has not been fetched and checked yet, call ard_show_history once, then this tool once more. If it
     refuses again, make no further call in that answer and say only "That card's page can't be opened right now."

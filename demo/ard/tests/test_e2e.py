@@ -761,6 +761,7 @@ def test_a_sellers_published_card_opens_as_a_page_headed_by_a_name_only_when_the
     import re
     import types
 
+    import flow
     import pages
 
     w = world
@@ -773,3 +774,12 @@ def test_a_sellers_published_card_opens_as_a_page_headed_by_a_name_only_when_the
     assert "Alder Print Co." not in re.search(r'id="history-input">(.*?)</script>', unnamed.read_text(), re.S).group(1)
     text = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<(style|script).*?</\1>", "", _drawn(named), flags=re.S))))
     assert "Alder Print Co." in text and "Your private copy" not in text and "Copy made for you" in text
+    # #813: with no deal, the name from the listing she fetched the card by, said to be that and not checked
+    assert ev.listing == ("Alder Print Co.", signer)
+    listed = pages.received_card_page(w["maya"], ev.read, "alder", [], listing=ev.listing)
+    heading = re.search(r'<h1 class="cvh-title">(.*?)</h1>', _drawn(listed), re.S).group(1)
+    assert html.unescape(re.sub(r"<[^>]+>", "", heading)) == "History · Alder Print Co. (name from its ARD listing, not checked)"
+    # another seller's valid card put where Alder's was fetched gets none of Alder's listing name
+    ev.read.file.write_bytes((flow.stage_dir(w["home"]) / "cards" / "kestrel.json").read_bytes())
+    swapped = pages.received_card_page(w["maya"], ev.read, "alder", [], listing=ev.listing)
+    assert "<title>History card</title>" in swapped.read_text() and "Alder Print Co." not in swapped.read_text()

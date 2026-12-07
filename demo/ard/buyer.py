@@ -65,6 +65,9 @@ class Evidence:
     card: dict | None = None
     read: flow.CardRead | None = None
     card_record: str = ""
+    #: ``(displayName, key_id)``: the name the seller's own ARD entry gives and the key of the commitment it names, for the
+    #: received card page's heading (pages.listed_holder_name)
+    listing: tuple | None = None
 
     def ok(self, name: str, detail: str = "") -> None:
         self.checks.append(Check(name, True, detail))
@@ -145,6 +148,8 @@ def gather(home: Path, maya: pt.Party, entry: dict) -> Evidence:
         ev.fail("History card", str(exc))
         return ev
     ev.read, ev.card = r, r.card
+    own = entry.get("entry")
+    ev.listing = (own.get("displayName"), key) if isinstance(own, dict) else None
     # no digests, key ids, derivation names or checkpoint hashes in Maya's chat (#332, Sherlock2); they stay in her own
     # records (the CARD_RECEIVED note below names the seller's key, the card's checkpoint and its digest)
     name = entry.get("name") or label(entry["id"])
