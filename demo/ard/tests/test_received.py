@@ -117,6 +117,11 @@ def test_a_hosted_guest_is_offered_no_dispute_in_the_received_replies_or_the_tex
             f"delivery: met so far, as both sides said (not met). {once}")
     first, again = ds.ard_confirm_received("alder"), ds.ard_confirm_received("alder")
     assert said in first and "already said you received it" in again and said in again, (first, again)
+    assert first.count(once) == 1 and again.count(once) == 1, (first, again)
+    # a delivery an earlier build sealed short, not yet answered: no offer, no date
+    short = {"rows": [{"id": buyer.pt.DELIVERED, "status": "waiting", "value": "not_met", "window_end": end}]}
+    assert receipt.row_lines(short, buyer_said=False, record=type("R", (), {"shipped": "150 of 200 badges"})(),
+                             guest=True) == ["delivery: the seller said it was not met (150 of 200 badges delivered)"]
 
     monkeypatch.setattr(ds, "_own_deal", lambda: (session.maya, "Maya", DEAL.deal_id))
     monkeypatch.setattr(receipt, "_proof", lambda *a: ([], ""))

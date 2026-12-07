@@ -147,9 +147,9 @@ def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None
     with no statement whose payment the book records never reads "not due yet"; ``record`` is the seller's own signed
     delivery record (:func:`flow.delivery_record`), for the count on a delivery it said was not met.
 
-    For a hosted guest's deal (``guest``) a "met so far" row offers no problem and names no date: the guest run takes
-    no dispute (evidencebook-skills#990, Sherlock2's wording). A short delivery, the other line that offers one, cannot
-    happen there (hosted sellers ship in full, ``cast.FULL_SHIP``)."""
+    For a hosted guest's deal (``guest``) neither a "met so far" row nor a short delivery offers a problem or names its
+    date: the guest run takes no dispute (evidencebook-skills#990, Sherlock2's wording). Hosted sellers ship in full now,
+    but a delivery sealed short by an earlier build keeps its record (flow.SellerAgent)."""
     lines = []
     for row in report.get("rows", []):
         what = ROWS.get(row["id"], screens.UNKNOWN_ROW)
@@ -163,7 +163,7 @@ def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None
             # rowstatus gives a waiting row the value the one side that has said stated (evidencebook rowstatus.go,
             # Waiting); a bare "(met)" after "waiting for the other" read as a contradiction (evidencebook-skills#467)
             said = "met" if row["value"] == "met" else "not met"
-            line = _waiting(what, said, row, seller, buyer_said, record)
+            line = _waiting(what, said, row, seller, buyer_said, record, guest)
         elif row.get("status") == "not_due" and row["id"] == pt.PAID and _payment_recorded(row):
             line = f"{what}: recorded on the {'' if real else 'simulated '}rail; neither side has said yet whether it was met"
         elif row.get("status") == "agreed_so_far":
@@ -187,7 +187,7 @@ def _spoke(row: dict, buyer_said: bool | None) -> bool | None:
     return buyer_said
 
 
-def _waiting(what: str, said: str, row: dict, seller: bool, buyer_said: bool | None, record) -> str:
+def _waiting(what: str, said: str, row: dict, seller: bool, buyer_said: bool | None, record, guest: bool) -> str:
     """A waiting row's line: who said it and who is waited for. The one side's words follow the report's value."""
     buyer_said = _spoke(row, buyer_said)
     if buyer_said is None:
@@ -199,7 +199,8 @@ def _waiting(what: str, said: str, row: dict, seller: bool, buyer_said: bool | N
         return f"{what}: the buyer said it was {said}; waiting for you to say"
     if row["id"] == pt.DELIVERED and said == "not met":
         count = f" ({record.shipped} delivered)" if record is not None else ""
-        return f"{what}: the seller said it was not met{count}; you can agree or raise a problem{_until(row)}"
+        offer = "" if guest else f"; you can agree or raise a problem{_until(row)}"
+        return f"{what}: the seller said it was not met{count}{offer}"
     return f"{what}: the seller said it was {said}; waiting for you to say"
 
 
