@@ -44,6 +44,19 @@ def test_before_you_type_gives_no_time_bound_and_says_what_to_do_when_a_card_can
     assert "(#variant-the-seller-who-goes-dark)" in para and "--only kestrel --print" in RUNBOOK  # how to open one window
 
 
+def test_before_you_type_renders_its_key_links_and_only_the_typed_things_as_code():
+    """#1019: the bare backtick of Cmd+` paired with the next one, so the page showed half the paragraph as code."""
+    para = RUNBOOK.split("\n### Before you type\n\n", 1)[1].split("\n", 1)[0]
+    # As Markdown reads it: left to right, an escaped character is text and a backtick opens a code span.
+    spans = re.compile(r"\\(.)|`([^`]*)`")
+    assert [m[2] for m in spans.finditer(para) if m[2] is not None] == [
+        "Show me each seller's History card.", "--only alder", "--rail"]
+    text = spans.sub(lambda m: m[1] or "", para)
+    assert "(Cmd+` moves between windows)" in text
+    assert "[the seller who goes dark](#variant-the-seller-who-goes-dark)" in text
+    assert "[Troubleshooting 5](#troubleshooting)" in text
+
+
 def test_the_limit_question_comes_after_the_search_and_one_yes_sets_only_the_limit():
     """#413."""
     step = _run(2)
