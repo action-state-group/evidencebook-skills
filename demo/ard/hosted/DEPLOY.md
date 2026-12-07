@@ -57,8 +57,7 @@ gcloud run jobs execute seed-SELLER --region us-central1 --wait
 ```
 
 It takes a few minutes (the sample deals' contest windows). It refuses to run again if `base/SELLER.tar` exists. Replacing a
-seller's identity (never part of a reset): scale the service to 0, delete `base/SELLER.tar` and every `fork/SELLER/` object,
-rerun the job, scale up.
+seller's identity (never part of a reset) is section 8.
 
 ## 4. Deploy each seller
 
@@ -139,9 +138,11 @@ accepted checkpoints past them and a shared book restored from them would be ref
 A hosted seller's one shared book takes 100 guest deals; then it refuses new ones ("this demo seller has reached its limit ..."). A reset to the
 seed is not possible (the witness refuses checkpoints that do not continue its last one, HTTP 409), so a seller is replaced by a new identity:
 1. Ethan approves the replacement (a new key, a new commitment, a redeploy).
-2. Scale the service to 0 (`gcloud run services update SELLER --region us-central1 --scaling=0`).
+2. Scale the service to 0 (`gcloud run services update SELLER --region us-central1 --scaling=0`), then wait 180 s so no request is still writing state.
 3. Delete `base/SELLER.tar` and `live/SELLER.tar` in `gs://fluxxom-ard-demo-state` (and any `fork/SELLER/` objects, which only the first design wrote).
-4. Run the seed job again (section 3): a new key, a new chain, a new base.
+4. The `seed-SELLER` job keeps the image it was last given, which no redeploy changes. Build an image (section 2) and set it:
+   `gcloud run jobs update seed-SELLER --region us-central1 --image $IMAGE`. Then execute the job (the second command of section 3;
+   do not create it again): a new key, a new chain, a new base.
 5. Run the redeploy workflow. It never lets two revisions run at once: it scales the service to 0, waits 180 s (a request is bounded to 100 s by the code, 120 s by Cloud Run, then the instance exits), deploys
    the new revision with no traffic, gives it all traffic while nothing runs, and only then restores `--scaling=auto` (so the first instance that
    starts is the new revision's). The service is therefore OFF for about 3 minutes per seller during a run. Manual scaling 0 keeps requests from reaching an instance but does NOT keep a revision from starting one: Cloud Run starts an instance at a traffic shift anyway (seen in run 46318518909: `Starting new instance. Reason: DEPLOYMENT_ROLLOUT` for alder-00004-pjm at 22:39:58Z, and for alder-00003-rf9 again at the rollback). That is why the order matters: the old revision is drained first, so the only instance that starts is the new revision's. A service at scaling 0 can therefore still answer `/health` 200 right after a rollback. If a run fails, the workflow leaves the
