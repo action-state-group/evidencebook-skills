@@ -1,7 +1,7 @@
 # Design note: the ARD rules hold, reported as an Evidence Result through the one gate
 
-Status: round 1, for Codex, Kimi, the Sherlock2 twin and the real Sherlock2. Codex's plan review (round 0) is folded
-in. Issue: [evidencebook-skills#943](https://github.com/action-state-group/evidencebook-skills/issues/943), step 1
+Status: round 2, for Codex, Kimi, the Sherlock2 twin and the real Sherlock2. Codex's plan review (round 0) and round 1
+are folded in. Issue: [evidencebook-skills#943](https://github.com/action-state-group/evidencebook-skills/issues/943), step 1
 (design) of the ARD end state epic [#820](https://github.com/action-state-group/evidencebook-skills/issues/820). This
 note's PR has no code.
 
@@ -41,12 +41,13 @@ this:
 4. capsulectl seals what the rules said in the check's `verdict` record (section 3), and pauses the check when a finding
    asks.
 5. The demo reads the hold from the check's output (`demo/ard/limits.py:217`, `read`) and shows the held-order dialog
-   (`demo/ard/buyer.py:416-425`, `question`). The person's answer is sealed as an `approval` record (`deal approve`,
-   `demo/ard/buyer.py:583, 587`).
+   (`demo/ard/buyer.py:416-425`, `question`). The person's answer, yes or no, is sealed as an `approval` record by `deal note --kind approval`
+   (`demo/ard/party.py:424-427`, called at `demo/ard/buyer.py:583, 587`).
 
-The two checks join at one sealed record, the `verdict` record. The pre-action check writes it, and the Evidence Result
-cites it. Nothing else crosses between them. The Result never changes what the check decided, and the check never waits
-for the Result or its reader (section 4, failures).
+The two checks join at the check's sealed records: the `verdict` record in the deal's journal, and a new `rules_check_input`
+record holding the exact input the checker read (section 3). The pre-action check writes both, and the Evidence Result
+cites both. Nothing else crosses between them. The Result never changes what the check decided, and no failure of the
+Result changes the check or the payment (section 4).
 
 ## 2. The one gate
 
@@ -59,7 +60,7 @@ in capsule-cli#473. capsulectl verbs enter it through `cli.CheckResult` (capsule
 | Side | File:line | What it does |
 |---|---|---|
 | Producer, deal plugin | evidencebook `capsulectl/internal/deal/deal_terms_seal.go:186` | `deal terms-result` checks its Result with `cli.CheckResult` |
-| Producer, seal | evidencebook `result_seal.go:95` (`Book.SealResult`), called at `deal_terms_seal.go:194` | Seals the checked Result as one `evidence_result` record on the deal's results book `deal/<id>/results` (`deal_books.go:306`) |
+| Producer, seal | evidencebook `result_seal.go:95` (`Book.SealResult`), called at `deal_terms_seal.go:194` | Seals the checked terms Result as one `evidence_result` record on the deal's results book `deal/<id>/results` (`deal_books.go:306`) |
 | Producer, book plugin | evidencebook `capsulectl/internal/book/resultschema.go:103`, sealed at `resultbuild.go:713` | `book result build`: the same gate and the same seal |
 | Producer, engine over a book | evidencebook `agentact/agentact.go:157-170` | `agentact.EvaluatePack` checks with `evidenceresult.Check`, then `Book.SealResultOnce` (`result_seal.go:25`) |
 | Reader | evidencebook `report/report.go:428` | The report runs `cli.CheckResult` again on a bundle's root Result before it renders anything |
@@ -71,8 +72,9 @@ the producer admits a claim before it calls the gate (section 4), and the reader
 counts a claim as supported (evidencebook `report/report.go:897-903`, `unsupportedClaims`, which a viewer renders as
 `unsupported`, never met).
 
-The rules hold's Result takes the deal plugin's row: the producer's admission checks, then `cli.CheckResult`, then
-`Book.SealResult` on `deal/<id>/results`. It adds no new gate and no new seal path.
+The rules hold's Result takes the deal plugin's path: the producer's admission (section 4), then `cli.CheckResult`, then
+`Book.SealResultOnce` (`result_seal.go:25`), on a book of its own, `deal/<id>/rules` (section 4, where it is sealed). It
+adds no new gate and no new seal path.
 
 ## 3. Which recorded fact backs which requirement
 
@@ -92,102 +94,109 @@ And the tier a claim states (agent-action-capsule `spec/evidence-plan-ir-v0.md:1
 > `recomputed` | The result is mechanically reproducible: a deterministic function of the node's cited inputs, with no
 > model inference or human judgment in the loop.
 
-**The contract.** The pinned pack, as the check sealed it: the rules block's `ruleset_id` and `definition_digest`,
-never a version this note assumes. The ARD pins no pack, so `guard check` runs its buyer default, `asg/everyday/0.3.10`
-today (`guard_check.go:288-291`). `contract_ref` is that id written by the rule `agentact.packContractRef` already
-applies (`agentact/agentact.go:191`): the last `/` becomes `@`, so `asg/everyday@0.3.10`. The pack is the Evidence
-Contract here, as it is for `EvaluatePack` and for u549's referee.
+**The contract.** The pinned pack the check ran, read from the verdict record's rules block (`ruleset_id`,
+`definition_digest`), never a version this note assumes. The ARD pins no pack, so `guard check` runs its buyer default,
+`asg/everyday/0.3.10` today (`guard_check.go:288-291`). `contract_ref` is that id written by the rule
+`agentact.packContractRef` already applies (`agentact/agentact.go:191`): the last `/` becomes `@`, so
+`asg/everyday@0.3.10`. The pack is the Evidence Contract here, as it is for `EvaluatePack` and for u549's referee.
 
 **The requirement.** A rule of that pack, one `obligations[].id` of the pack source (for 0.3.10, capsule-engine
-`go/packs/everyday-0.3.10/pack-source.yaml:84-319`, `r01-research-and-prepare` to `r25-no-bypassing-safeguards`). A
-finding's `id` is the rule id, except for the spending-limit rule. Its findings are `r05-spending-limits#per_purchase`
-and `r05-spending-limits#7d` (`guard_check.go:405-415`): two comparisons of one rule, so one requirement. The claim for
-`r05-spending-limits` follows the engine's own rule-level verdict (capsule-engine `go/guard/checks.go:438-452`), in this
-order:
+`go/packs/everyday-0.3.10/pack-source.yaml:84-319`, `r01-research-and-prepare` to `r25-no-bypassing-safeguards`). The
+checker's finding ids are the rule ids, except for the spending-limit rule, whose findings are
+`r05-spending-limits#per_purchase` and `r05-spending-limits#7d` (`guard_check.go:405-415`): two comparisons of one rule,
+so one requirement. The claim for each rule is the engine's rule-level verdict (`guard.RuleResult.Verdict`). For
+`r05-spending-limits` that verdict is, in this order (capsule-engine `go/guard/checks.go:438-452`):
 
 1. Any configured period failed: `not_met`, even when the other period could not be evaluated.
 2. Otherwise, any configured period not evaluable: `not_evaluable`.
 3. Otherwise, every configured period passed: `met`.
 
-A period is configured unless the pin leaves it unchecked (`--unchecked-caps`, `demo/ard/limits.py:162`). An unchecked
-period has no finding (`guard_check.go:383-387`) and plays no part in the claim. A configured period with no finding is
-an admission failure, so no Result is produced (section 4). The producer reads which periods are configured from the
-profile's pin in the same `deal check` run, and the follow-up seals that set with the check (section 7, item 1), so a
-reader can tell an unset period from a missing one.
+A period is configured unless the invocation leaves it unchecked (`--unchecked-caps`, `demo/ard/limits.py:162`); an
+unchecked period has no finding (`guard_check.go:383-387`) and plays no part in the claim. Which periods were configured
+is read from the check's recorded invocation (below), never from the profile's pin at a later time.
 
-**Coverage.** A rule the check reports `not_applicable` is no claim and counts in
+**Coverage.** A rule that does not apply to the action is no claim and counts in
 `aggregate.coverage.excluded_not_applicable`, as in `EvaluatePack` (`agentact/agentact.go:284-298`). The Result also
-carries `aggregate.coverage.requirements_covered` (`spec/evidence-result-v0.md:226-240`). It lists every rule that has a
-claim or an exclusion, so a rule of the pack that the check did not report reads as not run, never as met. A finding
-whose id is no rule of the pack (the engine's own reference rows) is neither a claim nor an exclusion, as in
-`EvaluatePack` (`agentact/agentact.go:252-256, 274-277`).
+carries `aggregate.coverage.requirements_covered` (`spec/evidence-result-v0.md:226-240`), listing every rule with a
+claim or an exclusion, so a rule of the pack that the run did not report reads as not run, never as met. Rows the engine
+reports that are no rule of the pack (its reference check) are neither, as in `EvaluatePack`
+(`agentact/agentact.go:252-256, 274-277`).
 
-**The recorded fact.** The rules block of the check's sealed `verdict` record, written by evidencebook
-`capsulectl/internal/deal/deal_profile.go:1162` (`rulesBody`, `:420-470`). On x-deal-v1, which the ARD uses,
-`v1Record` takes the journal record's body from the same builder (`deal_v1_events.go:242-286`). The block holds, as
-data and with no checker wording in the clear:
+**The recorded facts.** Two sealed records, both written by `deal check` before the person is asked anything:
 
-| Rules block member | Backs |
+1. **`rules_check_input`, new, on the deal's private rules book `deal/<id>/rules`.** It holds the exact bytes of the
+   `external-check-input/v0` document the checker read on stdin (the record and the history `rulesInput` built,
+   evidencebook `capsulectl/internal/deal/rules_checker.go:617-682`), the invocation's effective arguments after the
+   executable, and the bytes of each file those arguments name, which for capsule-engine `guard check` is the
+   `--limits` profile (`guard_check.go:181-196`). Today the arguments are passed through unchanged and the checker
+   opens the limits path itself (`rules_checker.go:198-215`), and the demo rewrites that file when the person changes a
+   limit (`demo/ard/limits.py:154-162`). So the follow-up has the deal plugin read each named file once and hand the
+   checker a private copy, as it already does for the executable (`privateExecutableCopy`, `rules_checker.go:251`). The
+   bytes recorded are then the bytes the checker read.
+2. **The `verdict` record in the deal's journal**, whose rules block holds what the checker answered: `ruleset_id`,
+   `definition_digest`, `checker_sha256`, and per finding its `id`, `verdict`, `disposition`, `limit` and `value`
+   (evidencebook `capsulectl/internal/deal/deal_profile.go:1162`, `rulesBody` at `:420-470`; on x-deal-v1, `v1Record`
+   takes the journal body from the same builder, `deal_v1_events.go:242-286`). The verdict also binds the input
+   record, by a new x-deal-v1 member `rules_input` holding that record's digest. The v0 `body_verdict` is closed and
+   checked against the v0 schema (evidencebook `dealprofile/xdealv1/check.go:480-483`), so the member sits beside it in
+   the v1 record, as `received_history` already does (`deal_v1_events.go:290-294`), and goes through the x-deal-v1
+   typed decoder and validator.
+
+| Recorded fact | Backs |
 |---|---|
-| `ruleset_id`, `definition_digest` | `contract_ref`, and the check that the pack whose rules the producer names is the pack that ran |
-| `checker_sha256` | which executable evaluated; bound through the cited record, not a claim member |
-| `findings[].id` | `requirement_ref`, with its `#period` part dropped |
-| `findings[].verdict` | the claim's sufficiency and verdict, by the mapping below |
-| `findings[].limit`, `findings[].value` | nothing on the claim. They stay in the cited record, where a reader finds the figures |
-| `findings[].disposition` (`ask`, `deny`) | nothing. It is what the rule's result did to the action, which is the pre-action check's business |
-| `tier` | the claim's `tier`: `recomputed` only when the block says `recomputed` and the inputs are bound (below); otherwise no Result |
+| input record: input bytes, arguments, named files | the claim's inputs: the pack is replayed over exactly these (section 4) |
+| verdict: `ruleset_id`, `definition_digest` | `contract_ref`, and which pack is loaded for the replay |
+| verdict: `findings[].id`, `findings[].verdict` | nothing on the claim directly: the replay must reproduce them exactly, or no Result is sealed |
+| verdict: `findings[].limit`, `findings[].value` | nothing on the claim; they stay in the cited record |
+| verdict: `findings[].disposition`, the check's `pause` | nothing: what the result did to the action, the pre-action check's business |
+| verdict: `checker_sha256`, the checker's reported `tier` | nothing: the claim's tier is `recomputed` because the producer recomputed it from cited inputs, not because the checker said so |
+| verdict: `rules_input` | the join: this verdict was answered over that input |
 
-The mapping is the one `EvaluatePack` uses (`agentact/agentact.go:284-298`): `pass` is `SATISFIED`/`met`, `fail` is
-`SATISFIED`/`not_met`, and `not_evaluable` is `INSUFFICIENT`/`not_evaluable`.
+The mapping from a rule's verdict to a claim is the one `EvaluatePack` uses (`agentact/agentact.go:284-298`): pass is
+`SATISFIED`/`met`, fail is `SATISFIED`/`not_met`, not evaluable is `INSUFFICIENT`/`not_evaluable`.
 
-**Evidence: the inputs, bound by digest.** A `recomputed` claim is a deterministic function of its cited inputs, so it
-must cite them. A claim that only read back the checker's sealed outcome would rest on the checker's word, not on the
-inputs. Each claim's `evidence[]` is:
-
-- the `snapshot` record the check judged (the verdict record's `checks` reference, `deal_profile.go:1147`);
-- the `verdict` record, which binds the exact pack (`definition_digest`), the exact executable (`checker_sha256`), and
-  the exact input the checker read.
-
-Today the verdict record does not bind that input in every case. It binds the checker's input only when the
-counterparty's History was given (`received_history.input_sha256`, `rules_received_history.go:229-276`). It does not
-bind the files the pin passes the checker, such as the person's limits profile. The follow-up adds that binding to every
-evaluated rules block, in the same form: the SHA-256 of the JCS of the `external-check-input/v0` document the checker
-read, the SHA-256 of each file the pin's command names, and the periods the pin leaves unchecked (section 7, item 1).
-With them, an owner holding the inputs can rerun the pinned pack and get the same findings. A check without that binding
-gets no Result.
-
-The digests the claim cites are the journal records' own digests. They are never the local event id x-deal-v1 uses to
-chain a verdict to its check (`v1EventID`, `deal_v1_events.go:123-128`), which is a hash of the deal id and a sequence
-number, not of a record. `grade` is `self-attested`, as for every Result the deal and agentact producers seal today.
+**Evidence.** Each claim's `evidence[]` is the `rules_check_input` record and the `verdict` record, by their record
+digests (book record ids). They are never the local event id x-deal-v1 uses to chain a verdict to its check
+(`v1EventID`, `deal_v1_events.go:123-128`), which is a hash of the deal id and a sequence number. The claim is a
+deterministic function of the input record, which a bundle of the rules book carries, so an owner can replay it. The
+verdict record ties the claim to the pre-action check that held the order. `grade` is `self-attested`, as for every
+Result the deal and agentact producers seal today.
 
 **What is not a claim.**
 
 - The held-order dialog (`screens.hold_question`, `demo/ard/screens.py:564-588`) and the card: text a person was shown.
   The record holds only a commitment to the card (`card_commitment`).
-- The person's answer: the `approval` record (`deal_profile.go:1214-1232`: `choice`, `proceed`, `approver`, and a
-  commitment to what was said). No rule of the pack is "the person said yes", so the answer answers no requirement. A
-  reader that shows the hold shows the answer beside the claims, from the approval record.
-- The check's own `verdict` (`pause`) and the check-plugin answer (`allow`, `refuse`, `ask_human`, capsule-emit#536):
-  the pre-action decision. The check-plugin answer carries only reason codes such as `rules_escalate` (evidencebook
-  `capsulectl/internal/deal/check_plugin.go:300-309`), never finding ids, so it cannot back a requirement claim.
+- The person's answer, the `approval` record (`deal_profile.go:1214-1232`: `choice`, `proceed`, `approver`, and a
+  commitment to what was said). No rule of the pack is "the person said yes", so it answers no requirement. The Result
+  neither cites it nor shows it.
+- The check's own verdict (`pause`) and the check-plugin answer (`allow`, `refuse`, `ask_human`,
+  capsule-emit#536): the pre-action decision. The check-plugin answer carries only reason codes such as
+  `rules_escalate` (evidencebook `capsulectl/internal/deal/check_plugin.go:300-309`), never finding ids, so it cannot
+  back a requirement claim.
 
 ## 4. Who produces the claim, and when it is refused
 
-**Producer.** evidencebook's deal plugin, inside `deal check` and the x-deal-v1 check (`deal_v1_check.go`), right after
-the `verdict` record with an evaluated rules block is committed. That is before the person is asked anything. Every
-evaluated rules block gets one Result, held or not. A Result for holds alone would add a branch and report the same
-claims, and it would tie the row to the open question of which pauses count as holds
+**Producer.** evidencebook's deal plugin, inside `deal check` and the x-deal-v1 check (`deal_v1_check.go`). The order is
+fixed:
+
+1. It seals the input record.
+2. It runs the checker on those bytes.
+3. It seals the verdict with `rules_input`.
+4. It builds and seals the Result.
+
+Every evaluated check gets one Result, held or not. A Result for holds alone would add a branch and report the same
+claims, and it would tie this row to the open question of which pauses count as holds
 ([#904](https://github.com/action-state-group/evidencebook-skills/issues/904)).
 
-**Where the code goes.** The projection from a sealed rules block to claims goes in evidencebook `agentact`, beside
-`evaluateActs`. It shares one function with `evaluateActs` for the verdict mapping and reuses `packContractRef`, so
-there is one mapping from a rule's verdict to a claim. It also keeps one place where the engine's packs meet a book (the
-`agentact` package comment, evidencebook#1282). It does not call `EvaluatePack`, which reruns the engine over a book's
-`agent_act` records and seals its own Result. Reading the verdict record from the deal's journal, admitting it, and
-sealing on the results book stay in the deal plugin. The capsulectl module already requires evidencebook
-(`capsulectl/go.mod:11`), so the deal plugin can import `agentact`.
+**Where the code goes.** The replay and projection go in evidencebook `agentact`, beside `evaluateActs`. The function
+takes the input record's bytes and a pack, runs capsule-engine's guard engine with the recorded limits and unchecked
+periods, and returns claims and coverage. It shares one function with `evaluateActs` for the verdict mapping and reuses
+`packContractRef`, so there is one mapping from a rule's verdict to a claim. It also keeps one place where the engine's
+packs meet a book (the `agentact` package comment, evidencebook#1282). It does not call `EvaluatePack`, which reruns the
+engine over a book's `agent_act` records and seals its own Result. Sealing the two records, admission, and the seal stay
+in the deal plugin, which already requires evidencebook (`capsulectl/go.mod:11`).
 
-Two capsule-engine precedents exist and are not reused, because neither takes a deal's pre-action verdict as input:
+Two capsule-engine precedents exist and are not reused, because neither takes a deal's pre-action input:
 
 - `claim_from_guard_constraint` (`python/capsule_engine/report/result_from_folds.py:237-271`) projects the constraint
   records of a sealed guard decision capsule.
@@ -195,53 +204,70 @@ Two capsule-engine precedents exist and are not reused, because neither takes a 
 
 **Admission (before the gate).** The producer:
 
-1. Reads the verdict record from the deal's journal by its record digest, and the snapshot record it cites.
+1. Supports one checker invocation: capsule-engine `guard check` with `--pack`, `--limits` and `--unchecked-caps` as
+   its only flags (`guard_check.go:105-107`). Another pin gets no Result.
 2. Loads the pack by `ruleset_id` from capsule-engine's embedded list (`go/pack/registry_gen.go:94`, `pack.Embedded`,
-   the list `guard check` itself picks from at `guard_check.go:330-336`) and requires its `DefinitionDigest` to equal
-   the block's `definition_digest`.
-3. Maps each finding to a rule of that pack, folding the caps periods as in section 3.
+   the list `guard check` itself picks from at `guard_check.go:330-336`), and requires its `DefinitionDigest` to equal
+   the verdict's `definition_digest`.
+3. Replays the pack over the input record's bytes, the recorded limits and the unchecked periods, and requires the
+   replay's findings, projected as `guard check` projects them (`guard_check.go:350-425`), to equal the verdict's
+   findings exactly. A duplicate, contradictory or extra finding, or an unexpected caps part, fails this step.
+4. Builds the Result from the replay. Its `generated_at` is the verdict record's committed time, so a retry builds the
+   same document (as `EvaluatePack` uses its last act's time, `agentact/agentact.go:306-311`).
 
-Then it builds the Result. Its `generated_at` is the verdict record's committed time, so a retry builds the same document
-(as `EvaluatePack` uses its last act's time, `agentact/agentact.go:306-311`). It calls `cli.CheckResult` on it and seals
-it with `Book.SealResultOnce` on `deal/<id>/results`, linked to the verdict record.
+It then calls `cli.CheckResult` on the Result and seals it with `Book.SealResultOnce` on `deal/<id>/rules`, linked to the
+input record.
 
 **When nothing is produced.**
 
 - The rules block is not `evaluated` (no checker configured, or the checker did not answer). No requirement was
-  evaluated, and the block already records the cause. This is not an error.
-- The block lacks the input binding, or its `tier` is not `recomputed`. This is a refusal.
-- The pack cannot be loaded, its digest differs, a finding's verdict maps to no Result verdict, or a configured caps
-  period has no finding. This is a refusal.
-- `cli.CheckResult` refuses the document. This is a producer bug and a refusal.
+  evaluated, and the block already records the cause.
+- The run was evaluated, but no rule of the pack applies to the action: the Result schema needs at least one claim
+  (agent-action-capsule `schemas/evidence-result-v0.json:549-552`).
+- The input record or `rules_input` is missing, which covers every check made before the follow-up.
 
-**Failures never change the payment.** The check's verdict is already sealed when the Result is built. A refusal or a
-failed seal does not change the check's verdict, its exit status or what the demo shows. That keeps this row's change
-out of the payment path, so it needs no ruling on payment behavior. The check's output says what happened: the sealed
-Result's record id, or that none was sealed and why. A seal that committed the record and then failed on its checkpoint
-reports the record id with the error (`result_seal.go:81-120`). The seal is retried by the verdict record's digest, from
-the next deal verb on that deal (`deal approve`, `deal settle`, `deal report`). `Book.SealResultOnce` holds the book's
-report lock and reuses a record with the same statement and links (`result_seal.go:12-25`), so a retry seals once and
-never reruns a payment step.
+The first two are not errors. The third is not an error for an older check; for a new one it follows a failed seal of
+the input record (below).
 
-**Keeping the terms Result apart.** `deal/<id>/results` already holds `deal terms-result`'s Results. Its look-up takes
-the newest `evidence_result` record (`deal_terms_seal.go:113-134`), and its share defaults to the newest
-(`deal_terms_seal.go:390-398`). The follow-up scopes both to the terms contract (`evidencebook.DealReconcileContractRef`)
-before the rules Result can land in the same book. A rules Result is never shared by `deal terms-result`, and the
-results book is never part of a copy of the deal (`deal_terms_seal.go:26-27`). So the counterparty never receives the
-buyer's rule results or limits. Showing them to anyone else would be a new disclosure and needs its own ruling.
+**When the producer refuses.** Any admission step fails, or `cli.CheckResult` refuses the document. A failure of
+`cli.CheckResult` is a producer bug.
+
+**Where it is sealed.** On `deal/<id>/rules`, a book of its own, with the input records. It is not sealed on
+`deal/<id>/results`. That book holds `deal terms-result`'s Results, and `deal list` (`deal_list_reconcile.go:38-82`),
+the History reader (`deal_standard_history.go:589-605`) and the terms share (`deal_terms_seal.go:369-424`) all read
+every `evidence_result` there as a terms Result. `SealResultOnce` keeps the Result in the record header
+(`result_seal.go:99-103`), which travels in every bundle of its book, and the input record holds the buyer's history and
+limits. So the rules book is never part of a copy of the deal, no share verb reads it, and only the owner's own report
+bundles it. Showing it to anyone else would be a new disclosure and needs its own ruling.
+
+**Failures never change the check or the payment.**
+
+- **A failed seal of the input record.** The checker still runs on the same bytes, and the verdict is sealed without
+  `rules_input`. That verdict is an ordinary, usable verdict, and the check gets no Result.
+- **A refusal, or a failed seal of the Result.** It does not change the check's verdict, its exit status or what the
+  demo shows. The check's output says what happened: the Result's record id, or that none was sealed and why.
+- **A seal that committed the record and then failed on its checkpoint.** It reports the record id with the error. A
+  retry reuses that record and cuts the missing checkpoint (`result_seal.go:81-120`).
+- **The extra work.** It is a local replay and one local append, the same cost as the verdict seal `deal check` already
+  makes. It waits on no network and no person.
+- **Retry.** The verbs that follow on every answer path retry by the verdict's digest: `deal note --kind approval`
+  (after either answer, `demo/ard/party.py:424-427`), `deal offer cancel` (the declined draft, `demo/ard/buyer.py:326-329`)
+  and `deal settle`. `SealResultOnce` holds the book's report lock and reuses a record with the same statement and links
+  (`result_seal.go:12-25`), so a retry seals once and never repeats a payment step.
 
 ## 5. Existing issues this note relies on
 
 - [#941](https://github.com/action-state-group/evidencebook-skills/issues/941) moves the rules check to `capsulectl
-  actionstate check`. Whatever verb runs the check, the join needs the checker's findings sealed per rule (id, verdict,
-  ruleset id, definition digest, tier) with the input binding, in a record the Result can cite by its digest. A path
-  that seals only an `allow`, `refuse` or `ask_human` answer is enough for the pre-action check and not enough for this
-  row. This is posted on #941 as an acceptance line, not filed as a new issue.
-- [#266](https://github.com/action-state-group/evidencebook-skills/issues/266) seals a declined hold or a deny in the
-  deal and shows it on the receipt with nothing paid. Its verdict and approval records are the ones this Result cites
-  and shows beside. It needs no change.
+  actionstate check`. Its successor path must keep the checker's findings sealed per rule, and keep the input record and
+  `rules_input`, so the Result can cite them. A path that seals only an `allow`, `refuse` or `ask_human` answer is
+  enough for the pre-action check and not enough for this row. This was posted on #941 as an acceptance line, not filed
+  as a new issue.
+- [#266](https://github.com/action-state-group/evidencebook-skills/issues/266) (x-deal-v0 acceptance) seals a declined
+  hold or a deny in the deal and shows it on the receipt with nothing paid. This row neither depends on it nor changes
+  it.
 - [#904](https://github.com/action-state-group/evidencebook-skills/issues/904) decides whether a pause caused only by a
-  rule that could not be checked is shown as a hold. The Result does not depend on it: it reports every evaluated check.
+  rule that could not be checked is shown as a hold. The Result reports every evaluated check, so it does not depend on
+  that decision.
 - [capsule-emit#536](https://github.com/action-state-group/capsule-emit/issues/536) (closed) is the check-plugin
   contract and its recorded answer: the pre-action side only.
 - [capsule-cli#473](https://github.com/action-state-group/capsule-cli/issues/473) (closed) is the gate's adoption.
@@ -251,34 +277,38 @@ buyer's rule results or limits. Showing them to anyone else would be a new discl
 | Need | Exists | Source |
 |---|---|---|
 | The gate | `evidenceresult.Check` and `CheckRecords`, entered by `cli.CheckResult` | agent-action-capsule `go/evidenceresult/result.go:218,228`; capsule-cli `cli/result.go:76` |
-| The seal and its results book | `Book.SealResultOnce`, `deal/<id>/results` | evidencebook `result_seal.go:25`; `deal_books.go:306` |
+| The seal | `Book.SealResultOnce` | evidencebook `result_seal.go:25` |
 | Rule verdict to claim | `agentact.evaluateActs`'s mapping | evidencebook `agentact/agentact.go:284-298` |
 | Pack id to `contract_ref` | `agentact.packContractRef` | evidencebook `agentact/agentact.go:191` |
-| The pack by id and digest | `pack.Embedded` | capsule-engine `go/pack/registry_gen.go:94` |
-| The recorded fact | the verdict record's rules block | evidencebook `deal_profile.go:420-470, 1162` |
-| An input digest in the same form | `received_history.input_sha256` | evidencebook `rules_received_history.go:229-276` |
+| The pack by id and digest, and its engine | `pack.Embedded`, `guard.NewEngine` | capsule-engine `go/pack/registry_gen.go:94`; evidencebook `agentact/agentact.go:145` |
+| A private copy of what the checker runs | `privateExecutableCopy` | evidencebook `rules_checker.go:251` |
+| A v1-only member beside the frozen v0 verdict body | `received_history` | evidencebook `deal_v1_events.go:290-294` |
 | A reader that checks before it renders | `report` and its `unsupported` count | evidencebook `report/report.go:428, 897-903` |
 
 ## 7. Follow-up issues
 
 Both are filed in evidencebook, each a sub-issue of #820 and linked from #943. Each carries its Files, its acceptance,
-and the real hold it is accepted on: the ARD buyer with a per-order limit below the chosen seller's price, so the x-deal-v1
-`deal check` pauses on `r05-spending-limits#per_purchase`.
+and the real hold it is accepted on: the ARD buyer with a per-order limit below the chosen seller's price, so the
+x-deal-v1 `deal check` pauses on `r05-spending-limits#per_purchase`.
 
-1. **evidencebook: `deal check` seals the rules check's Evidence Result.** The input binding on every evaluated rules
-   block, the projection in `agentact`, admission, the seal and its retry, and the terms scoping (sections 3 and 4).
-   (link once filed)
-2. **evidencebook: the owner's report resolves a rules claim's evidence in the deal's journal.** A rules Result's
-   evidence is in the deal's journal, not in the results book. `unsupportedClaims` resolves only within one bundle, so
-   today the claim would render `unsupported`. The owner-side reader verifies the deal's own bundle beside the results
-   book's bundle and resolves the cited verdict and snapshot records there. A digest it cannot resolve stays
-   `unsupported`. (link once filed)
+1. **evidencebook: `deal check` seals the rules check's Evidence Result.** This covers sections 3 and 4: the private
+   copies of the named files; the input record and the rules book; the `rules_input` member through the x-deal-v1
+   decoder and validator; the replay and projection in `agentact`; admission; the seal; and its retry. (link once
+   filed)
+2. **evidencebook: the owner's report resolves a rules claim's evidence across the rules book and the deal's journal.**
+   The input record resolves in the rules book's own bundle. The verdict is in the deal's journal, which
+   `unsupportedClaims` (`report/report.go:897-903`) cannot see from that bundle, and the x-deal-v1 report refuses a deal
+   with no agreement (`capsulectl/internal/deal/deal_v1_report.go:173-182`), which is the case for a hold declined before
+   the offer was sent. The reader opens the owner's journal itself. For the verdict it verifies the enclosing journal
+   record and its payload commitment, checks that it belongs to the same deal and names the same input record, and
+   resolves the digest there, with or without an agreement. A digest it cannot resolve stays `unsupported`. (link once
+   filed)
 
 ## 8. Questions for Sherlock2
 
-1. **Door confirmation.** The follow-up adds an input binding to the verdict record's rules block (input digest, pinned
-   file digests, unchecked periods), and seals one `evidence_result` record per evaluated check on the buyer's own
-   results book. It adds no record type and no disclosure. Does it carry no product meaning, and does it stay inside the
-   neutrality boundary?
+1. **Door confirmation.** The follow-up adds one private book per deal (`deal/<id>/rules`), with a new record type
+   `rules_check_input` that holds the checker's exact input, and one `evidence_result` per evaluated check. It also adds
+   one x-deal-v1 member on the verdict, `rules_input`, which holds a digest. The book is never in a copy of the deal and
+   no share verb reads it. Does it carry no product meaning, and does it stay inside the neutrality boundary?
 2. **What.** No page shows the hold's Result in this row. The demo's receipt page shows no approval (Sherlock2's ruling
    on evidencebook-skills#927, option A), and a page that shows the hold is a later what question. Agreed?
