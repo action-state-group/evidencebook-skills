@@ -33,11 +33,11 @@ def test_maya_opens_her_kestrel_receipt_after_the_ruling_before_ordering_again()
 def test_before_you_type_gives_no_time_bound_and_says_what_to_do_when_a_card_cannot_be_read():
     """#991: a hosted Run 3 took 76 s against "up to a minute"."""
     para = RUNBOOK.split("\n### Before you type\n\n", 1)[1].split("\n", 1)[0]
-    assert not re.search(r"\b(seconds?|minutes?|hours?)\b", para)
+    assert not re.search(r"\b(seconds?|minutes?|hours?)\b|\d\s*(s|secs?|min)\b", para)
     assert "wait for the tool's answer before you type again" in para
-    assert "cannot be read, or Run 3 ends in an error, ask for the cards again" in para
+    assert "In Run 3, if a seller's History card cannot be read or the step ends in an error, ask for the cards again" in para
     words = "agent is not running"  # the words of a seller on this computer with no card published
-    assert f"{words}, open its window first" in para and words in inspect.getsource(flow.fetch_card)
+    assert f"{words} and its window is closed, open it first" in para and words in inspect.getsource(flow.fetch_card)
 
 
 def test_the_limit_question_comes_after_the_search_and_one_yes_sets_only_the_limit():
