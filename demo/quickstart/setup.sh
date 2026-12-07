@@ -12,8 +12,8 @@
 #
 # Two modes (evidencebook-skills#1007). The default installs the latest published release: what a person outside Action
 # State gets. --main (or QUICKSTART_SETUP_MAIN=1) is for our own runs: it resolves evidencebook, capsule-cli and
-# capsule-viewer at their current origin/main, builds capsulectl and its book plugin from those checkouts
-# (install_capsulectl.sh --main), and records the commits in resolved.txt beside the checkout. It needs Go, Node and
+# capsule-viewer at their current origin/main, builds capsulectl and its book plugin (with capsule-viewer's page) from
+# those checkouts (install_capsulectl.sh --main), and records the commits in resolved.txt beside the checkout. It needs Go, Node and
 # npm. A main that cannot be fetched or built stops the set-up naming it; nothing falls back to a release or an older
 # main. --main --update does only the resolving, building and recording.
 #
@@ -184,7 +184,7 @@ main() {
       -h|--help) say "Sets up the outcome report quickstart (demo/quickstart/RUNBOOK.md, \"1. Set up, once\"). Run it again at any time: it skips what is done."
                  say "  QUICKSTART_DIR=<folder>  hold the checkout there instead of ~/outcome-report"
                  say "  QUICKSTART_REF=<ref>     set up that commit or branch of evidencebook-skills instead of main"
-                 say "  --main                   Action State's own runs: build capsulectl, its book plugin and the page viewer from the current main of each repository (needs Go, Node and npm)"
+                 say "  --main                   Action State's own runs: build capsulectl and its book plugin (with capsule-viewer's page) from the current main of each repository (needs Go, Node and npm)"
                  say "  QUICKSTART_SETUP_MAIN=1  the same as --main"
                  say "  --update                 with --main: only resolve main again, rebuild and record the commits"; return 0 ;;
       *) stop "unknown option $arg (the options are --main and --update; see --help)." ;;
@@ -204,7 +204,7 @@ main() {
   if [ "$MAIN_MODE" = 1 ]; then
     main_step
     record_resolved
-    if [ "$UPDATE_ONLY" = 1 ]; then say "Main is followed: capsulectl is built from the commits above."; return 0; fi
+    if [ "$UPDATE_ONLY" = 1 ]; then say "Done: capsulectl is rebuilt from the main commits above."; return 0; fi
   else
     capsulectl_step
   fi
