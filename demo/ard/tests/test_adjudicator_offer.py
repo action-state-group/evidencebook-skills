@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import adjudicator as adj
+import flow
 import party as pt
 import wire
 from cast import ADJUDICATOR
@@ -90,6 +91,9 @@ def test_a_missing_or_wrong_offer_seals_nothing_until_the_right_one_arrives(home
     assert a.rule_decided() == [] and a.rule_decided() == []
     assert a.cases()[0]["ruling"] is None and not p.rulings()
     assert not wire.path(home, "maya", DEAL, "ruling").is_file()
+    case = a.cases()[0]
+    assert flow.ruling_lines(flow.Case(DEAL, "delivered", decision=case["decision"]), flow.case_names(case)) == [
+        "Not ruled yet: the adjudicator has no signed offer of this deal it can use, and rules once one arrives."]
     right = send_offer(home, "buyer")
     assert a.rule_decided() == [DEAL]
     assert offer_of(p.rulings()[0]) == right

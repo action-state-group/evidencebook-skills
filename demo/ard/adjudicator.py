@@ -385,7 +385,10 @@ class Adjudicator:
                 elif needs_person(before, answers):
                     continue  # the check did not decide on these answers: wait for another
                 elif self._takes_offer() and not self.offers(case["deal_id"]):
-                    continue  # no signed offer yet: the check cannot run without it
+                    # the check cannot run without it: the case says so until one arrives (flow.ruling_lines)
+                    wire.send_json(self.home, ADJUDICATOR, case["deal_id"], "decision",
+                                   {"no_offer": True, "answers": answers})
+                    continue
                 else:
                     d = self._decide(case, answers)
                     wire.send_json(self.home, ADJUDICATOR, case["deal_id"], "decision", {**d, "answers": answers})
