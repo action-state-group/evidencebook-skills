@@ -237,9 +237,9 @@ jobs:
     # spread over the last ended month go into case books, run_case_set.py judges that month's cases with the
     # mock judge into one Result and page, and headless Chrome shows its finding rows; both cron skills and
     # report.sh's judged path end to end on case books (tests/fresh_env.sh, tests/fresh_env_outcomes.sh, #833); then
-    # demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh). capsulectl and capsulectl-book
+    # demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh --main). capsulectl and capsulectl-book
     # are built from capsule-cli's and evidencebook's current main (evidencebook-skills#513), so a change to the
-    # case-book format shows here first.
+    # case-book format shows here first; the guide's own build also takes capsule-viewer's main (#1007).
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -286,10 +286,20 @@ jobs:
         run: |
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
             bash tests/fresh_env_outcomes.sh
-      - name: the outcome report guide as written, both packs (case books, run_case_set.py, issued pages)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later, when its page runtime is behind
+      # The guide on the runbook's own set-up with --main (evidencebook-skills#1007): the first stage is the head's own
+      # setup.sh, which builds capsulectl and the book plugin from current main, capsule-viewer's included, in the
+      # guide's own HOME; the commits are in the log. The pages must carry the current design.
+      - name: the outcome report guide as written, both packs, on a setup.sh --main set-up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUICKSTART_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+          QUICKSTART_REPO_URL: https://github.com/${{ github.repository }}
         run: |
-          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
-            bash tests/quickstart_guide.sh
+          curl -fsSL -o "$RUNNER_TEMP/setup.sh" "https://raw.githubusercontent.com/${{ github.repository }}/$QUICKSTART_REF/demo/quickstart/setup.sh"
+          QUICKSTART_SETUP="$RUNNER_TEMP/setup.sh" bash tests/quickstart_guide.sh --main
 
   terms-studio-v1:
     # The Terms Pack Studio on a real x-deal-v1 store (#958): evidencebook's studio-replay-v1.sh seeds ten trades, then the

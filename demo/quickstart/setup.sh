@@ -138,13 +138,14 @@ main_step() {
     || stop "capsulectl was not built from main (the lines above say why). No release or older main was installed instead. Fix that, then run this again."
 }
 record_resolved() {
-  local name built="evidencebook-skills $(git -C "$SKILLS" rev-parse HEAD)" record
+  local name built record
+  built="evidencebook-skills $(git -C "$SKILLS" rev-parse HEAD)"
   record="evidencebook-skills: $(git -C "$SKILLS" rev-parse HEAD)"
   for name in "${MAIN_REPOS[@]}"; do
     built="$built, $name $(git -C "$DIR/$name" rev-parse HEAD)"
     record="$record"$'\n'"$name: $(git -C "$DIR/$name" rev-parse HEAD)"
   done
-  printf 'mode: main\n%s\n' "$record" >"$DIR/resolved.txt.tmp" && mv -f "$DIR/resolved.txt.tmp" "$DIR/resolved.txt" \
+  { printf 'mode: main\n%s\n' "$record" >"$DIR/resolved.txt.tmp" && mv -f "$DIR/resolved.txt.tmp" "$DIR/resolved.txt"; } \
     || stop "$DIR/resolved.txt could not be written."
   say "Built from (main, recorded in $DIR/resolved.txt): $built."
 }

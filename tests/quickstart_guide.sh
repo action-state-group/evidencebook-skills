@@ -179,6 +179,99 @@ PYEOF
     n=$({ grep -o "case urn:tau2:airline:[^ ]*: [0-9]* records" "$work/$name.txt" || true; } | wc -l | tr -d ' ')
     [[ "$n" -eq "$count" ]] || fail "$name: the page lists $n case lines, not $count"
   fi
+  [[ "$MAIN" == 0 ]] || page_design "$name" "$count" "$payloads"
+}
+
+# page_design NAME COUNT PAYLOADS (--main only): the page as a reader opens it, every toggle open, carries the current
+# design: Technical details' three sections for a bundle (capsule-viewer docs/design/sources/technical-details-v15.html;
+# its section 3, Terms, is a deal's), the case-set notice, and in each of the COUNT case cards the conversation once
+# (capsule-viewer#1081), or with PAYLOADS none its withheld-text line once. Chrome is driven over its debugging pipe,
+# since a card's body is built only when it is opened, which --dump-dom cannot do.
+page_design() {
+  python3 - "$CHROME" "file://$work/w/$1/report.html" "$work/chrome-design-$1" "$2" "$3" <<'PYEOF' || fail "$1: the page does not carry the current design"
+import json, os, subprocess, sys, time
+
+chrome, page, profile, count, payloads = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+READ = r"""new Promise(done => {
+  const started = Date.now();
+  const read = () => {
+    for (let pass = 0; pass < 4; pass++)
+      for (const d of document.querySelectorAll('#app details'))
+        if (!d.open) { d.open = true; d.dispatchEvent(new Event('toggle')); }
+    const cards = [...document.querySelectorAll('details[data-case-card]')];
+    const heads = document.querySelectorAll('[data-technical-details] h3.td-h');  // drawn after the checks run
+    if ((cards.length < COUNT || heads.length < 3 || cards.some(c => !c.querySelector('[data-transcript]'))) && Date.now() - started < 90000)
+      return setTimeout(read, 500);
+    done({
+      cards: cards.length,
+      sections: [...heads].map(h => h.textContent.replace(/^\d+/, '')),
+      notices: document.querySelectorAll('body > .aac-banner[data-case-set]').length,
+      perCard: [...new Set(cards.map(c => [
+        c.querySelectorAll('[data-transcript]').length,
+        c.querySelectorAll('[data-turn="0"]').length,
+        c.querySelectorAll('[data-section="conversation"]').length,
+        c.textContent.split('The text of this conversation is not in this copy').length - 1].join(' ')))],
+    });
+  };
+  read();
+})""".replace("COUNT", str(count))
+to_r, to_w = os.pipe()
+from_r, from_w = os.pipe()
+
+
+def wire():  # Chrome reads the pipe on fd 3 and writes on fd 4
+    a, b = os.dup(to_r), os.dup(from_w)
+    os.dup2(a, 3)
+    os.dup2(b, 4)
+
+
+proc = subprocess.Popen([chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic", f"--user-data-dir={profile}",
+                         "--disable-gpu", "--window-size=1280,2400", "--remote-debugging-pipe"],
+                        preexec_fn=wire, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+os.close(to_r)
+os.close(from_w)
+buf, sent = b"", 0
+
+
+def call(method, params, session=None):
+    global buf, sent
+    sent += 1
+    message = {"id": sent, "method": method, "params": params, **({"sessionId": session} if session else {})}
+    os.write(to_w, json.dumps(message).encode() + b"\0")
+    while True:
+        while b"\0" not in buf:
+            chunk = os.read(from_r, 1 << 16)
+            if not chunk:
+                sys.exit("Chrome closed its debugging pipe")
+            buf += chunk
+        raw, buf = buf.split(b"\0", 1)
+        got = json.loads(raw)
+        if got.get("id") == sent:
+            return got
+
+
+try:
+    target = call("Target.createTarget", {"url": page})["result"]["targetId"]
+    session = call("Target.attachToTarget", {"targetId": target, "flatten": True})["result"]["sessionId"]
+    deadline = time.monotonic() + 120
+    while True:  # an evaluation sent while the page is still loading loses its context: ask again
+        time.sleep(2)
+        got = call("Runtime.evaluate", {"expression": READ, "awaitPromise": True, "returnByValue": True}, session)
+        seen = got.get("result", {}).get("result", {}).get("value")
+        if seen and seen["cards"]:
+            break
+        if time.monotonic() > deadline:
+            sys.exit(f"the page drew no case card: {json.dumps(got)[:500]}")
+finally:
+    proc.kill()
+    proc.wait()
+# per card: conversation blocks, first turns, separate conversation sections, withheld-text lines
+want = {"cards": count, "sections": ["How it was checked", "Every sealed record", "About this file"], "notices": 1,
+        "perCard": ["1 0 0 1" if payloads == "none" else "1 1 0 0"]}
+if seen != want:
+    sys.exit(f"drawn {json.dumps(seen)}, wanted {json.dumps(want)}")
+PYEOF
+  echo "$1 page: current design ($2 case cards, each conversation once)"
 }
 
 # carried BUNDLE PAYLOADS: "<case bundles> <cases whose own first customer message is in the bundle's payload for it>";
