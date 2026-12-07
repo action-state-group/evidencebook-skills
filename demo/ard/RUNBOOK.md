@@ -10,6 +10,8 @@ You need a Mac on Apple silicon with an internet connection and its password, an
 
 Run the one command below whose label fits you. It asks you once to choose a model: the first of these you have, a Claude Code subscription, a ChatGPT account or an API key. It then has you check that the model answers `hello`.
 
+To run it: open the Terminal app (press Command-Space, type `Terminal` and press Return, or open it from Applications > Utilities), then paste the line into the Terminal window and press Return.
+
 Anyone outside Action State:
 
 ```
