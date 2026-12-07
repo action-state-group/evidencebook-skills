@@ -169,7 +169,7 @@ def _history(monkeypatch, tmp_path, entry, marker=str(T - 3600), deals=(), keys=
     (tmp_path / "c.json").write_text(json.dumps({"records": [{"key_id": k} for k in keys]}))  # what the page names the holder by
     ev.read = flow.CardRead(ev.card, "anchor", AS_OF, SAMPLE_KEY, "VALID", "pass", tmp_path / "c.json")
     monkeypatch.setattr(ds, "session", lambda: s)
-    monkeypatch.setattr(buyer, "gather", lambda home, m, e: ev)
+    monkeypatch.setattr(buyer, "gather", lambda home, m, e, deals=(): ev)
     monkeypatch.setattr(screens, "check_lines", lambda e: [])
     monkeypatch.setattr(ds.limits, "sealed", lambda m: None)
     return ds.ard_show_history()

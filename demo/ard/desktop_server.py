@@ -935,7 +935,7 @@ def ard_show_history() -> None:
     if not entries:
         raise RuntimeError(screens.REOPENED)
     for e in entries:
-        ev = buyer.gather(s.home, s.maya, e)
+        ev = buyer.gather(s.home, s.maya, e, s.deals)
         with _state_lock:  # a card fetched again stands for the seller's card: what was assessed or picked on the old one does not
             _still(s, gen, e["id"], evidence=seen.get(e["id"]))
             s.evidence[e["id"]] = ev
@@ -951,7 +951,7 @@ def ard_show_history() -> None:
             holder = pages.chat_holder_name(ev.read, e["id"], s.deals)  # the page's rule for the holder's name (#829)
             print(f"  History card: {screens.card_line(ev.card, samples=samples, holder=holder)}")
             own = bool(e.get("hosted")) and "commitment" in e and buyer.has_deal_with(s.home, s.maya, e["id"], e["commitment"]["key_id"])
-            print(f"  {screens.signed_line(e['name'], e['id'], ev.read is not None and ev.read.witness_status == 'pass', bool(e.get('hosted')), own, counted=samples is not None)}")
+            print(f"  {screens.signed_line(e['name'], e['id'], ev.read is not None and ev.read.witness_status == 'pass', bool(e.get('hosted')), own, counted=samples is not None, listed=not ev.dealt)}")
     if limits.sealed(s.maya):  # her agent said both prices fit her limit at this step (#457 F13)
         print(f"\n{CARDS_NO_LIMIT}")
 
