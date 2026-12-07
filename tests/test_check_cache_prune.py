@@ -143,6 +143,32 @@ job_unit() {
         self.assertEqual(proc.returncode, 0)
         self.assert_kept(src / ".pinned", out)
 
+    def test_taking_a_filled_entry_does_not_wait_for_the_fill_lock(self):
+        src, out = self.seed(RECENT)
+        with open(self.deps / ".lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            proc = self.start(TAKE="1")
+            self.wait_for(self.dir / "job-done")
+            self.assertEqual((self.dir / "taken").read_text().splitlines(), [str(src), str(out)])
+        log, _ = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, log)
+
+    def test_a_lock_that_cannot_be_taken_leaves_the_checks_result(self):
+        src, out = self.seed(OLD)
+        (self.deps / ".lock").mkdir()
+        run = self.run_check()
+        self.assert_kept(src / ".pinned", out)
+        self.assertIn("check.sh: the cache was not pruned", run.stderr)
+        self.assertIn("check.sh: all jobs passed", run.stdout)
+
+    def test_the_file_system_root_is_refused_as_the_cache(self):
+        for root in ("/", "///", "/./"):
+            self.env["CHECK_DEPS"] = root
+            run = subprocess.run([str(self.repo / "scripts" / "check.sh")], cwd=self.repo, env=self.env,
+                                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            self.assertEqual(run.returncode, 2, root)
+            self.assertIn("the cache cannot be /", run.stderr)
+
     def test_an_entry_a_live_run_has_taken_survives_another_runs_prune(self):
         src, out = self.seed(RECENT)
         reader = self.start(TAKE="1", HOLD="1")
@@ -226,11 +252,22 @@ job_unit() {
     def test_a_symlinked_cache_root_is_left_alone(self):
         away, (target, binary) = self.outside()
         self.deps.symlink_to(away)
-        for root in (str(self.deps), f"{self.deps}/"):
+        for root in (f"{self.deps}/", f"{self.deps}/.", str(self.deps)):
             self.env["CHECK_DEPS"] = root
             self.run_check()
             self.assert_kept(target / ".pinned", binary)
+        self.assertFalse((away / ".lock").exists() or (away / ".use").exists(), "the prune wrote through the link")
         self.assert_left_alone(target, binary)
+
+    def test_a_symlinked_runs_directory_is_left_alone(self):
+        away = self.dir / "outside"
+        away.mkdir()
+        (away / "old").write_text("not a lease\n")
+        age(away / "old", OLD)
+        src, out = self.seed(OLD)
+        (self.deps / "runs").symlink_to(away)
+        self.run_check()
+        self.assert_kept(away / "old", src / ".pinned", out)
 
 
 if __name__ == "__main__":

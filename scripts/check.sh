@@ -114,6 +114,9 @@ if ((plan)); then
   exit 0
 fi
 deps=${CHECK_DEPS:-${XDG_CACHE_HOME:-$HOME/.cache}/evidencebook-skills-check}
+# Without a trailing / or /., so that a symlinked root is seen as the symlink it is (prune_cache).
+while [[ "$deps" == */ || "$deps" == */. ]]; do deps=${deps%/*}; done
+[[ -n "$deps" ]] || { echo "check.sh: the cache cannot be / (CHECK_DEPS)" >&2; exit 2; }
 mkdir -p "$deps"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -165,7 +168,7 @@ python3 -c 'import fcntl, sys; fcntl.flock(int(sys.argv[1]), fcntl.LOCK_EX)' "$l
 use_entry() {
   python3 - "$deps" "$1" "$lease" <<'PY'
 import fcntl, os, sys
-deps, entry, lease = sys.argv[1].rstrip("/"), sys.argv[2], sys.argv[3]
+deps, entry, lease = sys.argv[1:]
 with open(os.path.join(deps, ".use"), "a") as lock:
     fcntl.flock(lock, fcntl.LOCK_SH)
     with open(lease, "a") as f:
@@ -180,15 +183,14 @@ PY
 }
 
 # prune_cache: remove each src/ directory and bin/ file unused for cache_days that no live run has taken, naming it.
-# A symlink is never followed or removed, nor anything under a symlinked cache root, src/ or bin/. A lease that cannot
-# be read stops the whole prune; an entry that cannot be removed is named and the rest go on. Never fails the check.
+# A symlink is never followed or removed, nor anything under a symlinked cache root, runs/, src/ or bin/. A lease that
+# cannot be read stops the whole prune; an entry that cannot be removed is named and the rest go on. Never fails the
+# check: the subshell takes a failure to lock too, and its end releases the lock.
 prune_cache() {
-  deps_lock
-  python3 - "$deps" "$cache_days" <<'PY' || echo "check.sh: the cache was not pruned" >&2
+  [[ ! -L "$deps" && ! -L "$deps/runs" ]] || return 0
+  (deps_lock && python3 - "$deps" "$cache_days" <<'PY'
 import fcntl, os, shutil, stat, sys, time
-deps, days = sys.argv[1].rstrip("/"), int(sys.argv[2])
-if os.path.islink(deps):
-    sys.exit(0)
+deps, days = sys.argv[1], int(sys.argv[2])
 cutoff = time.time() - days * 86400
 with open(os.path.join(deps, ".use"), "a") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
@@ -196,6 +198,8 @@ with open(os.path.join(deps, ".use"), "a") as lock:
     runs = os.path.join(deps, "runs")
     for name in os.listdir(runs):
         path = os.path.join(runs, name)
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            raise OSError(f"{path} is no lease file")
         with open(path) as f:
             try:
                 fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -225,7 +229,7 @@ with open(os.path.join(deps, ".use"), "a") as lock:
             except OSError as e:
                 print(f"check.sh: could not prune {path}: {e}", file=sys.stderr)
 PY
-  deps_unlock
+  ) || echo "check.sh: the cache was not pruned" >&2
 }
 
 # checkout REPO REF: a checkout of action-state-group/REPO at REF under .deps; prints its path.
