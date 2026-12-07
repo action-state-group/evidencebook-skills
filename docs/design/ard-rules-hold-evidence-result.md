@@ -1,6 +1,6 @@
 # Design note: the ARD rules hold, reported as an Evidence Result through the one gate
 
-Status: round 3, for Codex, Kimi, the Sherlock2 twin and the real Sherlock2. Codex's plan review (round 0) and rounds 1 and 2
+Status: round 4, for Codex, Kimi, the Sherlock2 twin and the real Sherlock2. Codex's plan review (round 0) and rounds 1 to 3
 are folded in. Issue: [evidencebook-skills#943](https://github.com/action-state-group/evidencebook-skills/issues/943), step 1
 (design) of the ARD end state epic [#820](https://github.com/action-state-group/evidencebook-skills/issues/820). This
 note's PR has no code.
@@ -190,7 +190,9 @@ Result the deal and agentact producers seal today.
 only what the join needs. It parses the invocation, seals the input record, runs the checker on those bytes and seals
 the verdict with `rules_input`. That is one append more than today, and it must come before the checker runs, because
 the verdict binds it. The Result is built and sealed by a separate owner verb, `deal rules-result --deal <id> --check
-<verdict digest>`, beside `deal terms-result`. Nothing on the payment path waits for it, holds its lock or retries it:
+<check id>`, beside `deal terms-result`. `--check` takes the same check id `deal note` and `deal settle` take
+(`demo/ard/party.py:426, 434`), and the verb resolves it to the verdict and its x-deal-v1 payload commitment from the
+owner's own records, so a caller needs no other digest. Nothing on the payment path waits for it, holds its lock or retries it:
 the check's response, the approval, the send and the cancellation are as they are today.
 
 The verb works on any verdict in the owner's journal, with or without an agreement: a hold declined before the offer was
@@ -198,8 +200,10 @@ sent, after `deal offer cancel`, included. Running it again is the retry. It fir
 already linked to that verdict's input record and returns it, cutting a checkpoint if none covers it yet
 (`result_seal.go:81-120`). Only if none is found does it replay and seal, with `Book.SealResultOnce`, whose report lock
 serializes two runs (`result_seal.go:12-25`). So a retry never replays over a Result already sealed, even if the
-projector changed between attempts. The demo calls the verb once after the person's answer, on either path, and goes on
-whatever it reports (section 7, item 4).
+projector changed between attempts. The demo calls the verb once, after the payment or the cancellation has completed, so even
+its own process never holds the party lock or the deal store's writer lock (`demo/ard/party.py:232-234`; evidencebook
+`capsulectl/internal/deal/deal_shelf.go:64-117`) while the payment path runs. Whatever the verb reports changes nothing
+the person sees (section 7, item 4).
 
 Every evaluated check can get one Result, held or not. A Result for holds alone would add a branch and report the same
 claims, and it would tie this row to the open question of which pauses count as holds
@@ -229,8 +233,8 @@ Two capsule-engine precedents exist and are not reused, because neither takes a 
 
 **Admission (before the gate).** `deal rules-result`:
 
-1. Reads the verdict from the owner's journal by its x-deal-v1 digest, and the input record its `rules_input` names
-   from the rules book. It verifies both, and checks that both belong to the deal.
+1. Resolves the check id to the verdict in the owner's journal and its x-deal-v1 payload commitment, and reads the
+   input record its `rules_input` names from the rules book. It verifies both, and checks that both belong to the deal.
 2. Requires the recorded invocation to be capsule-engine `guard check` with no flags but `--pack`, `--limits` and
    `--unchecked-caps` (`guard_check.go:105-107`). `deal check` parses this before it copies any file; any other pin
    gets an input record of its stdin and arguments alone, and no Result.
@@ -264,11 +268,12 @@ These are not errors: the verb says which case it is.
 `deal/<id>/results`. That book holds `deal terms-result`'s Results, and `deal list` (`deal_list_reconcile.go:38-82`),
 the History reader (`deal_standard_history.go:589-605`) and the terms share (`deal_terms_seal.go:369-424`) all read
 every `evidence_result` there as a terms Result. `SealResultOnce` keeps the Result in the record header
-(`result_seal.go:99-103`), which travels in every bundle of its book, and the input record holds the buyer's history and
-limits. So the rules book is never part of a copy of the deal, no share verb reads it, and only the owner's own report
+(`result_seal.go:99-103`), and the input record holds the buyer's history and limits. So the rules book is never part of a copy of the deal, no share verb reads it, and only the owner's own report
 bundles it. Showing it to anyone else would be a new disclosure and needs its own ruling. A deal with several checks has
-several Results on that book. The owner's bundle of one Result discloses that Result and its input record only, because
-the root gate refuses a second disclosed Result (agent-action-capsule `go/evidenceresult/root.go:308-350`).
+several Results on that book. The owner's bundle of one Result selects that Result and its linked input record, and
+withholds the headers of the other Results even where their records are carried for the interval proof (a native book
+bundle withholds unselected headers, evidencebook `bundle.go:338-386`). The root gate refuses a second disclosed
+Result (agent-action-capsule `go/evidenceresult/root.go:308-350`), so this is what lets an earlier Result open alone.
 
 **Failures never change the check or the payment.**
 
@@ -331,9 +336,10 @@ on `r05-spending-limits#per_purchase`.
    sent. The reader opens the owner's journal itself. It resolves the verdict by its payload commitment, verifies the
    enclosing journal record, and checks the same deal and the same `rules_input`, with or without an agreement. A digest
    it cannot resolve stays `unsupported`. Depends on item 2. (link once filed)
-4. **evidencebook-skills: the ARD buyer calls `deal rules-result` after the person's answer.** One call on either path
-   (`demo/ard/buyer.py:579-591`), after the approval note and before the send or the cancellation. Whatever it reports
-   changes nothing the person sees. Depends on item 2. (link once filed)
+4. **evidencebook-skills: the ARD buyer calls `deal rules-result` after the payment or the cancellation.** One call
+   with the check's `check_id`, once the payment (`demo/ard/buyer.py:591-601`) or the cancellation (`:584`, and `:589` on an error) has
+   completed. Whatever it reports changes nothing the person sees. Depends on item 2. (link once
+   filed)
 
 ## 8. Questions for Sherlock2
 
