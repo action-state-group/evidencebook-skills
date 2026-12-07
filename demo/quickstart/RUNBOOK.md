@@ -409,8 +409,8 @@ stay. Check each new page with `capsulectl book report check --profile tau2
 `my-airline-outcomes/v1`, and it says no contract was given to separate the
 must-have rules. On the mock backend its verdicts are placeholders too, so
 they say nothing about your criteria or the agent. With step 5's live judge,
-the new pack's month is more judge calls: 50 when its source says
-`judge_batch: true`, and otherwise one for each judged criterion of each
+the new pack's month is more judge calls: at most 50 when its source says
+`judge_batch: true`, and otherwise up to one for each judged criterion of each
 conversation.
 
 ### Two checks: the evidence, and the page
