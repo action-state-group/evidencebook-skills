@@ -147,6 +147,46 @@ byte for byte, which is what the second command checks. After an edit it
 prints the changed files instead: that is the whole edit-and-rerun loop. The
 judge below reads `compiled/compiled.json`.
 
+### Optional: a pack of your own
+
+You can also have a coding agent draft a new pack for these conversations,
+with `skills/outcome-pack-author`, and judge them with it. Skip this to stay
+with the two shipped packs. **Finish steps 6 and 7 first** (the `tau2` profile
+and the 50 airline conversations, booked), then come back here.
+
+Open your coding agent (Goose Desktop, Claude Code or Codex) on the folder
+`~/outcome-report/evidencebook-skills` and send it this. The sentence after
+`What should improve:` is an example: say what you want judged.
+
+```
+Follow skills/outcome-pack-author/SKILL.md in ~/outcome-report/evidencebook-skills and draft a new outcome pack.
+What should improve: when a customer asks to cancel or change a booking, the agent tells them clearly what it can and cannot do, and does only what they agreed to.
+The recorded runs: the 50 airline conversations, one case book each, on the capsulectl profile tau2. The policy file is airline-data/policy.md.
+Use pack_id my-airline-outcomes and write packs/my-airline-outcomes/pack-source.yaml.
+Give no criterion requirement_tier: informational.
+Run commands from that folder with its .venv/bin and ~/.local/bin first on PATH.
+Show me the criteria, then stop. Do not compile or judge: I will do that.
+```
+
+**Expect:** the agent may ask you a question or two, one at a time, and ask you
+to approve the commands it runs. It ends by naming the `pack_id`, listing each
+check and criterion in plain words, and waiting for you. It runs on your
+agent's own model account.
+
+The draft is a proposal. Read every criterion, in the list or in
+`packs/my-airline-outcomes/pack-source.yaml`, and change what is not what you
+mean, yourself or by asking the agent. When you agree with all of it, compile
+it in your terminal:
+
+```console
+$ python3 scripts/pack_compile.py compile packs/my-airline-outcomes/pack-source.yaml \
+    --out packs/my-airline-outcomes/compiled
+```
+
+It prints `"valid": true` and the files it wrote. If it lists issues instead,
+nothing was written: fix the source and run it again. Step 8 says how to judge
+with this pack.
+
 ## 4. The EU AI Act obligations pack, as shipped
 
 The second pack checks the same conversations against the EU AI Act
@@ -358,6 +398,17 @@ network call.
 
 Run the whole-month report first: every judgment goes into its case book, and
 the week reuses them.
+
+**A pack of your own** (step 3, optional): after the two airline runs, type
+both again with two arguments changed. `--spec` becomes
+`packs/my-airline-outcomes/compiled/compiled.json`, and `--out` becomes
+`./my-month` for the month and `./my-week` for the week, so the airline pages
+stay. Check each new page with `capsulectl book report check --profile tau2
+--page ./my-month/report.html` (and `./my-week/report.html`). Its title is the
+pack's id, and it says no contract was given to separate the must-have rules.
+On the mock backend its verdicts are placeholders too, so they say nothing
+about your criteria or the agent. With step 5's live judge, the new pack's
+month is 50 more judge calls.
 
 ### Two checks: the evidence, and the page
 
