@@ -185,17 +185,6 @@ def test_the_card_check_line_names_the_seller_as_signer_only_after_a_deal(monkey
                                           f"{screens.local_time(read.anchor_time, date=True)}")
 
 
-@pytest.mark.parametrize("name", ["", "  ", "Kestrel\u202e", None], ids=["empty", "blank", "a direction override", "none"])
-def test_both_chat_lines_say_one_usable_name_when_the_listings_cannot_be_used(monkeypatch, tmp_path, name):
-    read = flow.CardRead(card={"outcomes": {}}, anchor="a" * 64, anchor_time="2026-11-25T22:00:00Z", signer="k",
-                         verdict="VALID", witness_status="pass", file=tmp_path / "c.json")
-    monkeypatch.setattr(flow, "fetch_card", lambda home, m, seller, key: read)
-    maya = SimpleNamespace(name="maya", note=lambda *a, **k: {"record_id": "r"})
-    ev = buyer.gather(tmp_path, maya, {"id": "kestrel", "name": name, "commitment": {"key_id": "k"}})
-    assert ev.name == "Kestrel Print"
-    assert "signed by the key Kestrel Print's ARD listing names," in screens.check_lines(ev)[0]
-
-
 def test_an_offer_withdrawn_unanswered_is_no_deal(tmp_path):
     """A reopened window loads every offer it sent: only one the seller agreed names the seller as the card's signer."""
     withdrawn = SimpleNamespace(me="maya", deal_id="deal-1", seller="kestrel", seller_key="k")

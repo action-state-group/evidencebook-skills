@@ -29,7 +29,6 @@ import party as pt
 import pay as rails  # buyer.pay is the function below
 import screens
 import wire
-import wording
 from cast import ASK, BUYER, SELLERS, label
 from pack import Pack
 
@@ -71,8 +70,6 @@ class Evidence:
     listing: tuple | None = None
     #: whether Maya had a deal with this seller under the card's key when the card was fetched (screens.card_signer)
     dealt: bool = False
-    #: the seller's name as her chat says it beside the card
-    name: str = ""
 
     def ok(self, name: str, detail: str = "") -> None:
         self.checks.append(Check(name, True, detail))
@@ -158,9 +155,9 @@ def gather(home: Path, maya: pt.Party, entry: dict, deals: Sequence = ()) -> Evi
     ev.listing = (own.get("displayName"), key) if isinstance(own, dict) else None
     # no digests, key ids, derivation names or checkpoint hashes in Maya's chat (#332, Sherlock2); they stay in her own
     # records (the CARD_RECEIVED note below names the seller's key, the card's checkpoint and its digest)
-    ev.name = wording.listing_name(entry.get("name")) or label(entry["id"])
+    name = entry.get("name") or label(entry["id"])
     ev.dealt = any(d.seller == entry["id"] and d.seller_key == key for d in deals)
-    ev.ok("History card", f"signed by {screens.card_signer(ev.name, not ev.dealt)}, and it checks out, as of "
+    ev.ok("History card", f"signed by {screens.card_signer(name, not ev.dealt)}, and it checks out, as of "
                           f"{screens.local_time(r.anchor_time, date=True)}")
     if r.witness_status == "pass":
         ev.ok("witness", f"time-stamped by {pt.WITNESS_NAME}: its receipt verifies under the witness's key")

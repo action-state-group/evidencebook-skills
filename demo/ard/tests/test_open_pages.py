@@ -195,3 +195,25 @@ def test_the_receipt_page_tool_gives_its_path_only_when_not_opened(opened, monke
     assert "do not copy" not in out.lower() and "nothing else is needed" not in out
     assert "never copy or link the file" in ds.ard_open_receipt_page.__doc__
     assert opened == ([["open", str(page)]] if opens else [])
+
+
+def test_a_reopened_window_does_not_count_an_offer_withdrawn_unanswered(monkeypatch, tmp_path):
+    """A reopened window loads every offer Maya sent (deals_from_notes). One withdrawn unanswered has no agreement from the
+    seller, so it names no one: the card page is given no deal, and keeps saying the name is only the listing's."""
+    import buyer
+    import desktop_server as ds
+    note = {"statement": {"deal_id": "deal-1", "seller_name": "alder", "seller": "ab" * 32, "price_msat": 1, "offer": "o",
+                          "rail": "lightning", "me": "maya"}}
+    maya = types.SimpleNamespace(notes=lambda kind: [note] if kind == buyer.DEAL_OPENED else [])
+    deals = buyer.deals_from_notes(maya)
+    assert [d.seller for d in deals] == ["alder"]
+    read = types.SimpleNamespace(signer="ab" * 32, file=tmp_path / "c.json")
+    s = types.SimpleNamespace(home=tmp_path, maya=maya, deals=deals,
+                              evidence={"alder": types.SimpleNamespace(read=read, listing=("Alder Print Co.", "ab" * 32))})
+    made = []
+    monkeypatch.setenv("ARD_HOME", str(tmp_path))
+    monkeypatch.setattr(ds, "ROLE", "maya")
+    monkeypatch.setattr(ds, "session", lambda: s)
+    monkeypatch.setattr(pages, "received_card_page", lambda *a: made.append(a) or tmp_path / "p.html")
+    ds.ard_open_card_page("alder")
+    assert made[0][3] == []

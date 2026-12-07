@@ -32,6 +32,7 @@ import html
 import json
 import math
 import os
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -40,7 +41,6 @@ from typing import Callable
 
 import party as pt
 from cast import HELD_FROM, SAMPLE_DEALS, label as seller_label
-from wording import listing_name
 
 HERE = Path(__file__).resolve().parent
 VIEWER = "capsule-viewer-0.31.0"
@@ -604,11 +604,24 @@ def received_holder_name(signer: str, seller: str, deals: list) -> str | None:
     return None
 
 
+#: The Unicode characters that reorder the text around them. The viewer isolates the name in its heading; the browser's
+#: tab title is plain text, where one of these could turn "not checked" around, so a listing name with one is not used.
+_BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
 def listed_holder_name(signer: str, listing: tuple | None) -> str | None:
     """The name a received card's heading may take from the seller's ARD listing: only when the card's signing key is the
-    key of the commitment that listing names (``listing`` is ``(displayName, key_id)``, kept when the card was fetched),
-    and only a name :func:`wording.listing_name` takes."""
-    return listing_name(listing[0]) if listing is not None and listing[1] == signer else None
+    key of the commitment that listing names (``listing`` is ``(displayName, key_id)``, kept when the card was fetched).
+    None also for a name with a text-direction control (:data:`_BIDI`), and for one the viewer would refuse the whole page
+    over: not text, blank, or past its 200 UTF-16 units."""
+    if listing is None or listing[1] != signer or not isinstance(listing[0], str) \
+            or not listing[0].strip() or _BIDI.search(listing[0]):
+        return None
+    try:
+        units = len(listing[0].encode("utf-16-le")) // 2
+    except UnicodeEncodeError:  # a lone surrogate from the listing's JSON: no page could be written with it
+        return None
+    return listing[0] if units <= 200 else None
 
 
 def single_signer(read) -> str | None:
