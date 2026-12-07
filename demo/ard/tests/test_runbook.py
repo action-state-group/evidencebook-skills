@@ -54,7 +54,8 @@ def test_before_you_type_renders_its_key_links_and_only_the_typed_things_as_code
     # Only an escaped backtick loses its backslash here: any other escape, as before a link's bracket, stays and fails.
     text = spans.sub(lambda m: "" if m[1] is None else m[1] if m[1] == "`" else m[0], para)
     assert "(Cmd+` moves between windows)" in text
-    anchors = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.*)$", RUNBOOK, re.M)}
+    shown = re.sub(r"<!--.*?-->|^ *```.*?^ *```", "", RUNBOOK, flags=re.M | re.S)  # no heading in these renders
+    anchors = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.*)$", shown, re.M)}
     for words, anchor in (("the seller who goes dark", "variant-the-seller-who-goes-dark"),
                           ("Troubleshooting 5", "troubleshooting")):
         assert re.search(rf"(?<![\\!])\[{words}\]\(#{anchor}\)", text), words
