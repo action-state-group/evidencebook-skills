@@ -164,6 +164,7 @@ What should improve: when a customer asks to cancel or change a booking, the age
 The recorded runs: the 50 airline conversations, one case book each, on the capsulectl profile tau2. The policy file is airline-data/policy.md.
 Use pack_id my-airline-outcomes and write packs/my-airline-outcomes/pack-source.yaml.
 Give no criterion requirement_tier: informational.
+Set judge_batch: true, as the airline pack does, so each conversation takes one judge request.
 Run commands from that folder with its .venv/bin and ~/.local/bin first on PATH.
 Show me the criteria, then stop. Do not compile or judge: I will do that.
 ```
@@ -404,11 +405,13 @@ both again with two arguments changed. `--spec` becomes
 `packs/my-airline-outcomes/compiled/compiled.json`, and `--out` becomes
 `./my-month` for the month and `./my-week` for the week, so the airline pages
 stay. Check each new page with `capsulectl book report check --profile tau2
---page ./my-month/report.html` (and `./my-week/report.html`). Its title is the
-pack's id, and it says no contract was given to separate the must-have rules.
-On the mock backend its verdicts are placeholders too, so they say nothing
-about your criteria or the agent. With step 5's live judge, the new pack's
-month is 50 more judge calls.
+--page ./my-month/report.html` (and `./my-week/report.html`). Its title starts
+`my-airline-outcomes/v1`, and it says no contract was given to separate the
+must-have rules. On the mock backend its verdicts are placeholders too, so
+they say nothing about your criteria or the agent. With step 5's live judge,
+the new pack's month is more judge calls: 50 when its source says
+`judge_batch: true`, and otherwise one for each judged criterion of each
+conversation.
 
 ### Two checks: the evidence, and the page
 
