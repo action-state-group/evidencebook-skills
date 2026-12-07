@@ -144,11 +144,23 @@ def test_after_a_reopen_only_an_agreement_her_book_accepted_counts(books, monkey
     else:
         with pytest.raises(pt.Refused):
             buyer.send_deal(home, maya, deal, chosen, lambda *_: None)
+    if answer == "agreement":  # a window closed before the mark was written: her book still says it
+        buyer._agreed_mark(maya, deal.deal_id).unlink()
     reopened = pt.Party(home, "maya")
     [loaded] = buyer.deals_from_notes(reopened)
     counts = answer == "agreement"
     assert (buyer.agreed_deals(reopened, [loaded]) == [loaded]) is counts
     assert buyer.has_deal_with(reopened, "kestrel", seller.key_id) is counts
+
+
+def test_one_deals_failing_report_never_takes_another_agreed_deal_away(tmp_path):
+    """``deal list`` fails as a whole when one deal's report does: a deal already marked as agreed still counts."""
+    def failing():
+        raise pt.Refused("deal deal-alder: a record is timed after now")
+    maya = types.SimpleNamespace(dir=tmp_path, deals=failing, log=lambda line: None)
+    kestrel, alder = types.SimpleNamespace(deal_id="deal-kestrel"), types.SimpleNamespace(deal_id="deal-alder")
+    buyer._mark_agreed(maya, "deal-kestrel")
+    assert buyer.agreed_deals(maya, [kestrel, alder]) == [kestrel]
 
 
 @NEEDS_CTL

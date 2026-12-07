@@ -205,7 +205,7 @@ def test_a_reopened_window_does_not_count_an_offer_withdrawn_unanswered(monkeypa
     note = {"statement": {"deal_id": "deal-1", "seller_name": "alder", "seller": "ab" * 32, "price_msat": 1, "offer": "o",
                           "rail": "lightning", "me": "maya"}}
     maya = types.SimpleNamespace(notes=lambda kind: [note] if kind == buyer.DEAL_OPENED else [],
-                                 deals=lambda: [{"deal_id": "deal-1", "state": "cancelled", "log_id": ""}])  # no book
+                                 dir=tmp_path, deals=lambda: [{"deal_id": "deal-1", "state": "cancelled", "log_id": ""}])  # no book
     deals = buyer.deals_from_notes(maya)
     assert [d.seller for d in deals] == ["alder"]
     read = types.SimpleNamespace(signer="ab" * 32, file=tmp_path / "c.json")

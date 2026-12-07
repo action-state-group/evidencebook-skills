@@ -385,6 +385,7 @@ def send_deal(home: Path, maya: pt.Party, deal: Deal, chosen: Assessment, say: C
     maya.receive(agreed_by_seller)
     maya.admit(deal.deal_id, chosen.decision)
     agreed = maya.agree(deal.offer, deal.intent)
+    _mark_agreed(maya, deal.deal_id)
     link.send(home, me, seller, deal.deal_id, "agree", agreed["file"])
     say(f"agreed: both sides signed the agreement for deal {deal.deal_id[5:13]}")
     return deal
@@ -669,15 +670,35 @@ def await_delivery(home: Path, maya: pt.Party, deal: Deal, seconds: float = flow
         time.sleep(0.5)
 
 
+def _agreed_mark(maya: pt.Party, deal_id: str) -> Path:
+    return maya.dir / "handled" / f"{deal_id}.agreed-by-both"
+
+
+def _mark_agreed(maya: pt.Party, deal_id: str) -> None:
+    mark = _agreed_mark(maya, deal_id)
+    mark.parent.mkdir(exist_ok=True)
+    mark.touch()
+
+
 def agreed_deals(maya: pt.Party, deals: Sequence) -> list:
-    """Of Maya's ``deals``, those the seller agreed to: her own book holds the deal (``deal list`` names its log). A book
-    opens with her agreement, which ``deal agree`` seals only after it accepted the seller's (#974), so an agreement file
-    that arrived and was refused, a decline, or an offer withdrawn unanswered is no agreement. These are the deals that
-    tie a seller's name to a key, for her chat and her received card page."""
-    if not deals:
-        return []
-    held = {d["deal_id"] for d in maya.deals() if d.get("log_id")}
-    return [d for d in deals if d.deal_id in held]
+    """Of Maya's ``deals``, those the seller agreed to: her own book holds the deal. A book opens with her agreement,
+    which ``deal agree`` seals only after it accepted the seller's (#974), so an agreement file that arrived and was
+    refused, a decline, or an offer withdrawn unanswered is no agreement. These are the deals that tie a seller's name to
+    a key, for her chat and her received card page.
+
+    :func:`send_deal` marks a deal once her agreement is sealed. Only a deal with no mark (a window closed in between, or
+    no agreement) is looked up in ``deal list``, which fails as a whole when any one deal's report does: that failure
+    leaves the unmarked ones out and never takes a marked deal away."""
+    unmarked = {d.deal_id for d in deals if not _agreed_mark(maya, d.deal_id).is_file()}
+    if unmarked:
+        try:
+            for row in maya.deals():
+                if row.get("log_id") and row["deal_id"] in unmarked:
+                    _mark_agreed(maya, row["deal_id"])
+                    unmarked.discard(row["deal_id"])
+        except pt.Refused as exc:
+            maya.log(f"reading which deals were agreed: {exc!r}")
+    return [d for d in deals if d.deal_id not in unmarked]
 
 
 def has_deal_with(maya: pt.Party, seller: str, seller_key: str) -> bool:
