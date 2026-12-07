@@ -15,7 +15,8 @@ the seller's commit check (evidencebook-deal#137). One finding per pack row,
                        other step). The offered price is record.body.terms.price_minor
                        of the input's `offer` {digest, record} (an x-deal-v1 seller's
                        commit), read only when the record's digest recomputes to
-                       `digest` (not_evaluable otherwise); without `offer`, the last
+                       `digest` (not_evaluable otherwise, and when `offer` holds no
+                       record); without `offer`, the last
                        offer of the same deal in the history (action_id starts with
                        "<deal_id>/")
     other rows         not_applicable at commit time: they are decided after
@@ -57,16 +58,13 @@ def jcs(value):
     raise ValueError("not a deal record value")
 
 
-def offer_terms(offer):
-    """The terms of the input's offer member, or None unless its record recomputes to its digest."""
-    record = offer.get("record") if isinstance(offer, dict) else None
-    if not isinstance(record, dict):
-        return None
+def offer_terms(record, stated):
+    """The terms of the input's offer record, or None unless it recomputes to its stated digest."""
     try:
         digest = hashlib.sha256(jcs(record).encode("utf-8")).hexdigest()
     except (ValueError, RecursionError):
         return None
-    if digest != offer.get("digest"):
+    if digest != stated:
         return None
     body = record.get("body")
     terms = body.get("terms") if isinstance(body, dict) else None
@@ -81,14 +79,16 @@ def commit_findings(doc, rows):
     offer, offered, mismatch, one_currency = None, False, False, True
     currency = currency_of(body)
     if "offer" in doc:
-        # x-deal-v1: the offer travels in the input. One that does not recompute is not
-        # replaced by anything in the history.
-        terms = offer_terms(doc["offer"])
-        if terms is None:
-            mismatch = True
-        else:
-            offer, offered = terms.get("price_minor"), True
-            one_currency = str(terms.get("currency")).upper() == str(currency).upper()
+        # x-deal-v1: the offer travels in the input. One with no record, or with a record
+        # that does not recompute, is not replaced by anything in the history.
+        carried = doc["offer"] if isinstance(doc["offer"], dict) else {}
+        if isinstance(carried.get("record"), dict):
+            terms = offer_terms(carried["record"], carried.get("digest"))
+            if terms is None:
+                mismatch = True
+            else:
+                offer, offered = terms.get("price_minor"), True
+                one_currency = str(terms.get("currency")).upper() == str(currency).upper()
     else:
         for h in doc.get("history") or []:
             hb = (h.get("agent_input") or {}).get("body") or {}

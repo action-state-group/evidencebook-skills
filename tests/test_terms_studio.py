@@ -438,6 +438,7 @@ class DealStore(unittest.TestCase):
 # captured from capsulectl built at evidencebook 4ee3cb8f (core: capsule-cli 9acb91c6).
 V1_COMMIT = ROOT / "tests" / "fixtures" / "terms-checker" / "v1-seller-commit.json"
 STATEMENT = 'your rule "The accepted price matched the price offered"'
+NO_OFFER = f"{STATEMENT} could not be checked: no offer of this deal on record"
 BAD_OFFER = f"{STATEMENT} could not be checked: the offer on record does not match its digest"
 
 
@@ -536,10 +537,9 @@ class RulesChecker(unittest.TestCase):
         doc = v1_input()
         del doc["offer"]
         res = self.price_finding(doc)
-        self.assertEqual((res["verdict"], res["reason"]),
-                         ("not_evaluable", f"{STATEMENT} could not be checked: no offer of this deal on record"))
+        self.assertEqual((res["verdict"], res["reason"]), ("not_evaluable", NO_OFFER))
 
-    def test_an_offer_that_does_not_recompute_is_never_replaced_by_the_history(self):
+    def test_a_bad_offer_is_never_replaced_by_the_history(self):
         tampered = v1_input()
         tampered["offer"]["record"]["body"]["terms"]["price_minor"] = 75
         a_float = v1_input()
@@ -549,15 +549,19 @@ class RulesChecker(unittest.TestCase):
         deep = v1_input()
         for _ in range(600):
             deep["offer"]["record"] = {"a": deep["offer"]["record"]}
-        for name, doc in (("tampered", tampered), ("float", a_float), ("surrogate", surrogate), ("deep", deep),
-                          ("null", dict(v1_input(), offer=None)), ("no record", dict(v1_input(), offer={"digest": "0" * 64})),
-                          ("record not an object", dict(v1_input(), offer={"digest": "0" * 64, "record": []}))):
+        # a record that is there and does not recompute, and a member that carries no record at all
+        cases = [("tampered", tampered, BAD_OFFER), ("float", a_float, BAD_OFFER), ("surrogate", surrogate, BAD_OFFER),
+                 ("deep", deep, BAD_OFFER)]
+        cases += [(repr(member), dict(v1_input(), offer=member), NO_OFFER)
+                  for member in (None, {}, {"digest": "0" * 64}, {"digest": "0" * 64, "record": None},
+                                 {"digest": "0" * 64, "record": []})]
+        for name, doc, reason in cases:
             with self.subTest(name):
                 # a same-deal history offer that would pass, were it read
                 doc["history"] = [{"action_id": doc["record"]["deal_id"] + "/1",
                                    "agent_input": {"body": {"action": "offer", "amount_minor": 75}}}]
                 res = self.price_finding(doc)
-                self.assertEqual((res["verdict"], res["reason"]), ("not_evaluable", BAD_OFFER))
+                self.assertEqual((res["verdict"], res["reason"]), ("not_evaluable", reason))
 
     def test_a_v1_offer_that_states_no_price_or_another_currency(self):
         unpriced = v1_input()
