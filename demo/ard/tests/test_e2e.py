@@ -756,7 +756,8 @@ def test_the_set_ups_witness_check_takes_a_real_stamp(monkeypatch, tmp_path):
 
 def test_a_sellers_published_card_opens_as_a_page_headed_by_a_name_only_when_the_key_matches(world):
     """evidencebook-skills#600 with real cards and capsulectl's own verify: the page is drawn from the card Maya fetched, bound to
-    the verify answer by its digest, and the seller's name heads it only when Maya's own deal record gives the card's key."""
+    the verify answer by its digest. The seller's name heads it when Maya's own deal record gives the card's key, and else,
+    said to be not checked, when the card is signed by the key its ARD listing's commitment names (#813)."""
     import html
     import re
     import types

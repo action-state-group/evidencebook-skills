@@ -244,14 +244,15 @@ def test_a_card_whose_signer_is_not_the_listed_key_gets_no_listing_name(monkeypa
 
 
 def test_after_a_deal_the_name_from_mayas_own_record_wins(monkeypatch, tmp_path):
-    got = drawn_card(monkeypatch, tmp_path, listing=("Kestrel Print", SAMPLE_KEY), deals=deals("kestrel", SAMPLE_KEY))
+    got = drawn_card(monkeypatch, tmp_path, listing=("Kestrel Listed", SAMPLE_KEY), deals=deals("kestrel", SAMPLE_KEY))
     assert got["heading"] == "History · Kestrel Print" and got["tab"] == got["heading"]
-    assert "ARD listing" not in got["text"]
+    assert "ARD listing" not in got["text"] and "Kestrel Listed" not in got["text"]
 
 
-@pytest.mark.parametrize("name", [42, None, "", "  ", "\U0001F980" * 101, "\ud800"],
-                         ids=["a number", "none", "empty", "blank", "past 200 UTF-16 units", "a lone surrogate"])
-def test_a_listing_name_the_viewer_would_refuse_is_left_out_not_the_page(name):
+@pytest.mark.parametrize("name", [42, None, "", "  ", "\U0001F980" * 101, "\ud800", "Kestrel\u202e", "\u2067Kestrel"],
+                         ids=["a number", "none", "empty", "blank", "past 200 UTF-16 units", "a lone surrogate",
+                              "a direction override", "a direction isolate"])
+def test_a_listing_name_that_cannot_head_the_page_is_left_out(name):
     assert pages.listed_holder_name(SAMPLE_KEY, (name, SAMPLE_KEY)) is None
 
 

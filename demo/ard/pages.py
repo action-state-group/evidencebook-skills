@@ -32,6 +32,7 @@ import html
 import json
 import math
 import os
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -593,21 +594,28 @@ _PROOF = ("producer_signatures", "interval_coverage", "graph_closure", "per_reco
 
 
 def received_holder_name(signer: str, seller: str, deals: list) -> str | None:
-    """The name a received card's heading may carry (Sherlock2, #600): the seller's name only when the card's signing key is
-    the key the reader's own deal record gives for that seller, else None, and the viewer draws its own "History card"
-    heading with the signer's key tail. The sealed card carries no name, and the name is never made up from the key or taken
-    from a listing: a deal Maya made with that seller is the one record that ties the name to a key."""
+    """A received card's ``holder.name`` (Sherlock2, #600): the seller's name only when the card's signing key is the key the
+    reader's own deal record gives for that seller, else None. The sealed card carries no name, and this name is never made
+    up from the key or taken from a listing: a deal Maya made with that seller is the one record that ties it to a key. With
+    None, the heading may still carry the listing's name, said to be not checked (:func:`listed_holder_name`)."""
     for d in deals:
         if d.seller == seller and d.seller_key == signer:
             return seller_label(seller)
     return None
 
 
+#: The Unicode characters that reorder the text around them. The viewer isolates the name in its heading; the browser's
+#: tab title is plain text, where one of these could turn "not checked" around, so a listing name with one is not used.
+_BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
 def listed_holder_name(signer: str, listing: tuple | None) -> str | None:
     """The name a received card's heading may take from the seller's ARD listing: only when the card's signing key is the
     key of the commitment that listing names (``listing`` is ``(displayName, key_id)``, kept when the card was fetched).
-    None also for a name the viewer would refuse the whole page over: not text, blank, or past its 200 UTF-16 units."""
-    if listing is None or listing[1] != signer or not isinstance(listing[0], str) or not listing[0].strip():
+    None also for a name with a text-direction control (:data:`_BIDI`), and for one the viewer would refuse the whole page
+    over: not text, blank, or past its 200 UTF-16 units."""
+    if listing is None or listing[1] != signer or not isinstance(listing[0], str) \
+            or not listing[0].strip() or _BIDI.search(listing[0]):
         return None
     try:
         units = len(listing[0].encode("utf-16-le")) // 2
