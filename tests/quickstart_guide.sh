@@ -67,6 +67,7 @@ if [[ "$MAIN" == 1 ]]; then
   GOMODCACHE=$(go env GOMODCACHE) GOCACHE=$(go env GOCACHE)
   export GOMODCACHE GOCACHE
 fi
+umask 022  # capsulectl refuses a plugin installed under a folder the group can write, this run's HOME included
 export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config
 mkdir -p "$XDG_CONFIG_HOME"
 if [[ "$MAIN" == 1 ]]; then
@@ -232,6 +233,14 @@ def wire():  # Chrome reads the pipe on fd 3 and writes on fd 4
 
 log = open(profile + ".log", "wb")
 deadline = time.monotonic() + 240  # for the whole page: a Chrome that stops answering fails the run, never hangs it
+
+
+def out_of_time(what):  # the log goes with the run's folder, so its end is printed here
+    with open(profile + ".log", "rb") as f:
+        sys.stderr.write(f.read()[-2000:].decode("utf-8", "replace"))
+    sys.exit(f"Chrome did not {what} in time (the end of its messages is above)")
+
+
 proc = subprocess.Popen([chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic", f"--user-data-dir={profile}",
                          "--disable-gpu", "--window-size=1280,2400", "--remote-debugging-pipe"],
                         preexec_fn=wire, close_fds=False, stdout=subprocess.DEVNULL, stderr=log)
@@ -247,14 +256,17 @@ def call(method, params, session=None):
     os.write(to_w, json.dumps(message).encode() + b"\0")
     while True:
         while b"\0" not in buf:
-            if not select.select([from_r], [], [], max(0, deadline - time.monotonic()))[0]:
-                sys.exit(f"Chrome did not answer {method} in time; its messages are in {profile}.log")
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([from_r], [], [], left)[0]:
+                out_of_time(f"answer {method}")
             chunk = os.read(from_r, 1 << 16)
             if not chunk:
                 sys.exit("Chrome closed its debugging pipe")
             buf += chunk
         raw, buf = buf.split(b"\0", 1)
         got = json.loads(raw)
+        if time.monotonic() > deadline:  # events that never stop are no answer either
+            out_of_time(f"answer {method}")
         if got.get("id") == sent:
             return got
 

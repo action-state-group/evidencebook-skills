@@ -63,7 +63,8 @@ install_main() {
   # the page runtime is brought up to the viewer's ts/ in a work tree of its own, so the checkout is never changed
   VIEWER_CHECKOUT="$dir/capsule-viewer"
   VIEWER_BUILD=$(mktemp -d "$dir/.viewer-build.XXXXXX")
-  trap 'rm -rf "$D" "$VIEWER_BUILD"; git -C "$VIEWER_CHECKOUT" worktree prune' EXIT
+  # removes that one work tree and its registration; any other of the checkout's is left alone
+  trap 'git -C "$VIEWER_CHECKOUT" worktree remove --force "$VIEWER_BUILD" 2>/dev/null; rm -rf "$D" "$VIEWER_BUILD"' EXIT
   git -C "$VIEWER_CHECKOUT" worktree add -q --detach "$VIEWER_BUILD" "$viewer" \
     || die "could not make a work tree of capsule-viewer main ($viewer)"
   echo "  Building the page runtime of capsule-viewer ${viewer:0:7} ..."

@@ -60,7 +60,8 @@ evidencebook, capsule-cli and capsule-viewer at their current `origin/main`,
 builds `capsulectl` and its book plugin from them instead of installing a
 release, and records the commits in `~/outcome-report/resolved.txt`; a main that
 does not build stops the set-up and names the repository, and it never falls back
-to a release or an older main.
+to a release or an older main. Run it again with `--main` to resolve main again
+and rebuild.
 
 It checks the tools above, clones this repository into
 `~/outcome-report/evidencebook-skills` (or moves that checkout to the current
