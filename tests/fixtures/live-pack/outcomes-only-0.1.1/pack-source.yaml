@@ -3,7 +3,7 @@
 # Live fixture for evidencebook-skills#98: capsule-engine's
 # python/capsule_engine/packs/catalog/eu-ai-act/pack.yaml (capsule-engine main
 # f88a6e6) as a `scope.kind: live` pack-source.yaml, with `scope` and
-# `pack_version` added. Its definition_digest is the engine's.
+# `pack_version` added.
 #
 # The original header follows.
 # SPDX-License-Identifier: Apache-2.0
