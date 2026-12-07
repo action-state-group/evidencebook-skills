@@ -3,9 +3,9 @@
 
 On your own Mac (the default) no lookup is made; with ``ARD_SELLERS=hosted`` a DNS-AID lookup (:mod:`dnsaid`) runs. When DNS returns every seller of the demo as an MCP endpoint this stage serves,
 the sellers are those endpoints, each checked through its own endpoint (:func:`ard.lookup_dns`) and Maya's deal files go
-to them over MCP. Otherwise today's path: the stand-in registry (``POST /search``, :func:`ard.lookup`), with the reason
-the lookup was not used. Either way Maya's link to the sellers (:mod:`link`) is set up here, on the endpoints DNS returned
-or the stage's own table of them."""
+to them over MCP. Otherwise, with ``ARD_SELLERS=hosted``, :class:`NoHostedSellers` is raised and nothing else is searched;
+on your own Mac it is the stand-in registry (``POST /search``, :func:`ard.lookup`). On either of those paths Maya's link
+to the sellers (:mod:`link`) is set up here, on the endpoints DNS returned or the stage's own table of them."""
 from __future__ import annotations
 
 from dataclasses import dataclass
