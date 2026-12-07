@@ -4,7 +4,7 @@ The second way to run the ARD demo; [RUNBOOK.md](RUNBOOK.md), with every role on
 
 **What it can do, and what it cannot:** Maya finds Alder Print Co. and Kestrel Print, reads each seller's signed terms and History card, buys on the simulated rail (no money moves) and gets her receipt. Both hosted sellers now deliver in full, 200 of 200 badges. It cannot dispute: the hosted sellers refuse disputes ("The guest run does not include disputes: this is a demo seller."), so there is no adjudicator and no ruling. To see a short delivery and a dispute, run [RUNBOOK.md](RUNBOOK.md).
 
-A demo seller is sometimes replaced by a new demo seller, with a new key and fresh records (Kestrel Print was replaced on 2026-12-07). A deal you had open with the old seller cannot be finished; start a new one. Receipts you already have stay on your Mac, but those deals are not on the new seller's card.
+A demo seller is sometimes replaced by a new demo seller, with a new key and fresh records (Kestrel Print was replaced on 2026-12-07). A deal you had open with the old seller cannot be finished; start a new one. Receipts you already have stay on your Mac, but those deals are not on the new seller's card. If Maya found the sellers before the replacement, do Runs 1 to 3 again: the new seller's card does not check against what she found then.
 
 You choose this path with `--hosted` on the command that opens Maya's window. Without it every run is the on-your-Mac path. If DNS returns no hosted sellers with `--hosted`, the run says so and stops; it never falls back to sellers on your Mac.
 
