@@ -321,8 +321,8 @@ itself, and Cloud Run's front end routes by Host so such a request does not reac
 other Cloud Run service's name and gives no defence in depth, so the endpoint takes exact names only. The deploy reads each service's own
 URLs after the fact (the `run.googleapis.com/urls` annotation lists both) and sets `ARD_HOSTED_HOSTS` in the same deploy, from the existing
 service; no second revision is needed because the URLs of an existing service are stable. A failed check disables every service this run
-deployed, waits 180 s and puts each one it disabled back on the revision it served (`update-traffic --to-revisions`), so alder and
-kestrel end on the same image; a service it could not disable or move keeps its traffic, and the log says what to do by hand. The next
+deployed, waits 180 s and puts each one it disabled back on the revision it served (`update-traffic --to-revisions`). A service it
+could not disable or move keeps its traffic, so the two sellers can then be on different images; the log says what to do by hand. The next
 deploy restores the traffic (`--to-latest`). The revision rolled back to is the one traffic is allocated to (`status.traffic`), read before the
 deploy, not the latest ready one, so a second failed run goes back to the good revision, and a service is registered for rollback before its
 deploy runs, so a deploy that applied its change and then errored is put back too.

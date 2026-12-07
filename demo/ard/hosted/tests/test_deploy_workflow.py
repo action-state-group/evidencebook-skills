@@ -220,6 +220,7 @@ def test_a_service_that_could_not_be_disabled_keeps_its_traffic_and_the_others_a
     rc, out, calls = redeploy(tmp_path, cannot_disable="alder")
     assert rc == 3 and moved_back(calls) == ["kestrel"], out
     assert "could not disable alder, so its traffic is left where it is" in out and "--to-revisions alder-old=100" in out
+    assert "Only if that succeeds, wait 180 s" in out
 
 
 def test_when_nothing_could_be_disabled_no_traffic_moves(tmp_path):

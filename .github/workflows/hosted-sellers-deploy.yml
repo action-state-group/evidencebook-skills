@@ -143,7 +143,7 @@ jobs:
           set -euo pipefail
           declare -A PREV
           DEPLOYED=""
-          rollback() {  # both services run one image or neither: a service this run deployed goes back to the revision it served
+          rollback() {  # a service this run deployed goes back to the revision it served, so a failed run does not leave one seller on the new image
             # the service stays DISABLED (scaling 0) after a failed run: its old revision is not switched back on against a book the new
             # image may have stamped; a successful run brings it back (demo/ard/hosted/DEPLOY.md 8). Traffic moves only for a service
             # that is disabled and drained: a traffic shift starts an instance, which must not run beside one still stamping.
@@ -152,7 +152,7 @@ jobs:
               if gcloud run services update "$d" --project "$PROJECT_ID" --region "$REGION" --scaling=0; then
                 stopped="$stopped $d"
               else
-                echo "could not disable $d, so its traffic is left where it is. By hand: gcloud run services update $d --project $PROJECT_ID --region $REGION --scaling=0, wait 180 s, then gcloud run services update-traffic $d --project $PROJECT_ID --region $REGION --to-revisions ${PREV[$d]}=100"
+                echo "could not disable $d, so its traffic is left where it is. By hand: gcloud run services update $d --project $PROJECT_ID --region $REGION --scaling=0. Only if that succeeds, wait 180 s, then gcloud run services update-traffic $d --project $PROJECT_ID --region $REGION --to-revisions ${PREV[$d]}=100. If it fails, leave the traffic where it is."
               fi
             done
             [ -n "$stopped" ] || return 0
