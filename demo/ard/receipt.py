@@ -168,16 +168,18 @@ def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None
             line = _waiting(what, said, row, seller, buyer_said, record, guest)
         elif row.get("status") == "not_due" and row["id"] == pt.PAID and _payment_recorded(row):
             line = f"{what}: recorded on the {'' if real else 'simulated '}rail; neither side has said yet whether it was met"
-        elif row.get("status") == "agreed_so_far":
-            # "either side can raise a problem until <window end>" (Sherlock2 on #573); never to a guest. A row both
-            # sides said was not met says that, not "met so far ... (not met)" (Sherlock2 on #997)
-            said = MET_SO_FAR
+        elif row.get("status") in ("agreed", "agreed_so_far"):
+            # A row both sides said was not met says that, never "met ... (not met)" (Sherlock2 on #997)
             if row.get("value") == "not_met":
                 count = f" ({record.shipped} delivered)" if record is not None and row["id"] == pt.DELIVERED else ""
-                said = f"both sides said it was not met{count}"
-            line = f"{what}: {said}" + ("" if guest else CAN_RAISE + _until(row))
+                line = f"{what}: both sides said it was not met{count}"
+            elif row["status"] == "agreed_so_far":
+                line = f"{what}: {MET_SO_FAR}"
+            # "either side can raise a problem until <window end>" (Sherlock2 on #573); never to a guest
+            if row["status"] == "agreed_so_far" and not guest:
+                line += CAN_RAISE + _until(row)
         elif row.get("value") and not (row["value"] == "met" and row.get("status") == "agreed"):
-            line += f" ({'met' if row['value'] == 'met' else 'not met'})"  # a status that already says "met" says it once
+            line += f" ({'met' if row['value'] == 'met' else 'not met'})"
         lines.append(line)
     return lines
 
