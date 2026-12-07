@@ -197,11 +197,15 @@ def test_no_key_id_or_digest_in_the_check_lines():
     assert "…" not in line and "digest" not in line
 
 
-def test_a_deal_is_agreed_once_the_sellers_agreement_reached_her(tmp_path):
+def test_a_deal_is_agreed_once_her_book_took_the_sellers_agreement(tmp_path):
     """Codex's round 2: a paid deal whose payer leg never reached the seller is still hers to dispute."""
     assert not buyer.agreed(tmp_path, KESTREL)
     f = buyer.wire.path(tmp_path, "maya", KESTREL.deal_id, "agree")
     f.write_text("{}")
+    assert not buyer.agreed(tmp_path, KESTREL)  # the file arrived; her book has not accepted it (#974)
+    mark = buyer._agreed_mark(tmp_path, KESTREL)
+    mark.parent.mkdir(parents=True)
+    mark.touch()
     assert buyer.agreed(tmp_path, KESTREL) and not buyer.paid(tmp_path, KESTREL)
 
 

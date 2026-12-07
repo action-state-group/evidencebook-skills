@@ -71,6 +71,7 @@ import pack as packs  # noqa: E402
 import party as pt  # noqa: E402
 import pay  # noqa: E402
 import screens  # noqa: E402
+import wording  # noqa: E402
 import seed as seeding  # noqa: E402
 import stage  # noqa: E402
 from cast import ASK, BUYER, FULL_SHIP, SELLERS  # noqa: E402
@@ -196,6 +197,10 @@ class Script:
         a, name = made[key], SELLERS[key]["label"]
         said = f"Pick {name}."  # the terminal run's Maya names the seller herself (#454)
         buyer.seal_pick(self.maya, self.keys[key], a, [m for k, m in made.items() if k != key], said)
+        # asked before the pick line, which never sits above a refusal (#757); open_and_pay asks again before paying
+        if a.verdict == "GO" and (problem := buyer.hosted_problem(self.home, self.maya, key, self.keys[key])):
+            print(f"REFUSED: {problem}")
+            return None
         rule(f"Maya picks {name}")
         print(f"pick sealed before any payment: {name} at {screens.msat(a.price_msat)}")
         if a.verdict != "GO":
@@ -291,7 +296,7 @@ def cmd_run(args) -> int:
         return 2
     interrupted = False
     if args.hosted and args.rail != "fake":
-        print("--hosted is the guest run: the hosted sellers take the simulated rail only (simulated rail only: no --rail other than fake)")
+        print(wording.HOSTED_FAKE_RAIL_ONLY)
         return 2
     if args.hosted:
         os.environ["ARD_SELLERS"] = "hosted"  # the same internal choice open-windows.py --hosted makes (dnsaid.sellers)

@@ -1109,7 +1109,10 @@ def ard_pick(seller: str, said: str = "") -> None:
     with _state_lock:  # a search or assessment that already replaced this one's seals nothing (the write below gates payment)
         _still(s, gen, key, assessed=a)
     buyer.seal_pick(s.maya, keys[key], a, [m for k, m in assessed.items() if k != key], said)
-    print(f"pick sealed before any payment: {SELLERS[key]['label']} at {screens.msat(a.price_msat)}, citing every assessment")
+    # asked before the pick line, which never sits above a refusal (#757)
+    problem = buyer.hosted_problem(s.home, s.maya, key, keys[key]) if a.verdict == "GO" else None
+    if not problem:
+        print(f"pick sealed before any payment: {SELLERS[key]['label']} at {screens.msat(a.price_msat)}, citing every assessment")
     if a.verdict != "GO":
         if said and how_named == 1:  # a misspelling taken as her pick of the one seller it is close to: say whom (#572)
             print(f"Going with {SELLERS[key]['label']}.")
@@ -1118,7 +1121,7 @@ def ard_pick(seller: str, said: str = "") -> None:
     # A hosted seller that will refuse this payment (another build, or its deal allowance used up) says so here, in
     # place of the pick line: the line promises the payment question, and a refusal never asks it (#701). ard_pay keeps
     # the same check, since the allowance can change before it runs. A pick from earlier is dropped, so ard_pay refuses.
-    if (problem := buyer.hosted_problem(s.home, s.maya, key, keys[key])):
+    if problem:
         with _state_lock:  # drops only the pick this call found, on the assessment it read
             _still(s, gen, key, assessed=a, picked=dropped)
             s.picked.pop(key, None)

@@ -21,6 +21,7 @@ from typing import Any, Callable, Sequence
 
 import adjudicator as adj
 import ard
+import dnsaid
 import feeds
 import flow
 import limits
@@ -108,7 +109,10 @@ class Assessment:
 def _as_text(value: object) -> str | None:
     """A value the registry or a seller supplied, as canonical JSON text: the node book seals no floats, so a seller's
     float price or the registry's relevance score must not stop the buyer's records (or her search)."""
-    return None if value is None else json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if value is None:
+        return None
+    text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return text.encode("utf-8", "backslashreplace").decode()
 
 
 def record_search(maya: pt.Party, registry_url: str, query: str, entries: list[dict]) -> list[str]:
@@ -173,7 +177,9 @@ def gather(home: Path, maya: pt.Party, entry: dict, deals: Sequence = ()) -> Evi
 
 
 def card_digest(card: dict) -> str:
-    return hashlib.sha256(json.dumps(card, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    # backslashreplace: a lone surrogate in a seller's listing hashes as its JSON escape and never stops the record (#967)
+    text = json.dumps(card, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest()
 
 
 def own_history(maya: pt.Party, seller_key: str) -> Own:
@@ -307,6 +313,19 @@ class Deal:
     #: the offer file to send (:func:`draft_deal`), and the intent the agreement cites
     offer_file: str = ""
     intent: str = ""
+    #: who the intent sealed as the payee (:func:`payee`), which the check names again
+    payee: dict = field(default_factory=dict)
+
+
+def payee(me: str, seller: str) -> dict:
+    """Who a payment to ``seller`` names, sealed in Maya's intent and her payment check. A hosted seller is named by the
+    DNS-AID name she found it at (``kestrel.yzhang.io``, never the service target; #757, Sherlock2's door, buzz 670b45c8),
+    and by that name as its profile id too: capsulectl matches counterparties by registrable domain, which every hosted
+    seller shares (Sherlock2, buzz ca9c028b). A seller on this computer keeps its ``.test`` publisher domain."""
+    if not link.hosted(me, seller):
+        return {"domain": ard.publisher(seller)}
+    name = f"{seller}.{dnsaid.domain()}"
+    return {"domain": name, "profile_id": name}
 
 
 def draft_deal(maya: pt.Party, seller: str, seller_key: str, chosen: Assessment, adjudicator: dict,
@@ -326,8 +345,8 @@ def draft_deal(maya: pt.Party, seller: str, seller_key: str, chosen: Assessment,
     item = SELLERS[seller]["item"]  # the seller's own listing (sellers/<name>.yaml)
     o = maya.offer(seller_key, item, chosen.price_msat, chosen.pack_digest, adjudicator)
     deal = Deal(o["deal_id"], seller, seller_key, chosen.price_msat, o["offer"], rail, me, offer_file=o["file"])
-    deal.intent = maya.intent(deal.deal_id, request, "purchase", ["pay"], limit, label(seller), rail=rail,
-                              domain=ard.publisher(seller))
+    deal.payee = payee(me, seller)  # read once: her check names the payee her intent sealed
+    deal.intent = maya.intent(deal.deal_id, request, "purchase", ["pay"], limit, label(seller), rail=rail, **deal.payee)
     if picked:
         maya.picked(deal.deal_id, picked, item)
     return deal
@@ -363,7 +382,10 @@ def send_deal(home: Path, maya: pt.Party, deal: Deal, chosen: Assessment, say: C
                          + ("it had already taken the offer" if outcome == "already_accepted"
                             else "its endpoint could not be asked to take the offer back")
                          + ": the offer may stand. Nothing was paid") from None
-    maya.receive(agreed_by_seller)
+    maya.receive(agreed_by_seller)  # refused here, nothing marks the deal as agreed
+    mark = _agreed_mark(home, deal)
+    mark.parent.mkdir(exist_ok=True)
+    mark.touch()
     maya.admit(deal.deal_id, chosen.decision)
     agreed = maya.agree(deal.offer, deal.intent)
     link.send(home, me, seller, deal.deal_id, "agree", agreed["file"])
@@ -399,7 +421,7 @@ def check_payment(maya: pt.Party, deal: Deal, payment_ref: str) -> dict:
                       # a rail other than lightning states the most the payment may take (capsulectl's check)
                       {"amount_minor": deal.price_msat, "payment_ref": payment_ref,
                        **({} if deal.rail == "lightning" else {"authorized_max_minor": deal.price_msat})}, rail=deal.rail,
-                      domain=ard.publisher(deal.seller))
+                      **deal.payee)
 
 
 def pay(home: Path, maya: pt.Party, deal: Deal, check: dict, reference: str, simulated: bool) -> None:
@@ -649,10 +671,18 @@ def await_delivery(home: Path, maya: pt.Party, deal: Deal, seconds: float = flow
         time.sleep(0.5)
 
 
+#: The ``handled`` mark of a seller's agreement that Maya's own book accepted (``deal receive`` took it).
+SELLER_AGREED = "agree"
+
+
+def _agreed_mark(home: Path, deal: Deal) -> Path:
+    return Path(home).expanduser() / deal.me / "handled" / f"{deal.deal_id}.{SELLER_AGREED}"
+
+
 def agreed(home: Path, deal: Deal) -> bool:
-    """Whether the seller agreed to this deal: its agreement reached Maya (:func:`open_deal`). An offer withdrawn
-    unanswered has none."""
-    return wire.path(home, deal.me, deal.deal_id, "agree").is_file()
+    """Whether the seller agreed to this deal: Maya's own book accepted its agreement (:func:`send_deal`). An agreement
+    that arrived and was refused, or an offer withdrawn unanswered, is no agreement (#974)."""
+    return _agreed_mark(home, deal).is_file()
 
 
 def agreed_deals(home: Path, deals: Sequence) -> list:
