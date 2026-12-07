@@ -107,6 +107,19 @@ def test_a_home_with_older_rules_says_so_even_with_no_offer(home, monkeypatch):
     assert "reset this home" in a.cases()[0]["decision"]["needs_person"]
 
 
+def test_the_case_lines_say_which_side_sent_the_offer(home, monkeypatch):
+    setup_case(home)
+    for side in ("buyer", "seller"):
+        wire.send_json(home, ADJUDICATOR, DEAL, f"answer-{side}", {"bundle": {}})
+    send_offer(home, "seller")
+    a, _ = adjudicator(home, monkeypatch, NEEDS)
+    case = a.cases()[0]
+    names = flow.case_names(case)
+    lines = [x for x in flow.case_lines(flow.case_view(case, names), names) if " answered at " in x]
+    assert lines[0].endswith(f"own book and the copy held of {names['seller']}'s")
+    assert lines[1].endswith(f"own book, the copy held of {names['buyer']}'s, and the deal's signed offer")
+
+
 def test_one_sides_wrong_offer_does_not_stall_the_case(home, monkeypatch):
     setup_case(home)
     send_offer(home, "buyer", {"offer": "another deal"})

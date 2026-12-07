@@ -310,7 +310,8 @@ class Adjudicator:
             for side in ("buyer", "seller"):
                 a = wire.path(self.home, ADJUDICATOR, deal_id, f"answer-{side}")
                 if a.is_file():
-                    answers[side] = {"file": a, "at": _mtime(a)}
+                    offer = wire.path(self.home, ADJUDICATOR, deal_id, f"offer-{side}")
+                    answers[side] = {"file": a, "at": _mtime(a), "offer": offer.is_file()}
             ruling = wire.path(self.home, ADJUDICATOR, deal_id, "ruling")
             out.append({"deal_id": deal_id, "dispute": f, "parties": parties, "answers": answers,
                         "asked_at": json.loads(asked_f.read_text())["at"] if asked_f.is_file() else "",

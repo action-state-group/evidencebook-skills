@@ -695,6 +695,7 @@ class Case:
     signed: set[str] = field(default_factory=set)            # sides with at least one of their records read
     observed: dict[str, str] = field(default_factory=dict)   # record id -> a delivery record's own words
     decision: dict | None = None                             # what deal ruling check said (adjudicator.decision)
+    offered: set[str] = field(default_factory=set)           # sides that sent the deal's signed offer
 
 
 def _records(book: dict) -> list[tuple[str, str, dict]]:
@@ -749,6 +750,8 @@ def case_view(case: dict, names: dict[str, str]) -> Case:
     seen: set[str] = set()
     for side, a in case["answers"].items():
         c.answered[side] = a["at"]
+        if a.get("offer"):
+            c.offered.add(side)
         book = json.loads(Path(a["file"]).read_text())["bundle"].get("extensions", {}).get("x-deal-v1", {}).get("book", {})
         other = "seller" if side == "buyer" else "buyer"
         for whose, rid, rec in _records(book):
@@ -791,8 +794,9 @@ def case_lines(c: Case, names: dict[str, str]) -> list[str]:
     for side in ("buyer", "seller"):
         other = names["seller" if side == "buyer" else "buyer"]
         if side in c.answered:
-            out.append(f"  {names[side]} answered at {screens.local_time(c.answered[side])}: own book and the copy held of "
-                       f"{other}'s")
+            sent = (f"own book, the copy held of {other}'s, and the deal's signed offer" if side in c.offered else
+                    f"own book and the copy held of {other}'s")
+            out.append(f"  {names[side]} answered at {screens.local_time(c.answered[side])}: {sent}")
         elif side in c.signed:  # read from the copy the other side holds (u211 item 2)
             out.append(f"  {names[side]}: no answer yet (its own copy of its book not received; its records here come "
                        f"from the copy {other} holds)")
