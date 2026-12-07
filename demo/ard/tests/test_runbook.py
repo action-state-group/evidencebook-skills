@@ -35,9 +35,11 @@ def test_before_you_type_gives_no_time_bound_and_says_what_to_do_when_a_card_can
     para = RUNBOOK.split("\n### Before you type\n\n", 1)[1].split("\n", 1)[0]
     assert not re.search(r"\b(seconds?|minutes?|hours?)\b|\d\s*(s|secs?|min)\b", para)
     assert "wait for the tool's answer before you type again" in para
-    assert "In Run 3, if a seller's History card cannot be read or the step ends in an error, ask for the cards again" in para
+    assert "In Run 3, if a seller's History card cannot be read or the step ends in an error, do not wait for a retry: type `Show me each seller's History card.` again" in para
     words = "agent is not running"  # the words of a seller on this computer with no card published
     assert f"{words} and its window is closed, open it first" in para and words in inspect.getsource(flow.fetch_card)
+    assert "Show me each seller's History card." in _run(3)  # the line it says to type is Run 3's
+    assert "(#variant-the-seller-who-goes-dark)" in para and "--only kestrel --print" in RUNBOOK  # how to open one window
 
 
 def test_the_limit_question_comes_after_the_search_and_one_yes_sets_only_the_limit():
