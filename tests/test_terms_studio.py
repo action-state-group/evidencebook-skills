@@ -688,6 +688,21 @@ class RulesChecker(unittest.TestCase):
         doc["history"] = [offered(10, 60, "USD"), offered(9, 50, "USD")]
         self.assertEqual((self.price_finding(doc)["verdict"], self.price_finding(doc)["limit"]), ("fail", 60))
 
+    def test_a_long_statement_or_code_leaves_the_detail_inside_the_cards_200_characters(self):
+        compiled = json.loads(pathlib.Path(self.pin["command"][1]).read_text())
+        for row in compiled["rows"]:
+            row["statement"] = "x" * 950
+        long = self.tmp_path / "long.json"
+        long.write_text(json.dumps(compiled))
+        self.pin["command"][1] = str(long)
+        for doc, detail in ((check_input("deal-a", 50, 50, "USD", "E" * 900), "the offer in USD)"),
+                            (check_input("deal-a", 50, 50, "USD", None), "the commit states no currency"),
+                            (check_input("deal-a", 2 ** 53 - 2, 2 ** 53 - 1, "USD", "USD"), "the offer $90071992547409.90)"),
+                            (dict(v1_input(), offer={"digest": "0" * 64, "record": {}}), "does not match its digest")):
+            reason = self.price_finding(doc)["reason"]
+            self.assertLessEqual(len(reason), 200, reason)
+            self.assertTrue(reason.endswith(detail), reason)
+
     def test_a_currency_on_one_side_only_is_not_evaluable_and_names_the_side(self):
         for commit in (50, 60):
             self.assert_currency(check_input("deal-a", 50, commit, None, "USD"), "not_evaluable", "the offer states no currency")

@@ -32,6 +32,10 @@ import json
 import sys
 from decimal import Decimal
 
+# capsulectl refuses an answer whose reason passes 1000 characters, and its card shows 200 of
+# one: the row's statement and a stated currency code are cut so the words after them are read.
+STATEMENT_MAX, CODE_MAX = 100, 12
+
 
 def currency_code(value):
     """A currency code, upper-cased; None unless the value is a non-blank string."""
@@ -115,6 +119,8 @@ def commit_findings(doc, rows):
     for row in rows:
         f = {"id": row["id"], "check": row["check"]}
         name = str(row.get("statement") or row["id"]).strip().rstrip(".")
+        if len(name) > STATEMENT_MAX:
+            name = name[:STATEMENT_MAX - 1] + "\u2026"
         if row["check"] != "price_as_offered":
             f["verdict"] = "not_applicable"
             f["reason"] = "decided after payment and delivery, over the closed sale"
@@ -144,7 +150,8 @@ def commit_findings(doc, rows):
             # capsulectl says value and limit as money in the commit's currency, so amounts
             # of two currencies are given neither here nor in the reason.
             f["verdict"] = "fail"
-            f["reason"] = f'your rule "{name}" did not hold (the commit is in {currency}, the offer in {offer_currency})'
+            f["reason"] = (f'your rule "{name}" did not hold '
+                           f'(the commit is in {currency[:CODE_MAX]}, the offer in {offer_currency[:CODE_MAX]})')
         else:
             f["verdict"] = "pass" if commit == offer else "fail"
             f["value"], f["limit"] = commit, offer
