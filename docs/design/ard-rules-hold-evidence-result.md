@@ -1,6 +1,6 @@
 # Design note: the ARD rules hold, reported as an Evidence Result through the one gate
 
-Status: round 5. Codex's plan review (round 0) and rounds 1 to 3, and the first review by Sherlock2 and its twin, are
+Status: converged (Codex and Sherlock2), round 5 plus the follow-up links. Codex's plan review (round 0) and rounds 1 to 3, and the first review by Sherlock2 and its twin, are
 folded in. Issue: [evidencebook-skills#943](https://github.com/action-state-group/evidencebook-skills/issues/943), step 1
 (design) of the ARD end state epic [#820](https://github.com/action-state-group/evidencebook-skills/issues/820). This
 note's PR has no code.
@@ -333,7 +333,7 @@ on `r05-spending-limits#per_purchase`.
 
 1. **capsule-engine: `guard check`'s evaluation as an importable function.** The engine setup, the report and the
    projection to `external-check-result/v0` (`go/cmd/capsule-engine/guard_check.go:102-176, 350-425`) move into a
-   package. The command calls it, with byte-identical output on the existing tests and vectors. (link once filed)
+   package. The command calls it, with byte-identical output on the existing tests and vectors. Filed as [capsule-engine#360](https://github.com/action-state-group/capsule-engine/issues/360).
 2. **evidencebook: the rules check's input record, and `deal rules-result`.** It covers sections 3 and 4:
    - parsing the supported invocation, and private copies of the named files;
    - the input record and the rules book;
@@ -344,18 +344,17 @@ on `r05-spending-limits#per_purchase`.
    - a failed parse, read or copy that runs the checker exactly as today;
    - the replay and projection in `agentact` over item 1's function;
    - the verb, its admission, its look-up-first retry and the seal.
-   Depends on item 1. (link once filed)
+   Depends on item 1. Filed as [evidencebook#1379](https://github.com/action-state-group/evidencebook/issues/1379).
 3. **evidencebook: the owner's report resolves a rules claim's evidence across the rules book and the deal's journal.**
    The input record resolves in the rules book's bundle. The verdict is in the deal's journal, which `unsupportedClaims`
    (`report/report.go:897-903`) cannot see from that bundle. The x-deal-v1 report also refuses a deal with no agreement
    (`capsulectl/internal/deal/deal_v1_report.go:173-182`), which is the case for a hold declined before the offer was
    sent. The reader opens the owner's journal itself. It resolves the verdict by its payload commitment, verifies the
    enclosing journal record, and checks the same deal and the same `rules_input`, with or without an agreement. A digest
-   it cannot resolve stays `unsupported`. Depends on item 2. (link once filed)
+   it cannot resolve stays `unsupported`. Depends on item 2. Filed as [evidencebook#1380](https://github.com/action-state-group/evidencebook/issues/1380).
 4. **evidencebook-skills: the ARD buyer calls `deal rules-result` after the payment or the cancellation.** One call
    with the check's `check_id`, once the payment (`demo/ard/buyer.py:591-601`) or the cancellation (`:584`, and `:589` on an error) has
-   completed. Whatever it reports changes nothing the person sees. Depends on item 2. (link once
-   filed)
+   completed. Whatever it reports changes nothing the person sees. Depends on item 2. Filed as [evidencebook-skills#971](https://github.com/action-state-group/evidencebook-skills/issues/971).
 
 ## 8. Questions for Sherlock2, and its answers
 
