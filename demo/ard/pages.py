@@ -426,11 +426,13 @@ def _script_json(value: dict) -> str:
     return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-#: The heading of a card Maya was sent before any deal, headed with the name its ARD listing gives (Sherlock2's words,
-#: capsule-viewer#923). The viewer's own ``card.title.listed`` says "its listing" and takes other words only from an overlay,
-#: and only on a ``product`` page.
+#: The heading and signer line of a card Maya was sent before any deal, headed with the name its ARD listing gives
+#: (Sherlock2's words, capsule-viewer#923 and #1090). The viewer's own ``card.title.listed`` and
+#: ``card.module.signer.listed`` say "listing" and take other words only from an overlay, and only on a ``product`` page.
 LISTED_TITLE = "History · {name} (name from its ARD listing, not checked)"
-_LISTED_OVERLAY = {"id": "ard-demo.listed-name", "entries": {"card.title.listed": LISTED_TITLE}}
+LISTED_SIGNER = "Signed by key {key}, the key {name}'s ARD listing named when this card was received"
+_LISTED_OVERLAY = {"id": "ard-demo.listed-name",
+                   "entries": {"card.title.listed": LISTED_TITLE, "card.module.signer.listed": LISTED_SIGNER}}
 
 
 def history_page(view_input: dict, title: str) -> str:
@@ -669,7 +671,8 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
     viewer checks. The page runs and counts its own checks on the card; the demo adds none. The heading's name is
     :func:`received_holder_name` for the signer of THIS bundle (the file hashed and drawn, not a key read earlier), left out
     when None. With no such name, ``holder.listed_name`` is :func:`listed_holder_name` of the same signer and ``listing``,
-    on a ``product`` page, so :func:`history_page` can word that heading. Refused when the bundle's canonical text is not the one verify answered for: never a page for a bundle nobody
+    and ``holder.listed_key`` is that listing's key (never read from the card), on a ``product`` page, so
+    :func:`history_page` can word that heading and the signer line. Refused when the bundle's canonical text is not the one verify answered for: never a page for a bundle nobody
     verified.
 
     ``sample_deals`` is ``(count, signer, held_from)``: how many of the card's deals are the operator's sample history
@@ -706,7 +709,7 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
     signer = keys.pop() if ok else None
     name = received_holder_name(signer, seller, deals) if ok else None
     listed = listed_holder_name(signer, listing) if ok and not name else None
-    holder = {"name": name} if name else {"listed_name": listed} if listed else {}
+    holder = {"name": name} if name else {"listed_name": listed, "listed_key": listing[1]} if listed else {}
     out = {"view": "history-view/v0", "kind": "deal", "surface": "product" if listed else "neutral", "reader": "recipient",
            "holder": holder,
            "audience": {"kind": "shared"}, "built_at": built_at,
