@@ -125,8 +125,9 @@ for s in "${scripts[@]}"; do
   out=$(run_case "$s-keep" "$s" fail "${stop[@]}" KEEP_WORK=1)
   n=$(ls -A "$base/$s-keep/tmp" | wc -l | tr -d ' ')
   kept=$(ls -A "$base/$s-keep/tmp" | head -1)
-  if [[ $n == 1 ]] && grep -qF "KEEP_WORK=1: kept $base/$s-keep/tmp/$kept" "$base/$s-keep/err"; then ok "$s: KEEP_WORK=1 keeps the folder and prints its path"
-  else fail "$s: KEEP_WORK=1 left $n entries or printed no path: $(cat "$base/$s-keep/err")"; fi
+  rc=${out%% *}
+  if [[ $rc != 0 && $rc != timeout && $out == *clean && $n == 1 ]] && grep -qF "KEEP_WORK=1: kept $base/$s-keep/tmp/$kept" "$base/$s-keep/err"; then ok "$s: KEEP_WORK=1 keeps the folder and prints its path"
+  else fail "$s: KEEP_WORK=1: '$out', left $n entries or printed no path: $(cat "$base/$s-keep/err")"; fi
 
   # keep also on a signal
   mkdir -p "$base/$s-keepint/tmp"
