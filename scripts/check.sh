@@ -116,8 +116,9 @@ fi
 deps=${CHECK_DEPS:-${XDG_CACHE_HOME:-$HOME/.cache}/evidencebook-skills-check}
 # Without a trailing / or /., so that a symlinked root is seen as the symlink it is (prune_cache).
 while [[ "$deps" == */ || "$deps" == */. ]]; do deps=${deps%/*}; done
-[[ -n "$deps" ]] || { echo "check.sh: the cache cannot be / (CHECK_DEPS)" >&2; exit 2; }
-mkdir -p "$deps"
+[[ -z "$deps" ]] || mkdir -p "$deps"
+# By what it names, not by its spelling (/.. is / too): the prune would take /bin for its own.
+[[ -n "$deps" && ! "$deps" -ef / ]] || { echo "check.sh: the cache cannot be / (CHECK_DEPS)" >&2; exit 2; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/tmp" "$tmp/jobtmp"
@@ -187,7 +188,8 @@ PY
 # cannot be read stops the whole prune; an entry that cannot be removed is named and the rest go on. Never fails the
 # check: the subshell takes a failure to lock too, and its end releases the lock.
 prune_cache() {
-  [[ ! -L "$deps" && ! -L "$deps/runs" ]] || return 0
+  local p
+  for p in "$deps" "$deps/runs" "$deps/.lock" "$deps/.use"; do [[ ! -L "$p" ]] || return 0; done
   (deps_lock && python3 - "$deps" "$cache_days" <<'PY'
 import fcntl, os, shutil, stat, sys, time
 deps, days = sys.argv[1], int(sys.argv[2])

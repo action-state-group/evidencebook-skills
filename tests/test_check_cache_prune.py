@@ -162,7 +162,7 @@ job_unit() {
         self.assertIn("check.sh: all jobs passed", run.stdout)
 
     def test_the_file_system_root_is_refused_as_the_cache(self):
-        for root in ("/", "///", "/./"):
+        for root in ("/", "///", "/./", "/..", "/tmp/../.."):
             self.env["CHECK_DEPS"] = root
             run = subprocess.run([str(self.repo / "scripts" / "check.sh")], cwd=self.repo, env=self.env,
                                  capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
@@ -258,6 +258,13 @@ job_unit() {
             self.assert_kept(target / ".pinned", binary)
         self.assertFalse((away / ".lock").exists() or (away / ".use").exists(), "the prune wrote through the link")
         self.assert_left_alone(target, binary)
+
+    def test_a_symlinked_lock_file_stops_the_prune(self):
+        src, out = self.seed(OLD)
+        (self.deps / ".lock").touch()
+        (self.deps / ".use").symlink_to(self.deps / ".lock")  # locking both would wait for itself for ever
+        self.run_check()
+        self.assert_kept(src / ".pinned", out)
 
     def test_a_symlinked_runs_directory_is_left_alone(self):
         away = self.dir / "outside"
