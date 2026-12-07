@@ -7,6 +7,13 @@
 # Chrome for its case lines and its could-not-decide / could-not-be-checked wording.
 #
 #   tests/quickstart_guide.sh [LOG_FILE]
+#   tests/quickstart_guide.sh --main [LOG_FILE]
+#
+# --main (evidencebook-skills#1007) first sets up from the runbook's own set-up, `setup.sh --main`, in this run's HOME,
+# then runs the guide from the checkout it made, with the capsulectl and plugin it built from current main (no CAPSULECTL
+# is taken). It also reads each page for the current design: Technical details' three sections, the case-set notice, and
+# on the airline pages each conversation drawn once. It needs Go, Node, npm and gh signed in. QUICKSTART_SETUP (the
+# first-stage setup.sh), QUICKSTART_REPO_URL and QUICKSTART_REF default to this checkout and its HEAD commit.
 #
 # Environment:
 #   CAPSULECTL   a capsulectl binary that loads the capsulectl-book plugin (required; CAPSULECTL_PLUGIN_ROOTS names the
@@ -16,7 +23,10 @@
 # The judge is the mock backend, so no model reads a conversation and no key or network call is used.
 set -euo pipefail
 
-CTL=${CAPSULECTL:?set CAPSULECTL to a capsulectl that loads the capsulectl-book plugin}
+MAIN=0
+if [[ "${1:-}" == --main ]]; then MAIN=1; shift; fi
+CTL=${CAPSULECTL:-}
+[[ "$MAIN" == 1 || -n "$CTL" ]] || { echo "set CAPSULECTL to a capsulectl that loads the capsulectl-book plugin" >&2; exit 1; }
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 RESULTS=$REPO/airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json
 PERSON=sophia_silva_7557
@@ -49,8 +59,27 @@ exec > >(trap "" INT TERM HUP; exec tee "$log") 2>&1
 step() { printf '\n== %s ==\n' "$*"; }
 fail() { printf 'QUICKSTART-GUIDE: FAIL -- %s\n' "$*"; exit 1; }
 
+if [[ "$MAIN" == 1 ]]; then
+  # taken while HOME is still the caller's: the sign-in gh checks, and Go's caches, so the build downloads nothing twice
+  GH_TOKEN=${GH_TOKEN:-$(gh auth token)} || fail "gh is not signed in (setup.sh --main needs it)"
+  export GH_TOKEN
+  GOMODCACHE=$(go env GOMODCACHE) GOCACHE=$(go env GOCACHE)
+  export GOMODCACHE GOCACHE
+fi
 export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config
 mkdir -p "$XDG_CONFIG_HOME"
+if [[ "$MAIN" == 1 ]]; then
+  step "step 1: setup.sh --main"
+  unset CAPSULECTL CAPSULECTL_PLUGIN_ROOTS
+  QUICKSTART_REPO_URL=${QUICKSTART_REPO_URL:-$REPO} QUICKSTART_REF=${QUICKSTART_REF:-$(git -C "$REPO" rev-parse HEAD)} \
+    /bin/bash "${QUICKSTART_SETUP:-$REPO/demo/quickstart/setup.sh}" --main </dev/null || fail "setup.sh --main stopped"
+  unset GH_TOKEN
+  cat "$HOME/outcome-report/resolved.txt" || fail "setup.sh --main recorded no commits"
+  # the rest of the guide runs from the checkout the set-up made, as a person's does
+  REPO=$HOME/outcome-report/evidencebook-skills
+  RESULTS=$REPO/airline-data/$(basename "$RESULTS")
+  CTL=$HOME/.local/bin/capsulectl
+fi
 "$CTL" book case --help >/dev/null 2>&1 || fail "$CTL has no \`book case\` (capsulectl-book plugin missing or without case books)"
 "$CTL" book case set seal --help >/dev/null 2>&1 || fail "$CTL has no \`book case set seal\` (the plugin predates case sets, evidencebook#1210)"
 "$CTL" --version
