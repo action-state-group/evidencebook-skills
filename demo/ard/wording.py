@@ -19,6 +19,22 @@ from __future__ import annotations
 
 import re
 
+#: The Unicode characters that reorder the text around them: a seller's name with one could turn "not checked" around.
+_BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def listing_name(value: object) -> str | None:
+    """A seller's ARD listing ``displayName`` as the page's heading and Maya's chat may carry it, or None: not text, blank,
+    with a text-direction control, or past the 200 UTF-16 units at which the viewer refuses the whole page."""
+    if not isinstance(value, str) or not value.strip() or _BIDI.search(value):
+        return None
+    try:
+        units = len(value.encode("utf-16-le")) // 2
+    except UnicodeEncodeError:  # a lone surrogate from the listing's JSON: no page could be written with it
+        return None
+    return value if units <= 200 else None
+
+
 #: The owner's own count of deals whose terms can still be disputed (Sherlock2, buzz 0f981e8d: never "open").
 CAN_STILL_BE_DISPUTED = "can still be disputed"
 #: The third-party label for the same deals (a card read about another party; Steven's #272 item 4 words around it).

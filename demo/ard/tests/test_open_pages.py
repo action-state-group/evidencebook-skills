@@ -130,8 +130,9 @@ def test_in_marys_window_a_seller_named_opens_that_sellers_fetched_card_as_a_pag
     page = tmp_path / "alder-card.html"
     read = types.SimpleNamespace(signer="ab" * 32, file=tmp_path / "c.json")
     deal = types.SimpleNamespace(seller="alder", seller_key="ab" * 32)
-    s = types.SimpleNamespace(maya=object(), evidence={"alder": types.SimpleNamespace(read=read, listing=("Alder Print Co.", "ab" * 32))}, deals=[deal])
+    s = types.SimpleNamespace(home=tmp_path, maya=object(), evidence={"alder": types.SimpleNamespace(read=read, listing=("Alder Print Co.", "ab" * 32))}, deals=[deal])
     made = []
+    monkeypatch.setattr("buyer.agreed", lambda home, d: True)  # Alder agreed that deal
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
     (tmp_path / HELD_FROM).write_text("0")  # a seed that finished
     monkeypatch.setattr(ds, "ROLE", "maya")
@@ -146,7 +147,7 @@ def test_in_marys_window_a_seller_named_opens_that_sellers_fetched_card_as_a_pag
 def test_a_card_page_on_a_home_whose_seed_did_not_finish_is_given_no_sample_count(monkeypatch, tmp_path):
     import desktop_server as ds
     read = types.SimpleNamespace(signer="ab" * 32, file=tmp_path / "c.json")
-    s = types.SimpleNamespace(maya=object(), evidence={"alder": types.SimpleNamespace(read=read, listing=None)}, deals=[])
+    s = types.SimpleNamespace(home=tmp_path, maya=object(), evidence={"alder": types.SimpleNamespace(read=read, listing=None)}, deals=[])
     made = []
     monkeypatch.setenv("ARD_HOME", str(tmp_path))  # no sample-held-from: the seed stopped before every sample was made
     monkeypatch.setattr(ds, "ROLE", "maya")
@@ -160,7 +161,7 @@ def test_a_hosted_sellers_card_page_is_given_no_sample_count(monkeypatch, tmp_pa
     import desktop_server as ds
     import dnsaid
     read = types.SimpleNamespace(signer="ab" * 32, file=tmp_path / "c.json")
-    s = types.SimpleNamespace(maya=object(), evidence={"alder": types.SimpleNamespace(read=read, listing=None)}, deals=[])
+    s = types.SimpleNamespace(home=tmp_path, maya=object(), evidence={"alder": types.SimpleNamespace(read=read, listing=None)}, deals=[])
     made = []
     monkeypatch.setenv(dnsaid.ENV_SELLERS, "hosted")
     monkeypatch.setattr(ds, "ROLE", "maya")

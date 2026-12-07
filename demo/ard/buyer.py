@@ -29,6 +29,7 @@ import party as pt
 import pay as rails  # buyer.pay is the function below
 import screens
 import wire
+import wording
 from cast import ASK, BUYER, SELLERS, label
 from pack import Pack
 
@@ -70,6 +71,8 @@ class Evidence:
     listing: tuple | None = None
     #: whether Maya had a deal with this seller under the card's key when the card was fetched (screens.card_signer)
     dealt: bool = False
+    #: the seller's name as her chat says it beside the card
+    name: str = ""
 
     def ok(self, name: str, detail: str = "") -> None:
         self.checks.append(Check(name, True, detail))
@@ -136,8 +139,8 @@ def record_search(maya: pt.Party, registry_url: str, query: str, entries: list[d
 
 def gather(home: Path, maya: pt.Party, entry: dict, deals: Sequence = ()) -> Evidence:
     """Fetch one seller's shared History card and check it: VALID under ``verify --bundle``, signed by the key the
-    seller's verified commitment names, a ``standard_history/3`` card, its time-stamp receipt checked. ``deals`` are Maya's
-    (:func:`deals_from_notes`): without one with this seller under that key, her chat says the name is only the listing's."""
+    seller's verified commitment names, a ``standard_history/3`` card, its time-stamp receipt checked. ``deals`` are those
+    the seller agreed (:func:`agreed_deals`): without one with this seller under that key, her chat says the name is only the listing's."""
     ev = Evidence(entry["id"])
     if entry.get("problem") or "commitment" not in entry:
         ev.fail("commitment", entry.get("problem", "no commitment"))
@@ -155,9 +158,9 @@ def gather(home: Path, maya: pt.Party, entry: dict, deals: Sequence = ()) -> Evi
     ev.listing = (own.get("displayName"), key) if isinstance(own, dict) else None
     # no digests, key ids, derivation names or checkpoint hashes in Maya's chat (#332, Sherlock2); they stay in her own
     # records (the CARD_RECEIVED note below names the seller's key, the card's checkpoint and its digest)
-    name = entry.get("name") or label(entry["id"])
+    ev.name = wording.listing_name(entry.get("name")) or label(entry["id"])
     ev.dealt = any(d.seller == entry["id"] and d.seller_key == key for d in deals)
-    ev.ok("History card", f"signed by {screens.card_signer(name, not ev.dealt)}, and it checks out, as of "
+    ev.ok("History card", f"signed by {screens.card_signer(ev.name, not ev.dealt)}, and it checks out, as of "
                           f"{screens.local_time(r.anchor_time, date=True)}")
     if r.witness_status == "pass":
         ev.ok("witness", f"time-stamped by {pt.WITNESS_NAME}: its receipt verifies under the witness's key")
@@ -653,6 +656,12 @@ def agreed(home: Path, deal: Deal) -> bool:
     """Whether the seller agreed to this deal: its agreement reached Maya (:func:`open_deal`). An offer withdrawn
     unanswered has none."""
     return wire.path(home, deal.me, deal.deal_id, "agree").is_file()
+
+
+def agreed_deals(home: Path, deals: Sequence) -> list:
+    """Of Maya's ``deals``, those the seller agreed to (:func:`agreed`): the deals that tie a seller's name to a key, for her
+    chat and her received card page. :func:`deals_from_notes` also keeps an offer that was withdrawn unanswered."""
+    return [d for d in deals if agreed(home, d)]
 
 
 def has_deal_with(home: Path, maya: pt.Party, seller: str, seller_key: str) -> bool:

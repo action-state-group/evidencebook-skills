@@ -170,6 +170,7 @@ def _history(monkeypatch, tmp_path, entry, marker=str(T - 3600), deals=(), keys=
     ev.read = flow.CardRead(ev.card, "anchor", AS_OF, SAMPLE_KEY, "VALID", "pass", tmp_path / "c.json")
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(buyer, "gather", lambda home, m, e, deals=(): ev)
+    monkeypatch.setattr(buyer, "agreed", lambda home, d: True)  # the deals given are ones the seller agreed
     monkeypatch.setattr(screens, "check_lines", lambda e: [])
     monkeypatch.setattr(ds.limits, "sealed", lambda m: None)
     return ds.ard_show_history()
@@ -256,7 +257,7 @@ def test_a_card_refused_when_last_fetched_can_be_opened_once_a_later_fetch_check
     """Codex round 2: a seller that had published no card when Maya looked leaves ev.read None; once it publishes, a
     later request still reaches its page through one ard_show_history, which the refusal names (once per answer)."""
     ev = types.SimpleNamespace(read=None, listing=None)
-    s = types.SimpleNamespace(maya=object(), evidence={"kestrel": ev}, deals=[])
+    s = types.SimpleNamespace(home=tmp_path, maya=object(), evidence={"kestrel": ev}, deals=[])
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
     monkeypatch.setattr(ds, "ROLE", "maya")
     monkeypatch.setattr(ds, "session", lambda: s)
@@ -273,7 +274,7 @@ def test_a_card_refused_when_last_fetched_can_be_opened_once_a_later_fetch_check
 
 def test_a_fetched_card_opens_with_the_page_line_alone(monkeypatch, tmp_path):
     read = types.SimpleNamespace(signer=SAMPLE_KEY, file=tmp_path / "c.json")
-    s = types.SimpleNamespace(maya=object(), evidence={"kestrel": types.SimpleNamespace(read=read, listing=None)}, deals=[])
+    s = types.SimpleNamespace(home=tmp_path, maya=object(), evidence={"kestrel": types.SimpleNamespace(read=read, listing=None)}, deals=[])
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
     monkeypatch.setattr(ds, "ROLE", "maya")
     monkeypatch.setattr(ds, "session", lambda: s)
