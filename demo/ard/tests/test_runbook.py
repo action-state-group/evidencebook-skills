@@ -38,7 +38,8 @@ def test_before_you_type_gives_no_time_bound_and_says_what_to_do_when_a_card_can
     assert "In Run 3, if a seller's History card cannot be read or the step ends in an error, do not wait for a retry: type `Show me each seller's History card.` again" in para
     words = "agent is not running"  # the words of a seller on this computer with no card published
     assert f"{words} and its window is closed, open it first" in para and words in inspect.getsource(flow.fetch_card)
-    assert "its window is open, it is still starting: wait until its first answer gives the time its History card is as of" in para
+    assert "its window is open and still starting, wait until its first answer gives the time its History card is as of" in para
+    assert "the `--rail` you opened the windows with" in para and "see [Troubleshooting 5](#troubleshooting)" in para
     assert "Show me each seller's History card." in _run(3)  # the line it says to type is Run 3's
     assert "(#variant-the-seller-who-goes-dark)" in para and "--only kestrel --print" in RUNBOOK  # how to open one window
 
