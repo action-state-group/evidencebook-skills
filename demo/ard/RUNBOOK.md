@@ -104,7 +104,7 @@ In each window open Extensions (the icon under the chat box).
 
 ### Before you type
 
-Every step names the window to type in (Cmd+` moves between windows). A step can take up to a minute while the witness stamps: wait for the answer.
+Every step names the window to type in (Cmd+` moves between windows). A step can take a while: wait for the tool's answer before you type again. If a seller's History card cannot be read, or Run 3 ends in an error, ask for the cards again; if the reply says the seller's agent is not running, open its window first.
 
 - A question appears in that window's chat and you answer it by typing. Maya shows the question's words and the exact reply that says yes (for example "To answer Buy anyway, type exactly: Buy anyway"): type it as your next message, or the other answer exactly (Cancel or Don't buy). Any other reply changes nothing and the question stays open; capitals, spaces and a closing full stop do not matter.
 - If your Goose draws the question as a form instead (some other providers do), pick your answer in the form and send it with the form's button.
