@@ -382,10 +382,7 @@ def send_deal(home: Path, maya: pt.Party, deal: Deal, chosen: Assessment, say: C
                          + ("it had already taken the offer" if outcome == "already_accepted"
                             else "its endpoint could not be asked to take the offer back")
                          + ": the offer may stand. Nothing was paid") from None
-    maya.receive(agreed_by_seller)  # refused here, nothing marks the deal as agreed
-    mark = _agreed_mark(home, deal)
-    mark.parent.mkdir(exist_ok=True)
-    mark.touch()
+    maya.receive(agreed_by_seller)
     maya.admit(deal.deal_id, chosen.decision)
     agreed = maya.agree(deal.offer, deal.intent)
     link.send(home, me, seller, deal.deal_id, "agree", agreed["file"])
@@ -546,7 +543,7 @@ def hosted_problem(home: Path, maya: pt.Party, seller: str, seller_key: str = ""
             maya.log(said)
             return refusal
         return None
-    if not _estimate_used_up(home, maya, seller, seller_key):
+    if not _estimate_used_up(maya, seller, seller_key):
         return None
     if answer == link.UNSUPPORTED:
         return screens.HOSTED_KEY_LIMIT
@@ -555,7 +552,7 @@ def hosted_problem(home: Path, maya: pt.Party, seller: str, seller_key: str = ""
     return screens.HOSTED_ALLOWANCE_UNREAD
 
 
-def _estimate_used_up(home: Path, maya: pt.Party, seller: str, seller_key: str) -> bool:
+def _estimate_used_up(maya: pt.Party, seller: str, seller_key: str) -> bool:
     """Whether the buyer's own records show the per-key limit used up: for a seller that does not report its own count. An estimate,
     never exact: it counts from this computer's first acknowledgement, the seller from its binding, which a stall can move hours apart."""
     def sent_at(d: Deal) -> float:
@@ -568,8 +565,9 @@ def _estimate_used_up(home: Path, maya: pt.Party, seller: str, seller_key: str) 
             return 0.0
         return min(st.st_mtime, getattr(st, "st_birthtime", st.st_mtime))
     # only deals with THIS seller identity (a replaced seller is a new key: its limit starts again)
-    recent = [d for d in deals_from_notes(maya) if d.seller == seller and (not seller_key or d.seller_key == seller_key)
-              and agreed(home, d) and time.time() - sent_at(d) < 86400 - HOSTED_ESTIMATE_MARGIN_S]
+    recent = [d for d in agreed_deals(maya, [d for d in deals_from_notes(maya)
+                                             if d.seller == seller and (not seller_key or d.seller_key == seller_key)])
+              if time.time() - sent_at(d) < 86400 - HOSTED_ESTIMATE_MARGIN_S]
     return len(recent) >= screens.HOSTED_DEALS_PER_KEY
 
 
@@ -671,30 +669,21 @@ def await_delivery(home: Path, maya: pt.Party, deal: Deal, seconds: float = flow
         time.sleep(0.5)
 
 
-#: The ``handled`` mark of a seller's agreement that Maya's own book accepted (``deal receive`` took it).
-SELLER_AGREED = "agree"
+def agreed_deals(maya: pt.Party, deals: Sequence) -> list:
+    """Of Maya's ``deals``, those the seller agreed to: her own book holds the deal (``deal list`` names its log). A book
+    opens with her agreement, which ``deal agree`` seals only after it accepted the seller's (#974), so an agreement file
+    that arrived and was refused, a decline, or an offer withdrawn unanswered is no agreement. These are the deals that
+    tie a seller's name to a key, for her chat and her received card page."""
+    if not deals:
+        return []
+    held = {d["deal_id"] for d in maya.deals() if d.get("log_id")}
+    return [d for d in deals if d.deal_id in held]
 
 
-def _agreed_mark(home: Path, deal: Deal) -> Path:
-    return Path(home).expanduser() / deal.me / "handled" / f"{deal.deal_id}.{SELLER_AGREED}"
-
-
-def agreed(home: Path, deal: Deal) -> bool:
-    """Whether the seller agreed to this deal: Maya's own book accepted its agreement (:func:`send_deal`). An agreement
-    that arrived and was refused, or an offer withdrawn unanswered, is no agreement (#974)."""
-    return _agreed_mark(home, deal).is_file()
-
-
-def agreed_deals(home: Path, deals: Sequence) -> list:
-    """Of Maya's ``deals``, those the seller agreed to (:func:`agreed`): the deals that tie a seller's name to a key, for her
-    chat and her received card page. :func:`deals_from_notes` also keeps an offer that was withdrawn unanswered."""
-    return [d for d in deals if agreed(home, d)]
-
-
-def has_deal_with(home: Path, maya: pt.Party, seller: str, seller_key: str) -> bool:
+def has_deal_with(maya: pt.Party, seller: str, seller_key: str) -> bool:
     """Whether Maya has a deal this seller agreed, under the key it is listed with now: a hosted seller replaced at its limit
     is a new key with fresh records, so her deal with the one before is not on its card (evidencebook-skills#693)."""
-    return any(d.seller == seller and d.seller_key == seller_key and agreed(home, d) for d in deals_from_notes(maya))
+    return bool(agreed_deals(maya, [d for d in deals_from_notes(maya) if d.seller == seller and d.seller_key == seller_key]))
 
 
 def paid(home: Path, deal: Deal) -> bool:

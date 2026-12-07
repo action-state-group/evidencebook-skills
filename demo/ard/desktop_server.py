@@ -935,7 +935,7 @@ def ard_show_history() -> None:
     if not entries:
         raise RuntimeError(screens.REOPENED)
     for e in entries:
-        deals = buyer.agreed_deals(s.home, s.deals)
+        deals = buyer.agreed_deals(s.maya, s.deals)
         ev = buyer.gather(s.home, s.maya, e, deals)
         with _state_lock:  # a card fetched again stands for the seller's card: what was assessed or picked on the old one does not
             _still(s, gen, e["id"], evidence=seen.get(e["id"]))
@@ -951,7 +951,7 @@ def ard_show_history() -> None:
                        else _card_samples(e["id"], ev.card, ev.read.anchor_time))
             holder = pages.chat_holder_name(ev.read, e["id"], deals)  # the page's rule for the holder's name (#829)
             print(f"  History card: {screens.card_line(ev.card, samples=samples, holder=holder)}")
-            own = bool(e.get("hosted")) and "commitment" in e and buyer.has_deal_with(s.home, s.maya, e["id"], e["commitment"]["key_id"])
+            own = bool(e.get("hosted")) and "commitment" in e and buyer.has_deal_with(s.maya, e["id"], e["commitment"]["key_id"])
             print(f"  {screens.signed_line(e['name'], e['id'], ev.read is not None and ev.read.witness_status == 'pass', bool(e.get('hosted')), own, counted=samples is not None, listed=not ev.dealt)}")
     if limits.sealed(s.maya):  # her agent said both prices fit her limit at this step (#457 F13)
         print(f"\n{CARDS_NO_LIMIT}")
@@ -1407,7 +1407,7 @@ def ard_dispute(seller: str, deal: str = "") -> None:
         raise RuntimeError(screens.HOSTED_NO_DISPUTE)
     # only deals the seller agreed: an offer withdrawn unanswered (buyer.open_deal) is no deal to dispute. Not "paid":
     # a payment can move money and still fail to reach the seller's records
-    mine = [d for d in s.deals if d.seller == key and buyer.agreed(s.home, d)]
+    mine = buyer.agreed_deals(s.maya, [d for d in s.deals if d.seller == key])
     if not mine:
         raise RuntimeError(f"You have no deal with {name} that {name} agreed to in this run, so there is nothing to dispute")
     if deal:
@@ -1904,7 +1904,7 @@ def _open_card_page(seller: str) -> None:
         if ev is None or ev.read is None:  # never looked at, or refused when last looked at (it may be published since)
             raise RuntimeError(f"{SELLERS[key]['label']}'s card has not been fetched and checked yet: call ard_show_history first")
         got = _samples(key)  # the seeded sellers' count only (:func:`_samples`)
-        path = pages.received_card_page(s.maya, ev.read, key, buyer.agreed_deals(s.home, s.deals), got[0] if got else None, ev.listing)
+        path = pages.received_card_page(s.maya, ev.read, key, buyer.agreed_deals(s.maya, s.deals), got[0] if got else None, ev.listing)
         opened = pages.open_page(path)
         print(f"{SELLERS[key]['label']}'s History card page " + ("opened in the browser." if opened else f"written (not opened): {path}"))
         return

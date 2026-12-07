@@ -72,6 +72,15 @@ def test_one_unshowable_listing_name_refuses_that_seller_and_lists_the_others(tm
         assert "‮" not in text and "None" not in text
 
 
+def test_a_dns_aid_listing_that_leaves_its_name_out_is_refused():
+    entries = [{"id": "alder", "name": "alder", "entry": {}, "registry": None, "commitment": {}},
+               {"id": "kestrel", "name": "Kestrel Print", "entry": {"displayName": "Kestrel Print"}, "registry": None,
+                "commitment": {}}]
+    finder._refuse_unshowable_names(entries)
+    assert entries[0]["problem"] == screens.UNSHOWABLE_NAME and "commitment" not in entries[0]
+    assert "problem" not in entries[1]
+
+
 @pytest.mark.parametrize("bad", BAD_NAMES.values(), ids=BAD_NAMES.keys())
 def test_the_stand_in_registry_answers_for_the_other_sellers(monkeypatch, bad):
     def served(url, **kw):
@@ -108,34 +117,38 @@ def _sellers_agreement(seller, offer):
 
 
 @NEEDS_CTL
-@pytest.mark.parametrize("refused", [True, False], ids=["refused", "accepted"])
-def test_after_a_reopen_only_an_agreement_her_book_accepted_counts(books, monkeypatch, refused):
+@pytest.mark.parametrize("answer", ["agreement", "changed agreement", "decline"])
+def test_after_a_reopen_only_an_agreement_her_book_accepted_counts(books, monkeypatch, answer):
     home, maya, seller, named = books
     offer = maya.offer(seller.key_id, "200 badges", 1000, "1" * 64, named)
     deal = buyer.Deal(offer["deal_id"], "kestrel", seller.key_id, 1000, offer["offer"], "simulated",
                       offer_file=offer["file"])
-    maya.intent(deal.deal_id, "200 badges", "purchase", ["pay"], None, "Kestrel Print")
-    file = _sellers_agreement(seller, offer)
-    if refused:  # signed words changed on the way: her book refuses it
+    deal.intent = maya.intent(deal.deal_id, "200 badges", "purchase", ["pay"], None, "Kestrel Print")
+    if answer == "decline":
+        seller.receive(offer["file"])
+        file = seller.tmp("decline.json")
+        seller.run("offer", "decline", offer["offer"], "--out", file)
+    else:
+        file = _sellers_agreement(seller, offer)
+    if answer == "changed agreement":  # signed words changed on the way: her book refuses it
         changed = home / "changed.json"
-        changed.write_text(open(file).read().replace("kestrel", "kestre1").replace('"seq":1', '"seq":2'))
+        changed.write_text(open(file).read().replace('"seq":1', '"seq":2'))
         assert changed.read_text() != open(file).read()
         file = str(changed)
     monkeypatch.setattr(link, "send_json", lambda *a: None)
     monkeypatch.setattr(link, "send", lambda *a: None)
     monkeypatch.setattr(link, "wait", lambda *a: file)
-    monkeypatch.setattr(pt.Party, "admit", lambda *a: "")
-    monkeypatch.setattr(pt.Party, "agree", lambda *a, **k: {"file": file})
-    chosen = types.SimpleNamespace(decision={})
-    if refused:
+    chosen = types.SimpleNamespace(decision=flow.seller_decision(1000))
+    if answer == "agreement":
+        buyer.send_deal(home, maya, deal, chosen, lambda *_: None)
+    else:
         with pytest.raises(pt.Refused):
             buyer.send_deal(home, maya, deal, chosen, lambda *_: None)
-    else:
-        buyer.send_deal(home, maya, deal, chosen, lambda *_: None)
     reopened = pt.Party(home, "maya")
     [loaded] = buyer.deals_from_notes(reopened)
-    assert buyer.agreed(home, loaded) is not refused
-    assert buyer.has_deal_with(home, reopened, "kestrel", seller.key_id) is not refused
+    counts = answer == "agreement"
+    assert (buyer.agreed_deals(reopened, [loaded]) == [loaded]) is counts
+    assert buyer.has_deal_with(reopened, "kestrel", seller.key_id) is counts
 
 
 @NEEDS_CTL

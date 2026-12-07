@@ -51,9 +51,9 @@ def _refuse_unshowable_names(entries: list) -> None:
     under its id, before anything records or prints the name, and the other sellers are listed as usual (#967)."""
     import pages
     for e in (x for x in entries if isinstance(x, dict)):
-        listed = e.get("entry") if isinstance(e.get("entry"), dict) else {}
-        reg = e.get("registry") if isinstance(e.get("registry"), dict) else {}
-        names = [e.get("name"), *(d["displayName"] for d in (listed, reg) if "displayName" in d)]
+        copies = [d for d in (e.get("entry"), e.get("registry")) if isinstance(d, dict)]
+        # an entry that was read must give the name itself: a DNS-AID seller that leaves it out is listed by its id
+        names = [e.get("name"), *(d.get("displayName") for d in copies)]
         if all(pages.usable_name(n) for n in names):
             continue
         sid = str(e.get("id", ""))
