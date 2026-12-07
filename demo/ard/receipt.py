@@ -18,9 +18,11 @@ import wording
 
 #: A row both sides said was met whose window to disagree is still open.
 MET_SO_FAR = "met so far, as both sides said"
+#: What either side can still do on such a row (never said to a hosted guest, evidencebook-skills#990).
+CAN_RAISE = "; either side can raise a problem"
 #: How each row status reads (evidencebook ``rowstatus``), in this demo's words.
 STATUS = {
-    "agreed": "met, as both sides said", "agreed_so_far": f"{MET_SO_FAR}; either side can raise a problem",
+    "agreed": "met, as both sides said", "agreed_so_far": MET_SO_FAR + CAN_RAISE,
     "uncontested": "met, as one side said and the other did not contest", "waiting": "one side has said; waiting for the other",
     "in_disagreement": "the two sides disagree", "in_dispute": "in dispute, before the adjudicator",
     "ruled": "ruled by the adjudicator", "not_due": "not due yet", "no_statement": "no one said",
@@ -167,10 +169,13 @@ def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None
         elif row.get("status") == "not_due" and row["id"] == pt.PAID and _payment_recorded(row):
             line = f"{what}: recorded on the {'' if real else 'simulated '}rail; neither side has said yet whether it was met"
         elif row.get("status") == "agreed_so_far":
-            # "either side can raise a problem until <window end>" (Sherlock2 on #573); never to a guest (#990)
-            line = f"{what}: {MET_SO_FAR}" if guest else line + _until(row)
-            if row.get("value") != "met":
-                line += " (not met)"
+            # "either side can raise a problem until <window end>" (Sherlock2 on #573); never to a guest. A row both
+            # sides said was not met says that, not "met so far ... (not met)" (Sherlock2 on #997)
+            said = MET_SO_FAR
+            if row.get("value") == "not_met":
+                count = f" ({record.shipped} delivered)" if record is not None and row["id"] == pt.DELIVERED else ""
+                said = f"both sides said it was not met{count}"
+            line = f"{what}: {said}" + ("" if guest else CAN_RAISE + _until(row))
         elif row.get("value") and not (row["value"] == "met" and row.get("status") == "agreed"):
             line += f" ({'met' if row['value'] == 'met' else 'not met'})"  # a status that already says "met" says it once
         lines.append(line)

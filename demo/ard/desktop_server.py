@@ -1325,7 +1325,7 @@ def _deal_state(p: pt.Party, deal_id: str) -> None:
               f"{receipt.unreadable(exc, receipt.whose(receipt.YOU))}.")
         return
     guest = _guest(deal_id)
-    rows = "; ".join(receipt.row_lines(rep.get("report", rep), guest=guest))
+    rows = "; ".join(receipt.row_lines(rep.get("report", rep), record=flow.delivery_record(p, deal_id), guest=guest))
     print(f"Your receipt for deal {deal_id[5:13]} now says: {rows}." + (f" {wording.HOSTED_CANNOT_DISPUTE}" if guest else ""))
 
 
