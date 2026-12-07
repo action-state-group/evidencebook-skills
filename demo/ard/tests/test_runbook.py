@@ -51,10 +51,14 @@ def test_before_you_type_renders_its_key_links_and_only_the_typed_things_as_code
     spans = re.compile(r"\\(.)|`([^`]*)`")
     assert [m[2] for m in spans.finditer(para) if m[2] is not None] == [
         "Show me each seller's History card.", "--only alder", "--rail"]
-    text = spans.sub(lambda m: m[1] or "", para)
+    # Only an escaped backtick loses its backslash here: any other escape, as before a link's bracket, stays and fails.
+    text = spans.sub(lambda m: "" if m[1] is None else m[1] if m[1] == "`" else m[0], para)
     assert "(Cmd+` moves between windows)" in text
-    assert "[the seller who goes dark](#variant-the-seller-who-goes-dark)" in text
-    assert "[Troubleshooting 5](#troubleshooting)" in text
+    anchors = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.*)$", RUNBOOK, re.M)}
+    for words, anchor in (("the seller who goes dark", "variant-the-seller-who-goes-dark"),
+                          ("Troubleshooting 5", "troubleshooting")):
+        assert re.search(rf"(?<![\\!])\[{words}\]\(#{anchor}\)", text), words
+        assert anchor in anchors, anchor
 
 
 def test_the_limit_question_comes_after_the_search_and_one_yes_sets_only_the_limit():
