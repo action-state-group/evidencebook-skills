@@ -29,10 +29,10 @@ refused_note() {
 # ---- --main --------------------------------------------------------------------------------------------------------
 die() { echo "install_capsulectl.sh: $*" >&2; exit 1; }
 # linked <go version -m output> <module> <folder>: the binary was built with that module replaced by that folder
-linked() {
-  printf '%s\n' "$1" | awk -v m="$2" -v p="$3" '
-    $1 == "dep" { dep = $2; next }
-    $1 == "=>" && dep == m && $2 == p { found = 1 }
+linked() {  # the fields are tab-separated, and a folder's name may hold spaces
+  printf '%s\n' "$1" | awk -F'\t' -v m="$2" -v p="$3" '
+    $2 == "dep" { dep = $3; next }
+    $2 == "=>" && dep == m && $3 == p { found = 1 }
     { dep = "" }
     END { exit !found }'
 }
@@ -52,6 +52,7 @@ install_main() {
   # the builds need no GitHub sign-in, and the viewer's npm scripts must not see one
   unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN
   export GOTOOLCHAIN=auto
+  umask 022  # capsulectl refuses a plugin folder others in the group can write, the scratch HOME's included
   dir=$(cd "$dir" && pwd -P) || die "$1 is not a folder"
   CAPSULE_CLI_COMMIT=$(git -C "$dir/capsule-cli" rev-parse HEAD)
   EVIDENCEBOOK_COMMIT=$(git -C "$dir/evidencebook" rev-parse HEAD)
@@ -60,10 +61,10 @@ install_main() {
   CORE_V="main-${CAPSULE_CLI_COMMIT:0:7}" V="main-${eb:0:7}"
   D=$(mktemp -d)
   # the page runtime is brought up to the viewer's ts/ in a work tree of its own, so the checkout is never changed
-  VIEWER_BUILD="$dir/.viewer-build" VIEWER_CHECKOUT="$dir/capsule-viewer"
+  VIEWER_CHECKOUT="$dir/capsule-viewer"
+  VIEWER_BUILD=$(mktemp -d "$dir/.viewer-build.XXXXXX")
   trap 'rm -rf "$D" "$VIEWER_BUILD"; git -C "$VIEWER_CHECKOUT" worktree prune' EXIT
-  rm -rf "$VIEWER_BUILD" && git -C "$VIEWER_CHECKOUT" worktree prune \
-    && git -C "$VIEWER_CHECKOUT" worktree add -q --detach "$VIEWER_BUILD" "$viewer" \
+  git -C "$VIEWER_CHECKOUT" worktree add -q --detach "$VIEWER_BUILD" "$viewer" \
     || die "could not make a work tree of capsule-viewer main ($viewer)"
   echo "  Building the page runtime of capsule-viewer ${viewer:0:7} ..."
   (cd "$VIEWER_BUILD" && scripts/pageruntime.sh --stage) || die "capsule-viewer main ($viewer) did not build its page runtime"

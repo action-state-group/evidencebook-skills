@@ -356,6 +356,17 @@ class SetUp(unittest.TestCase):
                 self.assertIn(f"Built from (main, recorded in {self.resolved})", run.stdout)
                 self.assertTrue((self.checkout / ".venv").is_dir())
 
+    def test_a_checkout_whose_setup_does_not_know_main_stops_instead_of_installing_a_release(self):
+        self.siblings()
+        (self.src / "demo" / "quickstart" / "setup.sh").write_text(
+            '#!/bin/bash\n[ "$*" = --continue ] || { echo "unknown option ${*:2}" >&2; exit 1; }\necho released\n')
+        git("commit", "-q", "-am", "a setup.sh from before --main", cwd=self.src)
+        git("push", "-q", str(self.origin), "HEAD:refs/heads/old", cwd=self.src)
+        run = self.run_main(args=(), QUICKSTART_SETUP_MAIN="1", QUICKSTART_REF="old")
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("unknown option --main", run.stderr)
+        self.assertNotIn("released", run.stdout)
+
     def test_main_follows_a_newer_main_and_update_makes_no_venv(self):
         self.siblings()
         self.assertEqual(self.run_main().returncode, 0)
@@ -424,6 +435,16 @@ class SetUp(unittest.TestCase):
         run = self.run_main()
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         self.assertIn("evidencebook has changes of its own", run.stderr)
+        self.assertEqual(self.installs(), [])
+
+    def test_a_sibling_with_an_untracked_file_is_not_built_from(self):
+        self.siblings()
+        self.assertEqual(self.run_main().returncode, 0)
+        (self.home / "outcome-report" / "capsule-cli" / "extra.go").write_text("package main\n")
+        self.log.write_text("")
+        run = self.run_main()
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("capsule-cli has changes of its own", run.stderr)
         self.assertEqual(self.installs(), [])
 
     def test_shellcheck(self):
@@ -655,7 +676,7 @@ class InstallFromMain(unittest.TestCase):
         log = (self.t / "log").read_text()
         self.assertNotIn("gh ", log)
         self.assertNotIn("not-for-a-build", log)
-        self.assertFalse((self.dir / ".viewer-build").exists())
+        self.assertEqual(list(self.dir.glob(".viewer-build*")), [])
 
     def test_a_viewer_whose_page_runtime_does_not_build_is_named(self):
         (self.t / "stage-fails").write_text("")

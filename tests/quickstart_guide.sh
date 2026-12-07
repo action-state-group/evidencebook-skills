@@ -72,7 +72,7 @@ mkdir -p "$XDG_CONFIG_HOME"
 if [[ "$MAIN" == 1 ]]; then
   step "step 1: setup.sh --main"
   unset CAPSULECTL CAPSULECTL_PLUGIN_ROOTS
-  QUICKSTART_REPO_URL=${QUICKSTART_REPO_URL:-$REPO} QUICKSTART_REF=${QUICKSTART_REF:-$(git -C "$REPO" rev-parse HEAD)} \
+  QUICKSTART_DIR=$HOME/outcome-report QUICKSTART_REPO_URL=${QUICKSTART_REPO_URL:-$REPO} QUICKSTART_REF=${QUICKSTART_REF:-$(git -C "$REPO" rev-parse HEAD)} \
     /bin/bash "${QUICKSTART_SETUP:-$REPO/demo/quickstart/setup.sh}" --main </dev/null || fail "setup.sh --main stopped"
   unset GH_TOKEN
   cat "$HOME/outcome-report/resolved.txt" || fail "setup.sh --main recorded no commits"
@@ -86,9 +86,14 @@ fi
 "$CTL" --version
 
 step "step 2: the checkout's own virtualenv (the guide runs from inside the checkout; so do the profile paths)"
-python3 -m venv "$work/venv" >/dev/null
-"$work/venv/bin/pip" install --quiet pyyaml rfc8785 jsonschema jevals==0.1.4
-export PATH="$work/venv/bin:$PATH"
+if [[ "$MAIN" == 1 ]]; then
+  venv=$REPO/.venv  # the one the set-up made, so a package it missed shows here
+else
+  venv=$work/venv
+  python3 -m venv "$venv" >/dev/null
+  "$venv/bin/pip" install --quiet pyyaml rfc8785 jsonschema jevals==0.1.4
+fi
+export PATH="$venv/bin:$PATH"
 mkdir -p "$work/w"
 cd "$work/w"
 
@@ -189,7 +194,7 @@ PYEOF
 # since a card's body is built only when it is opened, which --dump-dom cannot do.
 page_design() {
   python3 - "$CHROME" "file://$work/w/$1/report.html" "$work/chrome-design-$1" "$2" "$3" <<'PYEOF' || fail "$1: the page does not carry the current design"
-import json, os, subprocess, sys, time
+import json, os, select, subprocess, sys, time
 
 chrome, page, profile, count, payloads = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
 READ = r"""new Promise(done => {
@@ -225,9 +230,11 @@ def wire():  # Chrome reads the pipe on fd 3 and writes on fd 4
     os.dup2(b, 4)
 
 
+log = open(profile + ".log", "wb")
+deadline = time.monotonic() + 240  # for the whole page: a Chrome that stops answering fails the run, never hangs it
 proc = subprocess.Popen([chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic", f"--user-data-dir={profile}",
                          "--disable-gpu", "--window-size=1280,2400", "--remote-debugging-pipe"],
-                        preexec_fn=wire, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        preexec_fn=wire, close_fds=False, stdout=subprocess.DEVNULL, stderr=log)
 os.close(to_r)
 os.close(from_w)
 buf, sent = b"", 0
@@ -240,6 +247,8 @@ def call(method, params, session=None):
     os.write(to_w, json.dumps(message).encode() + b"\0")
     while True:
         while b"\0" not in buf:
+            if not select.select([from_r], [], [], max(0, deadline - time.monotonic()))[0]:
+                sys.exit(f"Chrome did not answer {method} in time; its messages are in {profile}.log")
             chunk = os.read(from_r, 1 << 16)
             if not chunk:
                 sys.exit("Chrome closed its debugging pipe")
@@ -253,14 +262,13 @@ def call(method, params, session=None):
 try:
     target = call("Target.createTarget", {"url": page})["result"]["targetId"]
     session = call("Target.attachToTarget", {"targetId": target, "flatten": True})["result"]["sessionId"]
-    deadline = time.monotonic() + 120
     while True:  # an evaluation sent while the page is still loading loses its context: ask again
         time.sleep(2)
         got = call("Runtime.evaluate", {"expression": READ, "awaitPromise": True, "returnByValue": True}, session)
         seen = got.get("result", {}).get("result", {}).get("value")
         if seen and seen["cards"]:
             break
-        if time.monotonic() > deadline:
+        if time.monotonic() > deadline - 100:
             sys.exit(f"the page drew no case card: {json.dumps(got)[:500]}")
 finally:
     proc.kill()

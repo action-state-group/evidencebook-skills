@@ -53,6 +53,15 @@ runs the same set-up:
 ~/outcome-report/evidencebook-skills/demo/quickstart/setup.sh
 ```
 
+Action State's own runs add `--main` to either line (`/bin/bash "$f" --main`, or
+`~/outcome-report/evidencebook-skills/demo/quickstart/setup.sh --main`). It also
+needs Go, Node and npm (and `gh` signed in, on a fresh `HOME` too). It resolves
+evidencebook, capsule-cli and capsule-viewer at their current `origin/main`,
+builds `capsulectl` and its book plugin from them instead of installing a
+release, and records the commits in `~/outcome-report/resolved.txt`; a main that
+does not build stops the set-up and names the repository, and it never falls back
+to a release or an older main.
+
 It checks the tools above, clones this repository into
 `~/outcome-report/evidencebook-skills` (or moves that checkout to the current
 `main`), installs `capsulectl` and its book plugin into `~/.local/bin` with

@@ -289,17 +289,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later, when its page runtime is behind
-      # The guide on the runbook's own set-up with --main (evidencebook-skills#1007): the first stage is the head's own
-      # setup.sh, which builds capsulectl and the book plugin from current main, capsule-viewer's included, in the
-      # guide's own HOME; the commits are in the log. The pages must carry the current design.
+      # The guide on the runbook's own set-up with --main (evidencebook-skills#1007), which builds capsulectl and the book
+      # plugin from current main, capsule-viewer's included, in the guide's own HOME; the commits are in the log. The pages
+      # must carry the current design. The set-up takes the commit this job checked out (on a pull request its merge with
+      # main, so a branch older than --main is not failed), fetched from GitHub as a person's set-up fetches it.
       - name: the outcome report guide as written, both packs, on a setup.sh --main set-up
         env:
           GH_TOKEN: ${{ github.token }}
-          QUICKSTART_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+          QUICKSTART_REF: ${{ github.sha }}
           QUICKSTART_REPO_URL: https://github.com/${{ github.repository }}
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/setup.sh" "https://raw.githubusercontent.com/${{ github.repository }}/$QUICKSTART_REF/demo/quickstart/setup.sh"
-          QUICKSTART_SETUP="$RUNNER_TEMP/setup.sh" bash tests/quickstart_guide.sh --main
+        run: bash tests/quickstart_guide.sh --main
 
   terms-studio-v1:
     # The Terms Pack Studio on a real x-deal-v1 store (#958): evidencebook's studio-replay-v1.sh seeds ten trades, then the

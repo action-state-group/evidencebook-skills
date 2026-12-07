@@ -66,7 +66,7 @@ prerequisites() {
 # ---- The checkout --------------------------------------------------------------------------------------------------
 # own_checkout <folder> <url>: stop unless the folder is the top of a checkout of that URL with no changes of its own
 own_checkout() {
-  local dir=$1 url=$2 origin
+  local dir=$1 url=$2 origin untracked=${3:-no}
   # the folder itself must be a checkout's top, not a folder inside some other checkout
   [ -e "$dir/.git" ] && [ "$(cd "$dir" && git rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$dir" && pwd -P)" ] \
     || stop "$dir is there but is not a git checkout. Move it aside, then run this again."
@@ -75,7 +75,7 @@ own_checkout() {
   [ "$(printf '%s\n' "$origin" | grep -c .)" -le 1 ] || stop "$dir has several URLs for origin. Move it aside, or set QUICKSTART_DIR to another folder, then run this again."
   [ "$(repo_id "$origin")" = "$(repo_id "$url")" ] \
     || stop "$dir is a checkout of ${origin:-no remote}, not $url. Move it aside, or set QUICKSTART_DIR to another folder, then run this again."
-  [ -z "$(git -C "$dir" status --porcelain --untracked-files=no)" ] \
+  [ -z "$(git -C "$dir" status --porcelain --untracked-files="$untracked")" ] \
     || stop "$dir has changes of its own, so it was not moved. Keep them elsewhere (git -C \"$dir\" stash), then run this again."
 }
 checkout_step() {
@@ -124,7 +124,7 @@ main_checkout() {
     say "  Downloading $name ..."
     git clone -q "$url" "$dir" || stop "could not download $name from $url. Check the network, then run this again."
   fi
-  own_checkout "$dir" "$url"
+  own_checkout "$dir" "$url" normal  # a file of its own would be built under main's commit
   git -C "$dir" fetch -q origin refs/heads/main || stop "could not get $name's main from $url. Check the network, then run this again."
   git -C "$dir" checkout -q --detach FETCH_HEAD || stop "could not move $dir to $name's main."
   say "  $name main: $(git -C "$dir" rev-parse HEAD)"
@@ -138,14 +138,14 @@ main_step() {
     || stop "capsulectl was not built from main (the lines above say why). No release or older main was installed instead. Fix that, then run this again."
 }
 record_resolved() {
-  local name built record
+  local name built record tmp
   built="evidencebook-skills $(git -C "$SKILLS" rev-parse HEAD)"
   record="evidencebook-skills: $(git -C "$SKILLS" rev-parse HEAD)"
   for name in "${MAIN_REPOS[@]}"; do
     built="$built, $name $(git -C "$DIR/$name" rev-parse HEAD)"
     record="$record"$'\n'"$name: $(git -C "$DIR/$name" rev-parse HEAD)"
   done
-  { printf 'mode: main\n%s\n' "$record" >"$DIR/resolved.txt.tmp" && mv -f "$DIR/resolved.txt.tmp" "$DIR/resolved.txt"; } \
+  { tmp=$(mktemp "$DIR/resolved.XXXXXX") && printf 'mode: main\n%s\n' "$record" >"$tmp" && mv -f "$tmp" "$DIR/resolved.txt"; } \
     || stop "$DIR/resolved.txt could not be written."
   say "Built from (main, recorded in $DIR/resolved.txt): $built."
 }
@@ -195,6 +195,9 @@ main() {
   if [ "$CONTINUED" = 0 ]; then
     checkout_step
     # The checkout's own copy of this script does the rest, as of the commit just checked out.
+    # --main is passed as an option even when the variable asked for it: a checkout whose copy does not know the mode
+    # then stops, instead of installing a release
+    [ "$MAIN_MODE" = 0 ] || set -- --main ${1+"$@"}
     exec /bin/bash "$SKILLS/demo/quickstart/setup.sh" --continue ${1+"$@"}
   fi
   rm -f "$DIR/resolved.txt"  # it says what is installed, so it goes before anything changes that
