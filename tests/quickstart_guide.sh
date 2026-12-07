@@ -31,7 +31,8 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 RESULTS=$REPO/airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json
 PERSON=sophia_silva_7557
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/fresh-env.XXXXXX")
+t=${TMPDIR:-/tmp}
+work=$(mktemp -d "${t%/}/fresh-env.XXXXXX")  # no "//": capsulectl names a plugin's path cleaned, and --main compares it
 # BEGIN work-dir cleanup (checked by tests/test_fresh_env_cleanup.sh)
 # This run's own folder, the default log inside it included, is removed on every exit path (success, failure, INT, TERM, HUP).
 # Signal the process group, as Ctrl-C does: bash runs a trap only when its current foreground command ends, so a signal to the shell alone waits for it.
