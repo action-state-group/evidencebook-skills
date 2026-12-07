@@ -14,10 +14,13 @@ import flow
 import pages
 import party as pt
 import screens
+import wording
 
+#: A row both sides said was met whose window to disagree is still open.
+MET_SO_FAR = "met so far, as both sides said"
 #: How each row status reads (evidencebook ``rowstatus``), in this demo's words.
 STATUS = {
-    "agreed": "met, as both sides said", "agreed_so_far": "met so far, as both sides said; either side can raise a problem",
+    "agreed": "met, as both sides said", "agreed_so_far": f"{MET_SO_FAR}; either side can raise a problem",
     "uncontested": "met, as one side said and the other did not contest", "waiting": "one side has said; waiting for the other",
     "in_disagreement": "the two sides disagree", "in_dispute": "in dispute, before the adjudicator",
     "ruled": "ruled by the adjudicator", "not_due": "not due yet", "no_statement": "no one said",
@@ -75,11 +78,13 @@ class ReceiptError(RuntimeError):
     """No receipt page: capsulectl refused to draw it."""
 
 
-def receipt_text(p: pt.Party, name: str, deal_id: str, *, real: bool, seller: bool, counterparty: str = "") -> str:
+def receipt_text(p: pt.Party, name: str, deal_id: str, *, real: bool, seller: bool, counterparty: str = "",
+                 guest: bool = False) -> str:
     """The party's receipt for one deal in words: each row's status as capsulectl reports it now; on the buyer's, what
     a ruling for her means (:func:`screens.ruled_for_buyer`, naming ``counterparty``, the seller). Either receipt is
     read by its owner in their own window, so it says "your" and "you" (Sherlock2 on evidencebook-skills#456 for a
-    seller's, on #665 for the buyer's: "Your receipt for deal X", over her #581 "Maya's receipt")."""
+    seller's, on #665 for the buyer's: "Your receipt for deal X", over her #581 "Maya's receipt"). A hosted guest run's
+    receipt (``guest``) offers no dispute and says once that there is none (evidencebook-skills#990)."""
     its = "your"
     opening = f"{name}: your receipt" if seller else "Your receipt"
     try:
@@ -94,7 +99,9 @@ def receipt_text(p: pt.Party, name: str, deal_id: str, *, real: bool, seller: bo
     with_seller = f" with the seller you recorded as {named}" if named and not seller else ""
     lines = [f"{opening} for deal {deal_id[5:13]}{with_seller}, from {its} own records (capsulectl's report, as of {screens.local_time(report.get('as_of', ''), date=True)})"]
     lines += ["  " + line for line in row_lines(report, seller=seller, buyer_said=_buyer_said(p, deal_id, seller),
-                                                   record=flow.delivery_record(p, deal_id), real=real)]
+                                                   record=flow.delivery_record(p, deal_id), real=real, guest=guest)]
+    if guest:
+        lines.append("  " + wording.HOSTED_CANNOT_DISPUTE)
     if not seller:
         lines += ["  " + x for x in screens.ruled_for_buyer(report, counterparty or "the seller", flow.delivery_record(p, deal_id))]
     lines += proof
@@ -128,7 +135,8 @@ def _until(row: dict) -> str:
     return f" until {screens.local_time(end, date=True)}" if end else ""
 
 
-def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None, record=None, real: bool = False) -> list[str]:
+def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None, record=None, real: bool = False,
+              guest: bool = False) -> list[str]:
     """Each row's status as capsulectl's report says it, in the receipt's words: what the person's agent may say of the
     deal's state (evidencebook-skills#457: "complete" for a deal still open to dispute). On a seller's own receipt
     (``seller``), a ruling against it reads "against you" (#456).
@@ -137,7 +145,11 @@ def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None
     value but not the side, so this reads it from ``buyer_said`` (:func:`_buyer_said`): the seller has said what it
     says only until the buyer has said anything. With ``buyer_said`` None the row says only "one side". A payment row
     with no statement whose payment the book records never reads "not due yet"; ``record`` is the seller's own signed
-    delivery record (:func:`flow.delivery_record`), for the count on a delivery it said was not met."""
+    delivery record (:func:`flow.delivery_record`), for the count on a delivery it said was not met.
+
+    For a hosted guest's deal (``guest``) a "met so far" row offers no problem and names no date: the guest run takes
+    no dispute (evidencebook-skills#990, Sherlock2's wording). A short delivery, the other line that offers one, cannot
+    happen there (hosted sellers ship in full, ``cast.FULL_SHIP``)."""
     lines = []
     for row in report.get("rows", []):
         what = ROWS.get(row["id"], screens.UNKNOWN_ROW)
@@ -155,7 +167,8 @@ def row_lines(report: dict, seller: bool = False, buyer_said: bool | None = None
         elif row.get("status") == "not_due" and row["id"] == pt.PAID and _payment_recorded(row):
             line = f"{what}: recorded on the {'' if real else 'simulated '}rail; neither side has said yet whether it was met"
         elif row.get("status") == "agreed_so_far":
-            line += _until(row)  # "either side can raise a problem until <window end>" (Sherlock2 on #573)
+            # "either side can raise a problem until <window end>" (Sherlock2 on #573); never to a guest (#990)
+            line = f"{what}: {MET_SO_FAR}" if guest else line + _until(row)
             if row.get("value") != "met":
                 line += " (not met)"
         elif row.get("value") and not (row["value"] == "met" and row.get("status") == "agreed"):

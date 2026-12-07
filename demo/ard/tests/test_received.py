@@ -103,6 +103,36 @@ def test_her_yes_seals_it_once(session, monkeypatch, sent):
                         "were shipped. Choosing Received sends Alder Print Co. your statement that you received it.")
 
 
+def test_a_hosted_guest_is_offered_no_dispute_in_the_received_replies_or_the_text_receipt(session, monkeypatch, sent):  # #990
+    import receipt
+    end = "2026-12-14T18:00:00Z"
+    rows = [{"id": buyer.pt.PAID, "status": "agreed_so_far", "value": "met", "window_end": end},
+            {"id": buyer.pt.DELIVERED, "status": "agreed_so_far", "value": "not_met", "window_end": end}]
+    session.maya.report = lambda deal_id: {"report": {"as_of": end, "rows": rows}}
+    monkeypatch.setattr(ds.link, "hosted", lambda me, seller: (me, seller) == ("maya", "alder"))
+    monkeypatch.setattr(ds.link, "send", lambda *a: None)
+    monkeypatch.setattr(ds, "dialog_answer", lambda *a, **k: "yes")
+    once = "You cannot dispute a deal in the guest run."
+    said = ("Your receipt for deal 01234567 now says: payment: met so far, as both sides said; "
+            f"delivery: met so far, as both sides said (not met). {once}")
+    first, again = ds.ard_confirm_received("alder"), ds.ard_confirm_received("alder")
+    assert said in first and "already said you received it" in again and said in again, (first, again)
+
+    monkeypatch.setattr(ds, "_own_deal", lambda: (session.maya, "Maya", DEAL.deal_id))
+    monkeypatch.setattr(receipt, "_proof", lambda *a: ([], ""))
+    monkeypatch.setattr(receipt, "_countersigned", lambda *a: None)
+    monkeypatch.setattr(receipt.flow, "delivery_record", lambda *a: None)
+    text = ds.ard_show_receipt()
+    assert (f"  payment: met so far, as both sides said\n  delivery: met so far, as both sides said (not met)\n  {once}\n"
+            in text), text
+    assert "raise a problem" not in text and " until " not in text and text.count(once) == 1, text
+
+    monkeypatch.setattr(ds.link, "hosted", lambda me, seller: False)  # the local demo keeps the clause and the date
+    local = ds.ard_show_receipt()
+    until = f"either side can raise a problem until {receipt.screens.local_time(end, date=True)}"
+    assert local.count(until) == 2 and once not in local, local
+
+
 def test_a_disputed_delivery_cannot_be_confirmed(session, monkeypatch, sent):
     session.maya.note(buyer.flow.CASE, {"deal_id": DEAL.deal_id})
     monkeypatch.setattr(ds, "dialog_answer", lambda *a, **k: "yes")
