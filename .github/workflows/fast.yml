@@ -291,9 +291,55 @@ jobs:
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
             bash tests/quickstart_guide.sh
 
+  terms-studio-v1:
+    # The Terms Pack Studio on a real x-deal-v1 store (#958): evidencebook's studio-replay-v1.sh seeds ten trades, then the
+    # test reads the source store's report, runs `terms init --store` and `terms run --dry-run` over it and compares two
+    # runs (tests/test_terms_studio.py V1ReplayStore). capsulectl is built from capsule-cli's and capsulectl-deal from
+    # evidencebook's current main (evidencebook-skills#513); the script and its fixtures come from that same evidencebook
+    # checkout, and the three commits are printed. tests.yml does not run on pull requests, so this job is the PR's check.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: action-state-group/evidencebook
+          ref: main
+          path: .deps/evidencebook
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: action-state-group/capsule-cli
+          ref: main
+          path: .deps/capsule-cli
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .deps/evidencebook/capsulectl/go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: build capsulectl and the capsulectl-deal plugin from main
+        run: |
+          for repo in evidencebook capsule-cli; do
+            echo "$repo main at $(git -C ".deps/$repo" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/plugins"
+          chmod 755 "$RUNNER_TEMP/plugins"
+          (cd .deps/capsule-cli && go build -o "$RUNNER_TEMP/bin/capsulectl" ./cmd/capsulectl)
+          (cd .deps/evidencebook/capsulectl && go build -o "$RUNNER_TEMP/plugins/capsulectl-deal" ./cmd/capsulectl-deal)
+      - name: the Studio over the x-deal-v1 replay store, a skip failing the job
+        run: |
+          STUDIO_V1_EVIDENCEBOOK="$GITHUB_WORKSPACE/.deps/evidencebook" CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" \
+            CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" python tests/run_no_skip.py tests.test_terms_studio.V1ReplayStore
+
   report:
     # A red run on main reaches a person the same day: one open ci-red issue per workflow.
-    needs: [unit, admission-engine, live-engine, report-grades, obligations-report]
+    needs: [unit, admission-engine, live-engine, report-grades, obligations-report, terms-studio-v1]
     # Not a dispatch on a branch: only main opens a ci-red issue.
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
