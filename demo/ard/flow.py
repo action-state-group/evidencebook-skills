@@ -346,7 +346,8 @@ class SellerAgent:
         if self._done(deal_id, "dispute"):
             out.append(("dispute", dispute_line(deal_id)))
         if self._done(deal_id, "adjanswer") and wire.path(self.home, adj.ADJUDICATOR, deal_id, "answer-seller").is_file():
-            out.append(("adjanswer", adj.books_sent_line(deal_id)))
+            offer = wire.path(self.home, adj.ADJUDICATOR, deal_id, "offer-seller").is_file()
+            out.append(("adjanswer", adj.books_sent_line(deal_id, offer)))
         return out
 
     def buyer_of(self, deal_id: str) -> str:
