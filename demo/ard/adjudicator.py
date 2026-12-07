@@ -216,6 +216,12 @@ def _rules_digests(files: list[Path]) -> set[str]:
     return found
 
 
+def _older_rules(answers: dict[str, str]) -> bool:
+    """The agreements in these answers name adjudicator rules other than the ones published now."""
+    named = _rules_digests([Path(f) for f in answers.values()])
+    return bool(named) and named != {rules_digest()}
+
+
 @dataclass(frozen=True)
 class Adjudicator:
     """The adjudicator's profile under the demo home (``<home>/adjudicator``)."""
@@ -384,7 +390,7 @@ class Adjudicator:
                     d, answers = before, before["answers"]
                 elif needs_person(before, answers):
                     continue  # the check did not decide on these answers: wait for another
-                elif self._takes_offer() and not self.offers(case["deal_id"]):
+                elif self._takes_offer() and not self.offers(case["deal_id"]) and not _older_rules(answers):
                     # the check cannot run without it: the case says so until one arrives (flow.ruling_lines)
                     wire.send_json(self.home, ADJUDICATOR, case["deal_id"], "decision",
                                    {"no_offer": True, "answers": answers})
@@ -411,8 +417,7 @@ class Adjudicator:
     def _decide(self, case: dict, answers: dict[str, str]) -> dict:
         """``deal ruling check``, unless the deal's agreement names rules other than the ones published now (a home
         made before the rules changed): no ruling without a person is made under rules the agreement does not name."""
-        named = _rules_digests([Path(f) for f in answers.values()])
-        if named and named != {rules_digest()}:
+        if _older_rules(answers):
             return {"needs_person": "the deal's agreement names older adjudicator rules than the ones published now; "
                                     "reset this home and seed it again"}
         try:

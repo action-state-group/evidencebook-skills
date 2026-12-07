@@ -93,10 +93,17 @@ def test_a_missing_or_wrong_offer_seals_nothing_until_the_right_one_arrives(home
     assert not wire.path(home, "maya", DEAL, "ruling").is_file()
     case = a.cases()[0]
     assert flow.ruling_lines(flow.Case(DEAL, "delivered", decision=case["decision"]), flow.case_names(case)) == [
-        "Not ruled yet: the adjudicator has no signed offer of this deal it can use, and rules once one arrives."]
+        "Not ruled yet: the adjudicator has no signed offer of this deal it can use, and does not rule without one."]
     right = send_offer(home, "buyer")
     assert a.rule_decided() == [DEAL]
     assert offer_of(p.rulings()[0]) == right
+
+
+def test_a_home_with_older_rules_says_so_even_with_no_offer(home, monkeypatch):
+    setup_case(home, digest="0" * 64)
+    a, p = adjudicator(home, monkeypatch, DECISIVE)
+    assert a.rule_decided() == [] and not p.calls
+    assert "reset this home" in a.cases()[0]["decision"]["needs_person"]
 
 
 def test_one_sides_wrong_offer_does_not_stall_the_case(home, monkeypatch):
