@@ -832,8 +832,8 @@ def ruling_lines(c: Case, names: dict[str, str]) -> list[str]:
         found = "not met" if c.ruling["value"] == "not_met" else "met"
         return [f"ruling recorded: {found}, against {who} (ruling {c.ruling['ruling'][:8]}…)"]
     if d.get("no_offer") or d.get("retry") and "--offer " in d.get("needs_person", ""):
-        return ["Not ruled yet: the adjudicator has no signed offer of this deal it can use, and does not rule "
-                "without one."]
+        return ["Not ruled yet: the adjudicator does not rule without the deal's signed offer, and has none from "
+                "either side that it can use. It waits for one."]
     if d.get("needs_person") and not d.get("retry"):
         return [f"This case needs a person: {d['needs_person']}. Nothing is ruled: no person rules cases in this demo."]
     return [f"Not ruled yet: the adjudicator rules once both sides have answered, or {adj.RULE_AFTER_S // 60} minutes "
