@@ -11,14 +11,16 @@ REFUSED = [{"id": k, "name": k, "problem": "its listing was refused"} for k in d
 NO_CARD = [{"id": k, "name": k, "offer": {"price_msat": 1000}, "commitment": {"key_id": f"key-{k}"}} for k in demo.SELLERS]
 
 
-def _no_card(*args, **kwargs):
-    raise pt.Refused("the card could not be read")
-
-
-@pytest.mark.parametrize("hosted", [False, True])
-@pytest.mark.parametrize("entries", [REFUSED, NO_CARD, []], ids=["listings-refused", "cards-refused", "none-found"])
+# no hosted case for an empty search: a hosted discovery lists every seller it found or stops before the assessment (#980)
+@pytest.mark.parametrize("entries, hosted", [(REFUSED, False), (REFUSED, True), (NO_CARD, False), (NO_CARD, True), ([], False)],
+                         ids=["listings-refused", "listings-refused-hosted", "cards-refused", "cards-refused-hosted", "none-found"])
 def test_no_assessable_seller_ends_the_run_with_a_plain_line(tmp_path, monkeypatch, capsys, entries, hosted):
-    asked, closed = [], []
+    asked, closed, reads = [], [], []
+    entries = [{**e, "hosted": hosted} for e in entries]
+
+    def no_card(*args, **kwargs):
+        reads.append("remote" in kwargs)  # a hosted seller's card is read through its endpoint
+        raise pt.Refused("the card could not be read")
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
     monkeypatch.setenv("ARD_SELLERS", "local")  # --hosted writes it: monkeypatch puts the old value back
     monkeypatch.setattr(demo.packs, "engine", lambda: None)
@@ -30,7 +32,7 @@ def test_no_assessable_seller_ends_the_run_with_a_plain_line(tmp_path, monkeypat
     monkeypatch.setattr(demo.finder, "attach", lambda home, maya: None)
     monkeypatch.setattr(demo.stage, "Stage", lambda home: SimpleNamespace())
     monkeypatch.setattr(demo.flow, "SellerAgent", lambda home, name: SimpleNamespace())
-    monkeypatch.setattr(demo.flow, "fetch_card", _no_card)
+    monkeypatch.setattr(demo.flow, "fetch_card", no_card)
     monkeypatch.setattr(demo.adj, "Adjudicator", lambda home: SimpleNamespace())
     monkeypatch.setattr(demo.buyer, "deals_from_notes", lambda maya: [])
     monkeypatch.setattr(demo.buyer, "agreed_deals", lambda maya, deals: [])
@@ -44,3 +46,4 @@ def test_no_assessable_seller_ends_the_run_with_a_plain_line(tmp_path, monkeypat
     assert "no seller could be assessed: no deal opens and nothing is paid" in capsys.readouterr().out
     assert len(asked) == 1 and "assess both" in asked[0]  # the pause before the assessment, none to pick a seller
     assert closed == [True]
+    assert reads == [hosted] * sum("commitment" in e for e in entries)
