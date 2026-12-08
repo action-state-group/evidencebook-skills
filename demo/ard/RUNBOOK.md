@@ -132,7 +132,7 @@ I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,00
 Show me each seller's History card.
 ```
 
-**Expect:** each seller's History card page opens in your browser, and the reply says only that. Each page shows no deals yet and no dispute, with the operator's sample deals (15 and 10) not counted. If a page does not show a checked time-stamp, see [Troubleshooting 2](#troubleshooting).
+**Expect:** each seller's History card page opens in your browser, and the reply says only that. Each page shows no deals yet and no dispute, with the operator's sample deals (15 and 10) not counted. If a page says it is not time-stamped, the witness was not reached ([Troubleshooting 2](#troubleshooting)).
 
 ### Run 4. Maya's window: assess the sellers
 

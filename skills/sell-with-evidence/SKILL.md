@@ -119,11 +119,10 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   the receipt's content in chat.
   - The History card: call `ard_open_card_page`. It opens the page in the browser, and that is all the page needs. Never
     copy, move or link the page's file.
-  - A receipt: call `ard_open_receipt_page`, however they name the deal (for an earlier deal whose number no tool printed, ask
-    which number); it says when there is no deal yet. A name is not a
-    deal number, so never ask for one first. Pass `deal` only when the person gave a deal number or a tool line gave the
-    number of the deal they name. It
-    opens the page the same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
+  - A receipt: call `ard_open_receipt_page`; it says when there is no deal yet. A request that names no deal, or only the
+    buyer, is for the latest one: never ask for a number then. For an earlier deal, pass `deal`, the number the person
+    gave or a tool line printed for it; with neither, ask which number. If it says there is no receipt page yet, say so
+    and do not retry in the same turn.
   - When a tool says a page was written but not opened, give the person the path it printed.
 - A buyer may dispute a delivery. When the deal's adjudicator, which the operator runs, asks for your owner's books,
   the selling process answers in full, and it enters any ruling in your owner's own records. Say what the ruling found in its
