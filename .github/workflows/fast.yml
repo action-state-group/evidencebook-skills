@@ -5,8 +5,8 @@
 # secrets; nothing here needs one (no model runs: the end-to-end report takes
 # the no-judge path). The suites over about five minutes (ard-demo, tau2-live)
 # and the vendored capsule-viewer drift check (viewer-drift, evidencebook-skills#500:
-# a viewer release is no PR's fault) are in tests.yml and run nightly and on main, not on pull requests
-# (asg-agent-team-ethan#409). Locally, `scripts/check.sh` runs this set and the
+# a viewer release is no PR's fault) are in tests.yml and run nightly and on main; on pull requests tests.yml runs
+# only their unit tests (asg-agent-team-ethan#409, evidencebook-skills#1032). Locally, `scripts/check.sh` runs this set and the
 # unit tests of tests.yml's jobs; `scripts/check.sh --full` adds their
 # end-to-end runs (evidencebook-skills#425).
 name: tests
@@ -226,11 +226,14 @@ jobs:
       # Last, so the two scripts above keep proving a fresh environment with only pyyaml and rfc8785 installed here.
       - name: requirements.txt for the sealed Result tests (jevals for the mock judge)
         run: pip install -r requirements.txt
-      - name: the sealed Result tests on this capsulectl, a skip failing the job (evidencebook-skills#851)
+      - name: the sealed Result and contract-validate tests on this capsulectl, a skip failing the job (evidencebook-skills#851, #1032)
         run: |
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
             python tests/run_no_skip.py tests.test_result_v0.SealedByCapsulectl tests.test_run_case_set_sealed.RegradesSealed \
-              tests.test_run_case_set_sealed.InformationalPackSealed
+              tests.test_run_case_set_sealed.InformationalPackSealed \
+              tests.test_evidence_contract.SchemaValid.test_capsulectl_contract_validate_accepts_every_compiled_contract \
+              tests.test_evidence_contract.SchemaValid.test_capsulectl_refuses_a_contract_with_a_status \
+              tests.test_live_pack.LiveFixtures.test_capsulectl_contract_validate_accepts_the_compiled_contracts
 
   obligations-report:
     # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh): tau2 conversations
@@ -305,7 +308,7 @@ jobs:
     # test reads the source store's report, runs `terms init --store` and `terms run --dry-run` over it and compares two
     # runs (tests/test_terms_studio.py V1ReplayStore). capsulectl is built from capsule-cli's and capsulectl-deal from
     # evidencebook's current main (evidencebook-skills#513); the script and its fixtures come from that same evidencebook
-    # checkout, and the three commits are printed. tests.yml does not run on pull requests, so this job is the PR's check.
+    # checkout, and the three commits are printed.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
