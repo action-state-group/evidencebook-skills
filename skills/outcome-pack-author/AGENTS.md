@@ -90,14 +90,18 @@ only as the field shape. Never put a profile name, date range or secret in the s
 
 Write the file where the person says, by default `packs/<pack_id>/pack-source.yaml` (compiled
 files then sit beside it in `compiled/`), and tell the person its `pack_id` in those words: the next steps
-take it. Tell the person about any placeholder you copied (`counterparty` is a marked placeholder, not a party). Show the criteria in plain words (each check's question and
+take it. Tell the person about any placeholder you copied, by what it means ("no other party is named"), not by its value. Leave out the settings they do not decide, such as the judge pin. Show the criteria in plain words (each check's question and
 each criterion's label and text, its tier, and which conversation facts or reference file it rests on) and say it is theirs to
 edit. Any count you give (checks, criteria) is the count in the file you wrote, not one from memory. Wait for their read-through; do not compile on silence.
 
-Check every draft and every later edit before it goes on:
+Check every draft and every later edit before it goes on. Run the check through
+`scripts/skill_action.py`, which seals its record (see "Every action seals a record"), never `validate` on
+its own:
 
 ```sh
-python3 scripts/pack_compile.py validate packs/NAME/pack-source.yaml
+python3 scripts/skill_action.py --profile BOOK --skill outcome-pack-author --action pack-validate \
+    --at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --input source=packs/NAME/pack-source.yaml \
+    -- python3 scripts/pack_compile.py validate packs/NAME/pack-source.yaml
 ```
 
 It prints `{"valid": bool, "issues": [...]}` with every issue. A failing validation stops everything
