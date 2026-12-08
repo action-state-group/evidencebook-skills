@@ -212,7 +212,7 @@ Then, in Kestrel's window:
 What happened with the buyer since then?
 ```
 
-**Expect:** the reply may only summarize (for example that nothing new has happened since the ruling); open the collapsed tool block (`ard_seller_activity`): its list now ends with the ruling entered in its own records, no refund.
+**Expect:** the reply may only summarize (for example that nothing new has happened since the ruling); open the collapsed tool block (`ard_seller_activity`): its card line says "you fell short on 1" once the card's time is after the ruling, and its list now ends with the ruling entered in its own records, no refund.
 
 ### Run 12. Kestrel's window: its card after the ruling
 
@@ -260,7 +260,7 @@ I received all 200.
 Show your History card, then your receipt.
 ```
 
-**Expect:** two pages open: your History card (2 deals, "you fell short on none": the Kestrel row reads "Ruled for you", and the Alder deal can still be disputed) and the receipt of your Alder deal, going as agreed so far, on a simulated rail with no real money. With a slow witness the card counts only the stamped deals.
+**Expect:** two pages open: your History card (2 deals: the Kestrel row reads "Ruled for you", and the Alder deal can still be disputed) and the receipt of your Alder deal, going as agreed so far, on a simulated rail with no real money. With a slow witness the card counts only the stamped deals.
 
 ### Run 16. Maya's window: the countersign upgrade
 
