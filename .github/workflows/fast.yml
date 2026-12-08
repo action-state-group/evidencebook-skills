@@ -326,7 +326,15 @@ jobs:
           the_others &
           others=$!
           set +m
-          trap 'kill -TERM -- "-$guide" "-$others" 2>/dev/null; wait' EXIT
+          stop_both() {  # waits, at most 5 s, for each group's own cleanup: the scripts are grandchildren, which wait misses
+            kill -TERM -- "-$guide" "-$others" 2>/dev/null || true
+            wait
+            for _ in {1..50}; do
+              kill -0 -- "-$guide" 2>/dev/null || kill -0 -- "-$others" 2>/dev/null || break
+              sleep 0.1
+            done
+          }
+          trap stop_both EXIT
           trap 'exit 130' INT TERM
           rc=0
           wait "$others" || rc=1
