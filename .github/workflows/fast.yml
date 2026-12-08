@@ -241,8 +241,8 @@ jobs:
     # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh): tau2 conversations
     # spread over the last ended month go into case books, run_case_set.py judges that month's cases with the
     # mock judge into one Result and page, and headless Chrome shows its finding rows; both cron skills and
-    # report.sh's judged path end to end on case books (tests/fresh_env.sh, tests/fresh_env_outcomes.sh, #833); then
-    # demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh --main). capsulectl and capsulectl-book
+    # report.sh's judged path end to end on case books (tests/fresh_env.sh, tests/fresh_env_outcomes.sh, #833); and,
+    # beside those three (#1072), demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh --main). capsulectl and capsulectl-book
     # are built from capsule-cli's and evidencebook's current main (evidencebook-skills#513), so a change to the
     # case-book format shows here first; the guide's own build also takes capsule-viewer's main (#1007).
     runs-on: ubuntu-latest
@@ -298,29 +298,45 @@ jobs:
           QUICKSTART_REF: ${{ github.sha }}
           QUICKSTART_REPO_URL: https://github.com/${{ github.repository }}
         run: |
-          set -m  # the guide gets its own process group, so it keeps INT and a cancelled step can end all of it
-          { GH_TOKEN=$GUIDE_GH_TOKEN bash tests/quickstart_guide.sh --main && rc=0 || rc=$?
-            echo "tests/quickstart_guide.sh --main took $SECONDS s"; exit "$rc"; } >"$RUNNER_TEMP/guide.out" 2>&1 &
+          the_guide() {
+            local token=$GUIDE_GH_TOKEN rc=0
+            unset GUIDE_GH_TOKEN  # nothing the guide starts inherits the token under this name
+            GH_TOKEN=$token bash tests/quickstart_guide.sh --main || rc=$?
+            echo "tests/quickstart_guide.sh --main took $SECONDS s"
+            return "$rc"
+          }
+          the_others() {
+            unset GUIDE_GH_TOKEN
+            export CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins"
+            local script started failed=()
+            for script in fresh_env_obligations fresh_env fresh_env_outcomes; do
+              echo "::group::tests/$script.sh"
+              started=$SECONDS
+              bash "tests/$script.sh" || failed+=("tests/$script.sh")
+              echo "::endgroup::"
+              echo "tests/$script.sh took $((SECONDS - started)) s"
+            done
+            if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; return 1; fi
+          }
+          # Each side gets its own process group and the step only waits, so a cancelled step ends both at once and
+          # each script's own cleanup runs.
+          set -m
+          the_guide >"$RUNNER_TEMP/guide.out" 2>&1 &
           guide=$!
+          the_others &
+          others=$!
           set +m
-          trap 'kill -TERM -- "-$guide" 2>/dev/null || true' EXIT
+          trap 'kill -TERM -- "-$guide" "-$others" 2>/dev/null; wait' EXIT
           trap 'exit 130' INT TERM
-          unset GUIDE_GH_TOKEN
-          export CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins"
-          failed=()
-          for script in fresh_env_obligations fresh_env fresh_env_outcomes; do
-            echo "::group::tests/$script.sh"
-            started=$SECONDS
-            bash "tests/$script.sh" || failed+=("tests/$script.sh")
-            echo "::endgroup::"
-            echo "tests/$script.sh took $((SECONDS - started)) s"
-          done
-          wait "$guide" || failed+=("tests/quickstart_guide.sh --main")
+          rc=0
+          wait "$others" || rc=1
+          wait "$guide" || { rc=1; echo "::error::failed: tests/quickstart_guide.sh --main"; }
+          trap - EXIT
           echo "::group::tests/quickstart_guide.sh --main"
           cat "$RUNNER_TEMP/guide.out"
           echo "::endgroup::"
           tail -n 1 "$RUNNER_TEMP/guide.out"
-          if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi
+          exit "$rc"
 
   terms-studio-v1:
     # The Terms Pack Studio on a real x-deal-v1 store (#958): evidencebook's studio-replay-v1.sh seeds ten trades, then the
