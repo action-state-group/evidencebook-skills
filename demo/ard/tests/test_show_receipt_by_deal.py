@@ -159,3 +159,11 @@ def test_a_seller_named_by_the_buyer_opens_that_sellers_deal_never_the_latest_an
     deals.remove(SECOND)
     assert ds.ard_open_receipt_page(seller="kestrel") == "No deal with Kestrel Print yet, so no receipt page."
     assert len(window) == 1
+
+
+def test_an_earlier_deal_with_no_number_is_asked_for_never_guessed(window):
+    out = ds.ard_open_receipt_page(earlier=True)
+    assert "say which deal by its number" in out.lower() and window == []
+    assert all(d.deal_id[5:13] in out for d in (FIRST, SECOND, THIRD)), out
+    assert ds.ard_open_receipt_page(seller="kestrel", earlier=True) == "There is no earlier deal, so no receipt page."
+    assert window == []
