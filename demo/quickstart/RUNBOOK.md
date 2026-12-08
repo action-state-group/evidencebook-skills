@@ -401,14 +401,16 @@ Start one of these coding agents, already installed and signed in to a model;
 this guide does not set one up:
 
 - **Goose Desktop:** open the app and start a new chat. If it asks you to
-  connect to a provider, do that first.
+  connect to a provider, do that first. Then, with the folder button under the
+  chat box, choose `~/outcome-report/evidencebook-skills`: Goose otherwise stays
+  in the folder it used last.
 - **Claude Code:** in a terminal, `cd ~/outcome-report/evidencebook-skills`,
   then `claude`.
 - **Codex:** in a terminal, `cd ~/outcome-report/evidencebook-skills`, then
   `codex`.
 
 Send it this. The sentence after `What should improve:` is an example: say what
-you want judged. The prompt names the folder, so Goose needs no folder chosen.
+you want judged.
 
 ```
 Follow skills/outcome-pack-author/SKILL.md in ~/outcome-report/evidencebook-skills and draft a new outcome pack.
