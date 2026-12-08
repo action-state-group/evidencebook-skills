@@ -52,6 +52,10 @@ else:
 '''
 
 
+STATEMENT = {"role": "airline support lead", "qualification": "ten years in airline support", "stated_by": "rater"}
+STATED_FLAGS = ("--rater-role", STATEMENT["role"], "--rater-qualification", STATEMENT["qualification"],
+                "--stated-by", STATEMENT["stated_by"])
+
 def pack(contract, digest, seed):
     """A two-clause pack built from the tau2 airline policy pack: same judge files, its own contract, digest
     and seed, so the test can judge two packs into one shelf."""
@@ -121,7 +125,7 @@ class WeeklyRun(unittest.TestCase):
         the entries as they are (a file written before ratings carried a time)."""
         path = self.tmp / f"ratings-{len(list(self.tmp.glob('ratings-*')))}.json"
         path.write_text(json.dumps([r if at is None else {"rated_at": at, **r} for r in ratings]))
-        return self.weekly(spec, "--ratings", str(path), "--rater-ref", "rater:1", out=out, code=code, **env)
+        return self.weekly(spec, "--ratings", str(path), "--rater-ref", "rater:1", *STATED_FLAGS, out=out, code=code, **env)
 
     def as_judged_before_850(self):
         """Every clause report on the shelf as a run before #850 sealed it: no reference_digests."""
@@ -447,6 +451,65 @@ class Weekly(WeeklyRun):
         self.seal_rating(rid, "met", "6" * 64, record_id=f"urn:evidencebook-skills:human-rating:x:{WEEK}")
         refused = self.resume("a", [], code=2)
         self.assertIn("two different sealed ratings", refused["evidence_unavailable"])
+
+    # -- who graded (#36) ----------------------------------------------------------------------------------------
+
+    def bare(self, spec, ratings, *args, code=0):
+        """Run the week given `ratings` with `args` only: no statement flags unless `args` has them."""
+        path = self.tmp / f"ratings-{len(list(self.tmp.glob('ratings-*')))}.json"
+        path.write_text(json.dumps([{"rated_at": RATED, **r} for r in ratings]))
+        return self.weekly(spec, "--ratings", str(path), *args, code=code)
+
+    def two_packets(self):
+        self.daily("a", OCT)
+        paused = self.weekly("a")
+        return paused, sorted(self.packets(paused))
+
+    def test_each_new_rating_seals_its_own_raters_statement(self):
+        _, (first, second) = self.two_packets()
+        other = {"role": "counsel", "qualification": "EU AI Act counsel", "stated_by": "designator"}
+        done = self.bare("a", [{"packet_id": first, "rating": "met"},
+                               {"packet_id": second, "rating": "met", "rater_ref": "rater:2", "rater": other}],
+                         "--rater-ref", "rater:1", *STATED_FLAGS)
+        sealed = {r["body"]["rater_ref"]: r["body"]["rater"] for r in self.own("human-rating/v1")}
+        self.assertEqual(sealed, {"rater:1": STATEMENT, "rater:2": other})
+        self.assertEqual(done["raters"], [{"rater_ref": "rater:1", "rater": STATEMENT, "ratings": 1},
+                                          {"rater_ref": "rater:2", "rater": other, "ratings": 1}])
+
+    def test_a_new_rating_without_a_usable_statement_seals_nothing(self):
+        _, (first, second) = self.two_packets()
+        before = len(self.shelf()["profile_book"])
+        one = {"packet_id": first, "rating": "met"}
+        for name, ratings, said in (
+                ("none", [one], "states no role and qualification"),
+                ("another rater's flags", [{**one, "rater_ref": "rater:2"}], "states no role and qualification"),
+                ("no role", [{**one, "rater": {"qualification": "q", "stated_by": "rater"}}], "exactly role"),
+                ("empty qualification", [{**one, "rater": {**STATEMENT, "qualification": ""}}], "non-empty"),
+                ("an id", [{**one, "rater": {**STATEMENT, "id": "x"}}], "exactly role"),
+                ("a licence number", [{**one, "rater": {**STATEMENT, "qualification": "licence 1234567"}}], "number"),
+                ("who stated it", [{**one, "rater": {**STATEMENT, "stated_by": "tool"}}], "stated_by"),
+                ("two statements", [{**one, "rater": STATEMENT},
+                                    {"packet_id": second, "rating": "met", "rater": {**STATEMENT, "role": "x"}}],
+                 "two different statements")):
+            with self.subTest(name):
+                flags = STATED_FLAGS if name == "another rater's flags" else ()
+                refused = self.bare("a", ratings, "--rater-ref", "rater:1", *flags, code=2)
+                self.assertIn(said, refused["evidence_unavailable"])
+                self.assertEqual(len(self.shelf()["profile_book"]), before)
+
+    def test_a_rating_sealed_with_no_statement_stands_beside_a_new_one(self):
+        paused, (first, second) = self.two_packets()
+        self.seal_rating(self.report_of(paused, first), "met", "4" * 64)
+        both = [{"packet_id": k, "rating": "met"} for k in (first, second)]
+        done = self.bare("a", both, "--rater-ref", "rater:1", *STATED_FLAGS)
+        self.assertEqual(len(self.own("human-rating/v1")), 2)
+        self.assertEqual(done["raters"], [{"rater_ref": "rater:1", "rater": STATEMENT, "ratings": 1},
+                                          {"rater_ref": "rater:1", "rater": None, "ratings": 1}])
+        sealed = len(self.shelf()["profile_book"])
+        self.bare("a", both, "--rater-ref", "rater:1")  # nothing new: no statement is needed
+        refused = self.bare("a", [{**both[1], "rater": {**STATEMENT, "role": "x"}}], "--rater-ref", "rater:1", code=2)
+        self.assertIn("a sealed rating is not replaced", refused["evidence_unavailable"])
+        self.assertEqual(len(self.shelf()["profile_book"]), sealed)
 
     def test_a_week_that_has_not_ended_is_refused_before_anything_is_read(self):
         refused = self.run_script("run_weekly.py", "a", "--date", "2999-01-06", "--out", str(self.tmp / "w"), code=2)

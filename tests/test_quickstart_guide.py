@@ -127,7 +127,7 @@ class GuideAndScript(unittest.TestCase):
 
     def test_the_guide_says_who_rates_and_where_the_qualification_is_stated(self):
         for words in ("**Who rates.**", "who the rater is, and why they are qualified, stays your responsibility", "In the quickstart demo the rater is a dedicated model session given the packets folder alone", "although a model session made them, and each sealed rating's `rater_ref` says `demo-model-session`", "**What they are given.**", "./eu-weekly/week-2025-W45-blind-packets",
-                      "**Where the rater's qualification is stated.**", "evidencebook-skills#36",
+                      "**Where the rater's qualification is stated.**", "as stated and never verified",
                       '"state": "rated"', "is a finding that the agent complies, or does not comply, with the EU AI Act",
                       "not a finding that any agent complies, or does not comply, with the EU AI Act",
                       "an example pack, not a supported one",
