@@ -117,6 +117,10 @@ A CAA record, if the zone has one, must allow `pki.goog` and `letsencrypt.org`. 
   Before approving, read the `resolve` job's summary: the commit, the capsulectl version and the capsule-cli, evidencebook and
   capsule-engine commits the image must contain. The run deploys nothing if the built image's record differs from them. A run that
   fails after deploying switches the seller off, or says in its log that it could not: section 8, step 6, says what to do.
+- The workflow `hosted-skew` (`.github/workflows/hosted-skew.yml`, scheduled each two hours, GitHub may start it late) runs that
+  check and, when it fails, opens or comments on the `ci-red` issue "hosted ARD sellers lag the capsulectl release or cannot be
+  checked". Guests are refused while the sellers are behind. After the redeploy, run the workflow (Actions, Run workflow, on main)
+  and close the issue once it passes: while the issue stays open, the next lag only adds a comment to it.
 - Redeploy after a release ships (`hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io` says whether
   the image is behind): run the workflow above, not `gcloud run deploy` by hand, which skips the record check and the drain that
   keeps two revisions from writing one book (state is in the bucket, so keys and base survive; guests' open deals continue
