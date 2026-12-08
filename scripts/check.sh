@@ -384,6 +384,27 @@ gobuild() {
   printf '%s\n' "$out"
 }
 
+# viewer_build REF: capsule-viewer's ts/ built at REF; prints its path. A copy of the checkout under src/, so that no
+# other job's `npm ci` in the checkout (ard_setup) changes it under a running test. .pinned is written after the build,
+# so a build stopped midway is made again.
+viewer_build() {
+  local src dir="$deps/src/capsule-viewer-built@$1"
+  src=$(checkout capsule-viewer "$1")
+  use_entry "src/${dir##*/}"
+  if [[ "$(cat "$dir/.pinned" 2>/dev/null)" != "$1" ]]; then
+    deps_lock
+    if [[ "$(cat "$dir/.pinned" 2>/dev/null)" != "$1" ]]; then
+      rm -rf "$dir"
+      cp -R "$src" "$dir"
+      rm -f "$dir/.pinned"
+      (cd "$dir/ts" && npm ci --no-audit --no-fund && npm run build) >&2
+      printf '%s\n' "$1" >"$dir/.pinned"
+    fi
+    deps_unlock
+  fi
+  printf '%s\n' "$dir/ts"
+}
+
 # plugins NAME=PATH...: a plugin root holding a copy of each PATH as NAME, as CI installs them; prints its path.
 plugins() {
   local d
@@ -711,7 +732,8 @@ job_report_grades() {
   py=$(venv "$(req_venv)" -r requirements.txt)
   CAPSULECTL="$ctl" CAPSULECTL_PLUGIN_ROOTS="$roots" PATH="$py/bin:$PATH" \
     python tests/run_no_skip.py tests.test_result_v0.SealedByCapsulectl tests.test_run_case_set_sealed.RegradesSealed \
-    tests.test_run_case_set_sealed.InformationalPackSealed \
+    tests.test_run_case_set_sealed.InformationalPackSealed tests.test_run_case_set_sealed.InformationalPageStepB \
+    tests.test_skill_action.AgainstCapsulectl \
     tests.test_evidence_contract.SchemaValid.test_capsulectl_contract_validate_accepts_every_compiled_contract \
     tests.test_evidence_contract.SchemaValid.test_capsulectl_refuses_a_contract_with_a_status \
     tests.test_live_pack.LiveFixtures.test_capsulectl_contract_validate_accepts_the_compiled_contracts
@@ -746,6 +768,9 @@ job_terms_studio_v1() {
   # the Studio on a real x-deal-v1 replay store (#958); a skip fails the job
   STUDIO_V1_EVIDENCEBOOK="$eb" CAPSULECTL="$ctl" CAPSULECTL_PLUGIN_ROOTS="$roots" PATH="$py/bin:$PATH" \
     python tests/run_no_skip.py tests.test_terms_studio.V1ReplayStore
+  # the Studio page drawn by capsule-viewer's main, as CI builds it (#1038)
+  CAPSULE_VIEWER="$(viewer_build "$(main_sha capsule-viewer)")" PATH="$py/bin:$PATH" \
+    python tests/run_no_skip.py tests.test_terms_studio_page.Page
 }
 
 # tau2_setup: the binaries tau2-live's two jobs use, built from capsule-cli's, evidencebook's and capsule-engine's main
