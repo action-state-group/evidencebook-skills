@@ -137,10 +137,11 @@ def test_in_marys_window_a_seller_named_opens_that_sellers_fetched_card_as_a_pag
     (tmp_path / HELD_FROM).write_text("0")  # a seed that finished
     monkeypatch.setattr(ds, "ROLE", "maya")
     monkeypatch.setattr(ds, "session", lambda: s)
-    monkeypatch.setattr(pages, "received_card_page", lambda *a, **k: made.append(a) or page)
+    monkeypatch.setattr(pages, "received_card_page", lambda *a, **k: made.append((a, k)) or page)
     out = ds.ard_open_card_page("Alder")
     # the card she fetched and checked, her own deals for the name, and the seed's sample count of a seller seeded here
-    assert made == [(s.maya, read, "alder", [deal], 15, ("Alder Print Co.", "ab" * 32))]  # and the listing she fetched it by (#813)
+    # and the listing she fetched it by (#813); not a hosted seller, so its held-from record still splits the counts
+    assert made == [((s.maya, read, "alder", [deal], 15, ("Alder Print Co.", "ab" * 32)), {"hosted": False})]
     assert out.startswith("Alder Print Co.'s History card page") and out.endswith(f": {page}")
 
 
@@ -152,9 +153,9 @@ def test_a_card_page_on_a_home_whose_seed_did_not_finish_is_given_no_sample_coun
     monkeypatch.setenv("ARD_HOME", str(tmp_path))  # no sample-held-from: the seed stopped before every sample was made
     monkeypatch.setattr(ds, "ROLE", "maya")
     monkeypatch.setattr(ds, "session", lambda: s)
-    monkeypatch.setattr(pages, "received_card_page", lambda *a, **k: made.append(a) or tmp_path / "p.html")
+    monkeypatch.setattr(pages, "received_card_page", lambda *a, **k: made.append((a, k)) or tmp_path / "p.html")
     ds.ard_open_card_page("alder")
-    assert made == [(s.maya, read, "alder", [], None, None)]
+    assert made == [((s.maya, read, "alder", [], None, None), {"hosted": False})]
 
 
 @pytest.mark.parametrize("zone, hosted_link, want", [(None, True, 15), ("YZhang.io.", True, 15), ("example.org", True, None),

@@ -744,16 +744,18 @@ def _samples_in_window(card, as_of: dict, n: int) -> bool:
         return False
     if window.get("all") is True:
         return True
-    months, first, anchor = window.get("months"), as_of.get("first_checkpoint_time"), _epoch(as_of.get("anchor_time"))
-    began = _epoch(first)
-    if not isinstance(months, int) or months <= 0 or began is None or anchor is None or card.get("since") != first[:7]:
+    months, first = window.get("months"), as_of.get("first_checkpoint_time")
+    try:  # whole UTC times only, as capsulectl writes them: a date alone or another offset is not one
+        began, end = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in (first, as_of.get("anchor_time")))
+    except (TypeError, ValueError):
         return False
-    end = datetime.fromtimestamp(anchor, timezone.utc)
+    if not isinstance(months, int) or months <= 0 or began > end or card.get("since") != first[:7]:
+        return False
     year, month = divmod(end.year * 12 + end.month - 1 - months, 12)
     if year < 1:
         return True
     start = end.replace(year=year, month=month + 1, day=min(end.day, calendar.monthrange(year, month + 1)[1]))
-    return start.timestamp() <= began
+    return start <= began
 
 
 def real_counts(card: dict, anchor_time, n: int, held_from: float) -> dict | None:
