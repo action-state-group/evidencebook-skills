@@ -38,7 +38,9 @@ REFUSAL = ("--hosted, but no hosted sellers were found: {}. Nothing was searched
            "open the windows without --hosted for the run on your own Mac.\n")
 
 
-@pytest.mark.parametrize("answer, why", [("none", "no records"), ("timeout", "the DNS lookup did not answer in 10 s")])
+@pytest.mark.parametrize("answer, why", [
+    ("empty", "no sellers were returned for _index._agents.zone.test (no network, or the records are not published)"),
+    ("timeout", "the DNS lookup did not answer in 10 s")])
 def test_run_hosted_with_no_hosted_sellers_says_only_that_before_the_stage_starts(stage_closed, monkeypatch, capsys, answer, why):
     lookups = []
 
@@ -46,16 +48,18 @@ def test_run_hosted_with_no_hosted_sellers_says_only_that_before_the_stage_start
         lookups.append(cmd)
         if answer == "timeout":
             raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
-        return SimpleNamespace(stdout=json.dumps({"error": "no records"}))
+        return SimpleNamespace(stdout=json.dumps({"agents": []}))
     monkeypatch.setattr(dnsaid, "discover", REAL_DISCOVER)
     monkeypatch.delenv("ARD_DNSAID", raising=False)
+    monkeypatch.setenv("ARD_DNSAID_DOMAIN", "zone.test")
     monkeypatch.setattr(dnsaid.subprocess, "run", run)
     # a taken stage port is never reached, so it is never what the person is told first
     monkeypatch.setattr(demo.stage, "Stage", lambda home: pytest.fail("the stage was started"))
 
     assert demo.main(["run", "--hosted"]) == 2
 
-    assert capsys.readouterr().out == REFUSAL.format(why)
+    said = capsys.readouterr()
+    assert (said.out, said.err) == (REFUSAL.format(why), "")
     assert len(lookups) == 1  # at most one timeout to wait for
 
 
