@@ -397,9 +397,18 @@ with `skills/outcome-pack-author`, and judge them with it. Skip this to stay
 with the two shipped packs. It uses the `tau2` profile and the 50 airline
 conversations booked in steps 6 and 7.
 
-Open your coding agent (Goose Desktop, Claude Code or Codex) on the folder
-`~/outcome-report/evidencebook-skills` and send it this. The sentence after
-`What should improve:` is an example: say what you want judged.
+Start one of these coding agents, already installed and signed in to a model;
+this guide does not set one up:
+
+- **Goose Desktop:** open the app and start a new chat. If it asks you to
+  connect to a provider, do that first.
+- **Claude Code:** in a terminal, `cd ~/outcome-report/evidencebook-skills`,
+  then `claude`.
+- **Codex:** in a terminal, `cd ~/outcome-report/evidencebook-skills`, then
+  `codex`.
+
+Send it this. The sentence after `What should improve:` is an example: say what
+you want judged. The prompt names the folder, so Goose needs no folder chosen.
 
 ```
 Follow skills/outcome-pack-author/SKILL.md in ~/outcome-report/evidencebook-skills and draft a new outcome pack.
