@@ -495,7 +495,7 @@ class Weekly(WeeklyRun):
                 ("no role", [{**one, "rater": {"qualification": "q", "stated_by": "rater"}}], "exactly role"),
                 ("empty qualification", [{**one, "rater": {**STATEMENT, "qualification": ""}}], "non-empty"),
                 ("an id", [{**one, "rater": {**STATEMENT, "id": "x"}}], "exactly role"),
-                ("a licence number", [{**one, "rater": {**STATEMENT, "qualification": "licence 1234567"}}], "number"),
+                ("an email", [{**one, "rater": {**STATEMENT, "qualification": "lead, a@example.org"}}], "email"),
                 ("who stated it", [{**one, "rater": {**STATEMENT, "stated_by": "tool"}}], "stated_by")):
             with self.subTest(name):
                 flags = STATED_FLAGS if name == "another rater's flags" else ()
