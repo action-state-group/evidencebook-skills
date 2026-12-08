@@ -500,7 +500,8 @@ class Weekly(WeeklyRun):
     def test_a_rating_sealed_with_no_statement_stands_beside_a_new_one(self):
         paused, (first, second) = self.two_packets()
         self.seal_rating(self.report_of(paused, first), "met", "4" * 64)
-        both = [{"packet_id": k, "rating": "met"} for k in (first, second)]
+        both = [{"packet_id": first, "rating": "met", "rated_at": "2026-11-01T23:59:59Z"},
+                {"packet_id": second, "rating": "met"}]
         done = self.bare("a", both, "--rater-ref", "rater:1", *STATED_FLAGS)
         self.assertEqual(len(self.own("human-rating/v1")), 2)
         self.assertEqual(done["raters"], [{"rater_ref": "rater:1", "rater": STATEMENT, "ratings": 1},
