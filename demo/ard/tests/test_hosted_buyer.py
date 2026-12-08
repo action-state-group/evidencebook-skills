@@ -449,7 +449,7 @@ def test_a_buyer_on_another_capsulectl_than_the_hosted_seller_is_told_before_any
     text = buyer.hosted_problem(tmp_path, maya, "kestrel")
     assert "not the same build" in text and "Nothing was sent and nothing was paid" in text and "Either side may need updating" in text and "install the release" in text
     # #701 review (u276): the line promises no update nothing checks
-    assert "the demo seller needs updating, and nothing you do here changes that." in text and "try again later" not in text
+    assert "the demo sellers need updating, and nothing you do here changes that." in text and "try again later" not in text
     # #1037: how long it lasts and whom to tell
     assert "there is no set time" in text and "https://github.com/action-state-group/evidencebook-skills/issues/new" in text
     assert "capsulectl" not in text and "af2a845" not in text and "af2a845" in logged[0] and "3d22026" in logged[0]  # no tool name or ids in a person's line
