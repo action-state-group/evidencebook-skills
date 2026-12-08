@@ -32,9 +32,12 @@ the same way.
   three yes/no checks answered from the messages sealed in each agent task
   record, no model. They show that each record has its request, a result for every action and a
   final reply, not that the task went well. A record that is missing or cannot be read is "cannot tell", not "no", and a
-  task that made no tool call does not apply. The ARD demo's two admission packs, the buyer's
-  and the sellers', are not Terms Packs to adopt: they are demo packs with placeholder numbers, at
-  [`packs/ard-demo-buyer/`](packs/ard-demo-buyer/) and [`packs/ard-demo-seller/`](packs/ard-demo-seller/).
+  task that made no tool call does not apply. The ARD demo's packs hold placeholder
+  values and are not Terms Packs to adopt: its two admission packs, the buyer's
+  [`packs/ard-demo-buyer/`](packs/ard-demo-buyer/) and the sellers'
+  [`packs/ard-demo-seller/`](packs/ard-demo-seller/), and its deal terms pack,
+  [`packs/ard-demo-deal-terms/`](packs/ard-demo-deal-terms/). Each demo offer names the
+  deal terms pack; the demo does not evaluate it.
 - [`packs/`](packs/) — Terms Packs (packs), each with its source and compiled files together and
   listed, with its digest and its `supported` or `example` label, in
   [`packs/catalog.json`](packs/catalog.json) (`scripts/check_catalog.py` checks it in CI). Each pack's hand-editable
