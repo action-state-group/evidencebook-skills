@@ -105,9 +105,10 @@ hosted_changed() {
 
 # light_select: for --light, what the change touches. The changed files are those that differ from the merge base with
 # origin/main, uncommitted and untracked (not ignored) ones included; without a base nothing can be selected, so the run
-# stops. A test is touched when it changed, or when it is test_<name>.py or test_<name>_<ext>.py for a changed
-# <name>.<ext> ('-' read as '_'), <name> as written or lowercased. A test's name matches case included, also on a
-# file system that ignores case (#1042). The hosted and tau2-live suites are small and run whole for any change under them.
+# stops. A test is touched when it changed, or, for a changed <name>.<ext> ('-' read as '_'), when it is test_<name>.py
+# (<name> as written or lowercased) or test_<name>_<ext>.py (as written only). A test's name matches case included,
+# also on a file system that ignores case (#1042). The hosted and tau2-live suites are small and run whole for any
+# change under them.
 light_select() {
   # The demo's tests' directory as a variable, for the same reason as in job_tau2_live.
   local base list f name stem t d=demo/ard/tests
