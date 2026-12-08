@@ -132,7 +132,7 @@ I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,00
 Show me each seller's History card.
 ```
 
-**Expect:** in the tool's lines, Alder and Kestrel each show no deals yet, plus the operator's sample deals (15 and 10, not counted), and no disputes, and each seller's History card page opens in your browser. If the cards say they are not time-stamped, the witness was not reached ([Troubleshooting 2](#troubleshooting)).
+**Expect:** each seller's History card page opens in your browser, and the reply says only that. Each page shows no deals yet, with the operator's sample deals (15 and 10) not counted, and no disputes. If a page says it is not time-stamped, the witness was not reached ([Troubleshooting 2](#troubleshooting)).
 
 ### Run 4. Maya's window: assess the sellers
 
@@ -236,7 +236,7 @@ Then, in Maya's window:
 Order 200 more badges. Show me each seller's History card again, then assess both.
 ```
 
-**Expect:** both History card pages open; "NO" for Kestrel (you hold a ruling against it) and "GO" for Alder; Kestrel's History card line ends with "Disputes received from other parties, across all counted deals: 1 (1 ruled against Kestrel Print).", the words its card page uses (Alder's card, with no real deal and no dispute, keeps its "and no disputes" ending).
+**Expect:** both History card pages open (Kestrel's shows the dispute ruled against it), then "NO" for Kestrel (you hold a ruling against it) and "GO" for Alder.
 
 ### Run 14. Maya's window: buy from Alder and say you received it
 

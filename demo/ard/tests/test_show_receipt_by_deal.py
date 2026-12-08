@@ -18,7 +18,7 @@ THIRD = types.SimpleNamespace(deal_id="deal-c139be6c00000003", seller="alder")
 
 @pytest.fixture
 def window(monkeypatch):
-    """The buyer's window with the page's collaborators stood in for: (deal, seller's label) for each page written."""
+    """The buyer's window with the page's collaborators stood in for: the deal of each page written."""
     import pages
     deals = [FIRST, SECOND, THIRD]
     p = types.SimpleNamespace(log=lambda *a: None, report=lambda d: {})
@@ -29,10 +29,8 @@ def window(monkeypatch):
     monkeypatch.setattr(ds, "_rail_name", lambda: "fake")
     monkeypatch.setitem(ds.SELLERS, "alder", {**ds.SELLERS.get("alder", {}), "label": "Alder Print Co."})
     monkeypatch.setitem(ds.SELLERS, "kestrel", {**ds.SELLERS.get("kestrel", {}), "label": "Kestrel Print"})
-    monkeypatch.setattr(receipt, "receipt_page", lambda p, name, deal_id, **kw: shown.append([deal_id]) or "page.html")
+    monkeypatch.setattr(receipt, "receipt_page", lambda p, name, deal_id, **kw: shown.append(deal_id) or "page.html")
     monkeypatch.setattr(pages, "open_page", lambda path: True)
-    monkeypatch.setattr(ds.screens, "ruled_for_buyer", lambda rep, label, rec: shown[-1].append(label) or [])
-    monkeypatch.setattr(ds.flow, "delivery_record", lambda *a: None)  # the fake party has no folder to read it from
     return shown
 
 
@@ -54,8 +52,7 @@ def test_the_receipt_page_carries_the_shown_deals_own_guest_flag(window, monkeyp
 def test_no_number_opens_the_latest_deals_page_and_a_number_that_deals(window):
     for said in ("", "  ", "71ccc0ff", " DEAL-C139 ", "deal-71ccc0ff00000002"):
         assert ds.ard_open_receipt_page(said) == "Your receipt page opened in the browser."
-    assert window == [[THIRD.deal_id, "Alder Print Co."]] * 2 + [[SECOND.deal_id, "Kestrel Print"],
-                      [THIRD.deal_id, "Alder Print Co."], [SECOND.deal_id, "Kestrel Print"]]
+    assert window == [THIRD.deal_id] * 2 + [SECOND.deal_id, THIRD.deal_id, SECOND.deal_id]
 
 
 @pytest.mark.parametrize("said", ["deadbeef", "99", "deal 99", "deal-99", "deal-", "71ccc09d please", "zz"])
@@ -131,7 +128,6 @@ def test_the_receipt_page_tool_names_no_one_in_mayas_window_and_keeps_a_sellers_
     monkeypatch.setattr(ds, "_real", lambda: False)
     p = types.SimpleNamespace(log=lambda *a: None, report=lambda d: {})
     monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(latest=lambda key=None: None, deals=[]))
-    monkeypatch.setattr(ds.screens, "ruled_for_buyer", lambda *a: [])
     monkeypatch.setattr(ds, "ROLE", "maya")
     monkeypatch.setattr(ds, "_own_deal", lambda: (p, "Maya", None))
     assert ds.ard_open_receipt_page() == "No deal yet, so no receipt page."
@@ -159,7 +155,7 @@ def test_a_seller_named_by_the_buyer_opens_that_sellers_deal_never_the_latest_an
     latest = lambda key=None: next((d for d in reversed(deals) if key in (None, d.seller)), None)
     monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(latest=latest, deals=deals))
     assert ds.ard_open_receipt_page(seller="kestrel") == "Your receipt page opened in the browser."
-    assert window == [[SECOND.deal_id, "Kestrel Print"]]
+    assert window == [SECOND.deal_id]
     deals.remove(SECOND)
     assert ds.ard_open_receipt_page(seller="kestrel") == "No deal with Kestrel Print yet, so no receipt page."
     assert len(window) == 1

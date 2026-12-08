@@ -546,61 +546,6 @@ def test_the_limit_tool_never_offers_a_limit_on_its_own():
     assert "Never propose a new or higher limit yourself, after a held order included" in doc
 
 
-def test_maya_s_receipt_page_answer_says_the_ruling_the_page_shows(tmp_path, monkeypatch):
-    """#411's hand run: after "Open your receipt as a page." on her ruled Kestrel deal, Maya said the update did not say
-    how the adjudicator ruled. The answer now carries the ruling, as her card does (screens.ruled_for_buyer)."""
-    import types
-
-    import buyer
-    import desktop_server as ds
-    import flow
-    import pages
-    import receipt
-
-    deal = buyer.Deal("deal-0123456789abcdef", "kestrel", "k", 1000, "o", "fake", "maya")
-    ruled = {"rows": [{"id": "delivered", "status": "ruled", "ruling": {"value": "not_met", "against": "seller"}}]}
-    seen = [{"type": flow.DELIVERED_SEEN, "statement": {"deal_id": deal.deal_id, "observed": "partial:badges_150_of_200"}}]
-    p = types.SimpleNamespace(report=lambda deal_id: {"report": ruled}, log=lambda line: None, dir=tmp_path,
-                              notes=lambda kind="": [n for n in seen if n["type"] == kind])
-    monkeypatch.setattr(ds, "ROLE", "maya")
-    monkeypatch.setattr(ds, "_own_deal", lambda: (p, "Maya", deal.deal_id))
-    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(latest=lambda: deal, deals=[], log=[]))
-    monkeypatch.setattr(ds, "_session", None)
-    monkeypatch.setattr(receipt, "receipt_page", lambda *a, **k: tmp_path / "page.html")
-    monkeypatch.setattr(pages, "open_page", lambda path: True)
-    out = ds.ard_open_receipt_page()
-    assert out.endswith("deal 01234567: The adjudicator ruled for you on Kestrel Print's own signed delivery record (150 "
-                        "of 200 badges delivered). No refund: this deal was agreed as not refundable."), out
-
-
-def test_a_report_that_fails_after_the_page_opened_says_no_ruling_and_no_error(tmp_path, monkeypatch):
-    """Codex on #415: the page opened, then the report for the ruling line failed. The answer still says the page
-    opened, names no ruling and no raw error, and the error goes to the party log."""
-    import types
-
-    import buyer
-    import desktop_server as ds
-    import pages
-    import party as pt
-    import receipt
-
-    deal = buyer.Deal("deal-0123456789abcdef", "kestrel", "k", 1000, "o", "fake", "maya")
-    logged = []
-
-    def report(deal_id):
-        raise pt.Refused("capsulectl: {\"error\": \"busy\"}")
-    p = types.SimpleNamespace(report=report, log=logged.append)
-    monkeypatch.setattr(ds, "ROLE", "maya")
-    monkeypatch.setattr(ds, "_own_deal", lambda: (p, "Maya", deal.deal_id))
-    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(latest=lambda: deal, deals=[], log=[]))
-    monkeypatch.setattr(ds, "_session", None)
-    monkeypatch.setattr(receipt, "receipt_page", lambda *a, **k: tmp_path / "page.html")
-    monkeypatch.setattr(pages, "open_page", lambda path: True)
-    out = ds.ard_open_receipt_page()
-    assert "Your receipt page opened in the browser" in out and "Maya" not in out and "REFUSED" not in out
-    assert "Ruled" not in out and "busy" not in out and any("busy" in line for line in logged)
-
-
 def test_a_second_limit_that_cannot_be_saved_still_says_what_stands(monkeypatch):
     """Codex's round 1 on #562: the per-order yes is sealed, the 7-day seal fails: the person is told which limit stands."""
     import threading

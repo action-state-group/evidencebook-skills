@@ -194,7 +194,7 @@ def countersign_line(cs: dict | Exception | None, name: str, counterparty: str) 
         k, n = cs.get("through_step"), cs.get("steps")
         line = (f"Countersigned by {cs.get('signer') or 'a countersigner'}"
                 + (f" at {screens.local_time(at, date=True)}" if at else "")
-                + f", as capsulectl reports. It signed "
+                + ". It signed "
                 # "all 3 of your records" when it reaches the whole book; a partial reach keeps its range (Sherlock2, #674)
                 + (f"all {n} of" if k == n else f"the first {k} of {n} of")
                 + f" {whose(name)} records of this deal: their fingerprints and times, and {whose(name)} payments' amounts, fees, "

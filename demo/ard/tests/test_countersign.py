@@ -64,7 +64,7 @@ def test_countersigned_in_sherlock2s_words():
     # the line gives the local time: 18:46Z is already the next day east of UTC+5
     day = datetime.fromisoformat(COUNTERSIGNED["recomputed_at"].replace("Z", "+00:00")).astimezone().date()
     assert line.startswith(f"Countersigned by the demo's countersigner at {day.isoformat()} ")
-    assert line.endswith(", as capsulectl reports. It signed all 4 of Maya's records of this deal: their fingerprints "
+    assert line.endswith(". It signed all 4 of Maya's records of this deal: their fingerprints "
                          "and times, and Maya's payments' amounts, fees, references and status. It does "
                          "not cover Alder Print Co.'s records. In this demo the operator runs it and every party, "
                          "so it is not independent of them.")

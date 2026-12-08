@@ -231,7 +231,7 @@ def test_a_sellers_countersign_lines_say_your_book(monkeypatch, finding):
 
 def test_a_sellers_ruling_lines_and_help_line_say_none_of_the_words():
     # the lines a seller's window shows for a ruled deal (the buyer-side lines that name the seller to Maya,
-    # screens.ruled_for_buyer, are not drawn there) and the one line for a question no tool answers
+    # the buyer's lines, are not drawn there) and the one line for a question no tool answers
     report = {"rows": [{"id": "delivered", "status": "ruled", "ruling": {"value": "not_met", "against": "seller"}}]}
     lines = [*screens.ruled_for_seller(report, "2026-11-29T09:00:00Z", None), screens.SELLER_HELP]
     assert any("ruled against you" in x for x in lines) and "your" in screens.SELLER_HELP
