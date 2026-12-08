@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # The suites over about five minutes: the ARD demo end to end and the live tau2
 # demo, and the vendored capsule-viewer drift check (viewer-drift, #500). They
-# run nightly, on a push to main that changes their inputs, and by hand (workflow_dispatch, also on a branch), never on pull requests
-# (asg-agent-team-ethan#409): fast.yml is the pull request set. Before a push,
-# `scripts/check.sh` runs these jobs' unit tests, and `scripts/check.sh --full`
-# their end-to-end runs too (evidencebook-skills#425). The file keeps its
+# run nightly, on a push to main that changes their inputs, and by hand (workflow_dispatch, also on a branch)
+# (asg-agent-team-ethan#409). A pull request runs only ard-demo's and tau2-live's unit tests, which the light local
+# check no longer runs in full (evidencebook-skills#1032); the end-to-end steps and viewer-drift are skipped there.
+# `scripts/check.sh --full` runs all of it locally (evidencebook-skills#425). The file keeps its
 # name so the pinned refs below stay where open branches edit them. Nothing
 # here needs a secret (no model runs).
 name: heavy tests
 on:
+  pull_request:
   schedule:
     - cron: "30 7 * * *"
   push:
@@ -26,7 +27,7 @@ on:
 permissions:
   contents: read
 # A run on main or a nightly is never cancelled or replaced (each gets its own
-# group); a pull_request run, should one be added, keeps one per ref.
+# group); a pull_request run keeps one per ref.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -76,7 +77,7 @@ jobs:
     strategy:
       fail-fast: false  # each leg reports on its own: a slow hosted witness never cancels the local leg
       matrix:
-        witness: ${{ fromJSON(github.event_name == 'push' && '["local"]' || '["local", "hosted"]') }}
+        witness: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request') && '["local"]' || '["local", "hosted"]') }}
     permissions:
       contents: read
       issues: write  # the hosted leg reports a failed end-to-end test to its ci-red issue
@@ -167,9 +168,9 @@ jobs:
         run: |
           ARD_EVIDENCEBOOK="$GITHUB_WORKSPACE/.deps/evidencebook" CAPSULE_ENGINE="$RUNNER_TEMP/bin/capsule-engine" \
             CAPSULECTL_DEAL="$RUNNER_TEMP/bin/capsulectl-deal" \
-            python -m pytest -q --durations=20 -n 4 --dist loadfile demo/ard/tests --ignore demo/ard/tests/test_e2e.py
+            python -m pytest -q -rs --durations=20 -n 4 --dist loadfile demo/ard/tests --ignore demo/ard/tests/test_e2e.py
       - name: the local witness's source and start script, the run's capsule-anchor commit (local leg)
-        if: matrix.witness == 'local'
+        if: matrix.witness == 'local' && github.event_name != 'pull_request'
         uses: actions/checkout@v4
         with:
           repository: action-state-group/capsule-anchor
@@ -178,7 +179,7 @@ jobs:
           persist-credentials: false
       - name: the witness this job starts (local leg)
         id: witness
-        if: matrix.witness == 'local'
+        if: matrix.witness == 'local' && github.event_name != 'pull_request'
         # BLOCK=true: the hosted witness's names resolve to this host for the rest of the job, so a call that still
         # reaches for it fails the run instead of loading it. start.sh installs SRC into a new venv of its own and checks
         # /health; PIP_NO_CACHE_DIR: nothing a cache holds stands in for what the index serves today (#892).
@@ -188,7 +189,7 @@ jobs:
             bash .deps/capsule-anchor/ci/local-witness/start.sh
           echo "- local witness: capsule-anchor \`$CAPSULE_ANCHOR_SHA\`, answered /health" >> "$GITHUB_STEP_SUMMARY"
       - name: both deals end to end (the local witness)
-        if: matrix.witness == 'local'
+        if: matrix.witness == 'local' && github.event_name != 'pull_request'
         env:
           ARD_E2E_WITNESS_URL: ${{ steps.witness.outputs.url }}
           ARD_E2E_WITNESS_KEY: ${{ steps.witness.outputs.public-key }}
@@ -298,11 +299,13 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: unit tests
         working-directory: demo/tau2-live
-        run: uv run --group dev pytest -q tests
+        run: uv run --group dev pytest -q -rs tests
       - name: a scripted case, end to end
+        if: github.event_name != 'pull_request'
         working-directory: demo/tau2-live
         run: CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" uv run python tests/e2e_scripted.py "$RUNNER_TEMP/tau2-live"
       - name: the range report on the ended-window fixture
+        if: github.event_name != 'pull_request'
         working-directory: demo/tau2-live
         run: CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" python3 tests/e2e_range.py "$RUNNER_TEMP/tau2-range"
 
@@ -310,6 +313,7 @@ jobs:
     # The demo's vendored capsule-viewer History script against capsule-viewer's newest ts/v* release
     # (evidencebook-skills#316). Here, not in fast.yml, so a viewer release never reddens a pull request
     # (#500); a red run on main or a nightly opens the ci-red issue below.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

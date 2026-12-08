@@ -1,2 +1,10 @@
-scripts/check.sh
+# The documented pre-push check (evidencebook-skills#1032): syntax of changed files, contracts, neutrality and the tests
+# the change touches. What it drops runs on every pull request:
+#   fast.yml: unit, hosted-unit, hosted-image (for a change under demo/ard), admission-engine, live-engine,
+#             report-grades, obligations-report, terms-studio-v1
+#   tests.yml: ard-demo (local witness; unit tests), tau2-live (unit tests)
+#   contracts.yml: add-only (for a change under contracts/); neutrality.yml: neutrality
+# Local only: the four-process Goose.app test (no CI runner has Goose.app); --light runs it when its inputs change.
+scripts/check.sh --light
+# Every job, the end-to-end runs and viewer-drift included.
 scripts/check.sh --full
