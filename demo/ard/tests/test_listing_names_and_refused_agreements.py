@@ -141,7 +141,7 @@ def test_after_a_reopen_only_an_agreement_her_book_accepted_counts(books, monkey
     monkeypatch.setattr(link, "send_json", lambda *a: None)
     monkeypatch.setattr(link, "send", lambda *a: None)
     monkeypatch.setattr(link, "wait", lambda *a: file)
-    chosen = types.SimpleNamespace(decision=flow.seller_decision(1000))
+    chosen = types.SimpleNamespace(decision=flow.sample_buyer_decision(1000))
     if answer == "agreement":
         buyer.send_deal(home, maya, deal, chosen, lambda *_: None)
     else:
@@ -190,6 +190,16 @@ def test_the_terminal_demo_prints_no_pick_line_above_a_refused_hosted_deal(tmp_p
     assert said == "REFUSED: This demo seller takes no more deals from you\n", said
 
 
+def _seller_agent(seller, monkeypatch):
+    """A seller's agent on ``seller``'s book, and what it hands to the buyer."""
+    handed = []
+    monkeypatch.setattr(flow.wire, "hand_to_buyer", lambda *a: handed.append(a))
+    agent = flow.SellerAgent.__new__(flow.SellerAgent)
+    agent.home, agent.name, agent.party = seller.dir.parent, "kestrel", seller
+    agent.say, agent.buyer_of = lambda line: None, lambda deal_id: "maya"
+    return agent, handed
+
+
 @NEEDS_CTL
 @pytest.mark.parametrize("price", [1000, 2000])  # the two listed prices (catalog.yaml)
 def test_a_seller_taking_an_offer_seals_an_admit_under_the_demo_seller_pack(books, monkeypatch, price):
@@ -197,11 +207,7 @@ def test_a_seller_taking_an_offer_seals_an_admit_under_the_demo_seller_pack(book
     _, maya, seller, named = books
     digest = hashlib.sha256(flow.SELLER_PACK.read_bytes()).hexdigest()
     assert flow.seller_decision(price)["pack"] == {"id": "demo/ard_seller_admission/1.0.0", "digest": digest}
-    handed = []
-    monkeypatch.setattr(flow.wire, "hand_to_buyer", lambda *a: handed.append(a))
-    agent = flow.SellerAgent.__new__(flow.SellerAgent)
-    agent.home, agent.name, agent.party = seller.dir.parent, "kestrel", seller
-    agent.say, agent.buyer_of = lambda line: None, lambda deal_id: "maya"
+    agent, handed = _seller_agent(seller, monkeypatch)
     offer = maya.offer(seller.key_id, "200 badges", price, "1" * 64, named)
     agent._take_offer(offer["deal_id"], Path(offer["file"]), seller, price)
     book = sqlite3.connect(seller.dir / "deal" / "deal.db")  # no verb prints an admit record
@@ -219,3 +225,18 @@ def test_an_offer_above_the_seller_packs_tier_is_not_admitted():
     under, over = flow.seller_decision(9_999_999), flow.seller_decision(10_000_000)  # the ceiling is 10,000 sat
     assert (under["verdict"], under["admits_deal"]) == ("GO", True)
     assert (over["verdict"], over["admits_deal"]) == ("LIMIT", False)
+
+
+@NEEDS_CTL
+def test_a_seller_offered_more_than_its_pack_admits_seals_no_admit_and_sends_no_agreement(books, monkeypatch):
+    _, maya, seller, named = books
+    agent, handed = _seller_agent(seller, monkeypatch)
+    offer = maya.offer(seller.key_id, "200 badges", 10_000_000, "1" * 64, named)
+    with pytest.raises(pt.Refused):
+        agent._take_offer(offer["deal_id"], Path(offer["file"]), seller, 10_000_000)
+    book = sqlite3.connect(seller.dir / "deal" / "deal.db")
+    try:
+        assert book.execute("SELECT count(*) FROM deal_v1_admits").fetchone() == (0,)
+    finally:
+        book.close()
+    assert not handed
