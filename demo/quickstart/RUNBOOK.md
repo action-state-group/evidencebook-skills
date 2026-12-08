@@ -147,6 +147,18 @@ byte for byte, which is what the second command checks. After an edit it
 prints the changed files instead: that is the whole edit-and-rerun loop. The
 judge below reads `compiled/compiled.json`.
 
+To judge the same conversations against rules of your own instead, use the
+[`outcome-pack-author`](../../skills/outcome-pack-author/SKILL.md) skill rather
+than copying this file by hand. Give your agent this checkout and that skill, say
+what should improve and for whom, and name where the runs are recorded (here, the
+`tau2` profile's case shelf). The agent drafts `packs/<pack_id>/pack-source.yaml`,
+shows you each criterion in plain words and waits for your read-through, then
+validates and compiles it, writes its Evidence Contract, and judges it with
+`run_case_set.py` as in step 8 (with its own `--out`), sealing a `skill-action/v1`
+record of each of those actions in the book. Every judged criterion must be
+decidable from the conversation and the policy text alone, the only evidence the
+judge is given. Never edit the compiled files: edit the source and compile again.
+
 ## 4. The EU AI Act obligations pack, as shipped
 
 The second pack checks the same conversations against the EU AI Act
