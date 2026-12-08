@@ -1766,7 +1766,10 @@ def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
 def ard_open_receipt_page(deal: str = "") -> None:
     """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
     page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
-    tool for every request for a receipt, in any words, whether or not they say "page" or "browser". With no `deal` it is the latest deal; `deal` is the deal number the receipt prints (for example 71ccc09d). A number
+    tool for every request for a receipt, in any words, whether or not they say "page" or "browser", and however they
+    name the deal ("my receipt", "the receipt for the deal with Maya"): a person's or a shop's name is not a deal number,
+    so never ask for a number before calling. Leave `deal` out unless they gave a number or a tool line gave the number of
+    the deal they name. With no `deal` it is the latest deal; `deal` is the deal number the receipt prints (for example 71ccc09d). A number
     that matches none of this window's deals, or more than one, opens no page and names the deals it has; pass only a
     number the person gave or a tool printed, never a guess. The page opens in the browser, so say that and nothing more about
     it: never copy or link the file, and give its path only when the tool says it was written, not opened."""
@@ -1879,8 +1882,8 @@ def ard_open_card_page(seller: str = "") -> None:  # noqa: F811 -- one tool per 
     ask for (both sellers' cards: once with "alder", once with "kestrel"). Answer with this tool's line only: assess
     only when the person's message asks for it, and repeat no assessment. Showing a card again opens the one already
     checked: call ard_show_history first only when no card has been fetched yet, when they ask for the cards fresh, or
-    when the same message goes on to assess or order again (a fetch clears the assessment and the pick), and say its
-    lines too. Also call it when this tool says the card has not been fetched and checked yet, then this tool once more.
+    when the same message goes on to assess or order again (a fetch clears the assessment and the pick); do not repeat
+    its lines in your reply. Also call it when this tool says the card has not been fetched and checked yet, then this tool once more.
     Call ard_show_history at most once in one answer. If this tool still refuses, make no further call for that card in
     that answer and say only "That card's page can't be opened right now." (Sherlock2's words), naming no tool; the
     other card they asked for is still opened. Any other refusal is said as the tool gives it. The page opens in the

@@ -45,6 +45,7 @@ SELLER_PROMPT = ("Call ard_seller_activity to show me what has happened, and my 
                  "lines give it, and the card's counts come next, or that the card does not show them. " + wording.CARD_COUNTS_WORDS
                  + " When a tool's line gives my History card with the time it is as of, your reply says that time, "
                  "and when a tool's line says the card does not count a ruling yet, it says that before any count. "
+                 "After a page tool's line, say only that the page opened or where it was written, never what that line does not include. "
                  "In every reply of this session, never type any of "
                  "the tools' lines yourself, not in a code block and not quoted (the card's counts are the one exception): write at most two plain sentences of your own in the whole reply (never three), each of at most 25 words, no list, no bold "
                  "and no heading, never say what kind of run this is, and no comment on a tool's line (not that it looks "

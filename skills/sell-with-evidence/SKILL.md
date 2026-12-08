@@ -112,12 +112,16 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   a word the card prints, such as "still open" in a dispute count, is said as printed).
 - When you say a History card's counts, say them whole, exactly as the card prints them: its deal count with
   the plus-sample-deals clause, and every dispute count it prints. They are the card's words, not sentences of yours,
-  so they are outside the limit on your sentences and on their words; add no count the card does not print.
+  so they are outside the limit on your sentences and on their words; add no count the card does not print. A page
+  tool's line prints no counts: after it, say only that the page opened or where it was written, never what the line
+  does not include.
 - Every request to see your History card or a receipt, in any words, opens its page: never answer it with the card's or
   the receipt's content in chat.
   - The History card: call `ard_open_card_page`. It opens the page in the browser, and that is all the page needs. Never
     copy, move or link the page's file.
-  - A receipt: call `ard_open_receipt_page`; it says when there is no deal yet. Pass `deal` only when the person gave a deal number. It
+  - A receipt: call `ard_open_receipt_page`, however they name the deal; it says when there is no deal yet. A name is not a
+    deal number, so never ask for one first. Pass `deal` only when the person gave a deal number or a tool line gave the
+    number of the deal they name. It
     opens the page the same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
   - When a tool says a page was written but not opened, give the person the path it printed.
 - A buyer may dispute a delivery. When the deal's adjudicator, which the operator runs, asks for your owner's books,

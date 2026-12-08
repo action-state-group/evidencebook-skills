@@ -132,7 +132,7 @@ I am Maya. I need 200 conference badges by Friday. Set my spending limit to 2,00
 Show me each seller's History card.
 ```
 
-**Expect:** Alder and Kestrel each show no deals yet, plus the operator's sample deals (15 and 10, not counted), and no disputes, and each seller's History card page opens in your browser. If the cards say they are not time-stamped, the witness was not reached ([Troubleshooting 2](#troubleshooting)).
+**Expect:** in the tool's lines, Alder and Kestrel each show no deals yet, plus the operator's sample deals (15 and 10, not counted), and no disputes, and each seller's History card page opens in your browser. If the cards say they are not time-stamped, the witness was not reached ([Troubleshooting 2](#troubleshooting)).
 
 ### Run 4. Maya's window: assess the sellers
 

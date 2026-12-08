@@ -196,7 +196,9 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
     the page in the browser on the person's screen, and that is all the page needs. Never copy, move or link the page's
     file. Showing a card again opens the one already checked. Call `ard_show_history` first only when none is fetched
     yet, when they ask for the cards fresh, or when the same message goes on to assess or order again.
-  - A receipt: call `ard_open_receipt_page`; it says when there is no deal yet. Pass `deal` only when the person gave a deal number. It
+  - A receipt: call `ard_open_receipt_page`, however they name the deal; it says when there is no deal yet. A name is not a
+    deal number, so never ask for one first. Pass `deal` only when the person gave a deal number or a tool line gave the
+    number of the deal they name. It
     opens the page the same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
   - When a tool says a page was written but not opened, give the person the path it printed.
 - `ard_pick` seals the pick. Call `ard_pick` first, alone. When it answers, say its line, then call `ard_pay` in that
