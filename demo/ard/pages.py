@@ -736,7 +736,10 @@ def _samples_in_window(card, as_of: dict, n: int) -> bool:
     (hosted/server.py ``seed_one``), so they are in the card's window while that window starts no later than the history's
     first checkpoint, and they leave it together. The window starts ``months`` calendar months before the anchor's time,
     on that month's last day when it is shorter (standard-history-v0 5.1). The two times are the bundle's own, not signed,
-    so the first checkpoint must fall in the month the signed card gives as ``since``. Anything unreadable is False."""
+    so the first checkpoint must fall in the month the signed card gives as ``since``. Anything unreadable is False.
+
+    A card counting fewer than ``n`` deals is False too. The samples share one checkpoint, so a window that still holds
+    them counts all ``n``; should one ever not, hiding the totals would be the safer page (Sherlock2 on PR 1053)."""
     card = card if isinstance(card, dict) else {}
     outcomes, window = card.get("outcomes"), card.get("window")
     of = outcomes.get("of") if isinstance(outcomes, dict) else None
