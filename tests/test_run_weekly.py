@@ -479,7 +479,7 @@ class Weekly(WeeklyRun):
     def test_each_rating_keeps_its_own_statement_even_of_one_rater(self):
         # AAC binds the statement to the rating: one rater's own and their designator's are both valid.
         _, (first, second) = self.two_packets()
-        designated = {**STATEMENT, "stated_by": "designator"}
+        designated = {**STATEMENT, "qualification": "ISO/IEC 42001 lead auditor", "stated_by": "designator"}
         self.bare("a", [{"packet_id": first, "rating": "met", "rater": STATEMENT},
                         {"packet_id": second, "rating": "met", "rater": designated}], "--rater-ref", "rater:1")
         self.assertEqual(sorted(r["body"]["rater"]["stated_by"] for r in self.own("human-rating/v1")),

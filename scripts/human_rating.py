@@ -25,14 +25,15 @@ STATED_BY = ("rater", "designator")
 def checked_statement(rater, what):
     """`rater` as human-rating/v1 takes it, or ValueError. Section 5 forbids a name, email,
     licence or registration number: only an email or a long digit run can be told apart from
-    ordinary words here, so those are refused and the rest is on whoever states it."""
+    ordinary words here, so those are refused and the rest is on whoever states it. Six digits, not
+    five: a qualification may name a standard (ISO 27001, ISO/IEC 42001)."""
     if not isinstance(rater, dict) or set(rater) != set(STATEMENT):
         raise ValueError(f"{what} must have exactly {', '.join(STATEMENT)} (no id or other member)")
     for key in ("role", "qualification"):
         value = rater[key]
         if not isinstance(value, str) or not value or value != value.strip():
             raise ValueError(f"{what}: {key} must be a non-empty string with no surrounding spaces")
-        if "@" in value or re.search(r"\d{5}", value):
+        if "@" in value or re.search(r"\d{6}", value):
             raise ValueError(f"{what}: {key} looks like an email or a licence or registration number; state a role "
                              f"or qualification that does not identify the rater")
     if rater["stated_by"] not in STATED_BY:
