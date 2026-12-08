@@ -329,6 +329,12 @@ jobs:
           persist-credentials: false
       - name: the commit of evidencebook main this run uses
         run: echo "evidencebook main at $(git -C .deps/evidencebook rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      # a runner's cached Go is not on PATH, and the main_viewer.sh test skips without go
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: .deps/evidencebook/capsulectl/go.mod
+          cache: false
+      - run: command -v shellcheck || brew install shellcheck
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -340,8 +346,12 @@ jobs:
       - name: the other script tests that use /bin/bash
         run: |
           PYTHONPATH=tests python -m unittest -v test_quickstart_setup test_report_receipts test_report_wording test_latest_release
-      - name: the demo's script tests
-        run: python -m pytest -q -rs -n 4 --dist loadfile demo/ard/tests/test_setup.py demo/ard/tests/test_reset.py demo/ard/tests/test_runbook.py
+      - name: the demo's script tests, a skip failing the job
+        shell: bash  # -o pipefail: pytest's own exit status, through tee
+        run: |
+          python -m pytest -q -rs -n 4 --dist loadfile demo/ard/tests/test_setup.py demo/ard/tests/test_reset.py \
+            demo/ard/tests/test_runbook.py | tee "$RUNNER_TEMP/demo.txt"
+          ! grep '^SKIPPED' "$RUNNER_TEMP/demo.txt"
 
   viewer-drift:
     # The demo's vendored capsule-viewer History script against capsule-viewer's newest ts/v* release
