@@ -90,7 +90,7 @@ only as the field shape. Never put a profile name, date range or secret in the s
 
 Write the file where the person says, by default `packs/<pack_id>/pack-source.yaml` (compiled
 files then sit beside it in `compiled/`), and tell the person its `pack_id` in those words: the next steps
-take it. Tell the person about any placeholder you copied, by what it means ("no other party is named"), not by its value. Leave out the settings they do not decide, such as the judge pin. Use no field names, tier internals or command names in what you tell them: say what each means ("this rule can be marked as not applying"). Show the criteria in plain words (each check's question and
+take it. Tell the person about any placeholder you copied, by what it means ("no other party is named"), not by its value. Leave out the settings they do not decide, such as the judge pin. Apart from the `pack_id`, use no field names, tier internals or command names in what you tell them: say what each means ("this rule can be marked as not applying"). Show the criteria in plain words (each check's question and
 each criterion's label and text, its tier, and which conversation facts or reference file it rests on) and say it is theirs to
 edit. Any count you give (checks, criteria) is the count in the file you wrote, not one from memory. Wait for their read-through; do not compile on silence.
 
