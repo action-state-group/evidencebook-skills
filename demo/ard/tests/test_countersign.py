@@ -89,7 +89,7 @@ def test_before_the_step():
 
 @pytest.mark.parametrize("finding,why", [
     ("unchecked", "it could not be checked: there is no usable countersigner directory, the one there could not be "
-                  "read, or the countersigned copy it stores does not verify"),
+                  "read, or the countersigned copy stored there does not verify"),
     ("unverified", "it does not verify, or it is of a type that is not checked"),
     ("unresolved_signer", "its signer is not listed in the countersigner directory, so who signed is unknown"),
     ("self_countersigned", "it is by Maya's own key, and a self-countersignature is not a check by anyone else")])

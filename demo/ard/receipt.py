@@ -214,7 +214,7 @@ def countersign_line(cs: dict | Exception | None, name: str, counterparty: str) 
            "unresolved_signer": "its signer is not listed in the countersigner directory, so who signed is unknown",
            "unverified": "it does not verify, or it is of a type that is not checked",
            }.get(finding, "it could not be checked: there is no usable countersigner directory, the one there could not "
-                          "be read, or the countersigned copy it stores does not verify")
+                          "be read, or the countersigned copy stored there does not verify")
     return (f"Not countersigned: a countersignature is held for {whose(name)} records of this deal, but it does not "
             f"count: {why}.")
 
