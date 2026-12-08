@@ -596,10 +596,19 @@ def digest_of(offer: dict) -> str:
 def seller_decision(price_msat: int) -> dict:
     """The seller's own admission decision on the buyer: capsule-engine on the demo sellers' admission pack
     (``packs/ard-demo-seller``, placeholder thresholds), read as committed. The inputs are the demo's own."""
+    return _admission(SELLER_PACK, price_msat)
+
+
+def sample_buyer_decision(price_msat: int) -> dict:
+    """A sample or test buyer's admission decision, never the sellers' pack: the Goose reference's test pack."""
+    return _admission(gn.PACK, price_msat)
+
+
+def _admission(pack: Path, price_msat: int) -> dict:
     inputs = {"now": now_iso(), "amount": str(price_msat), "currency": "msat", "platform": {"release_attestation": "valid"},
               "card": {}, "own": {"exchanges": 0, "settled": 0, "held_halves": 0, "conflicting": 0, "verdicts": []},
               "operator": {"deny_listed": False}, "vouches": [], "subject": "", "judged": {}, "asks": {}, "asks_made": 0}
-    return pt.decide(SELLER_PACK, inputs, pt.empty_refs())
+    return pt.decide(pack, inputs, pt.empty_refs())
 
 
 # -- a party and a ruling --------------------------------------------------------------------------------

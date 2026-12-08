@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import types
+from pathlib import Path
 
 import pytest
 
@@ -191,15 +192,18 @@ def test_the_terminal_demo_prints_no_pick_line_above_a_refused_hosted_deal(tmp_p
 
 @NEEDS_CTL
 @pytest.mark.parametrize("price", [1000, 2000])  # the two listed prices (catalog.yaml)
-def test_the_seller_admits_under_the_demo_seller_pack_and_seals_its_digest(books, price):
-    """#947: the decision and the seller's sealed admit record both cite ``packs/ard-demo-seller``."""
+def test_a_seller_taking_an_offer_seals_an_admit_under_the_demo_seller_pack(books, monkeypatch, price):
+    """#947: through the seller's own offer handling, its sealed admit record cites ``packs/ard-demo-seller``."""
     _, maya, seller, named = books
     digest = hashlib.sha256(flow.SELLER_PACK.read_bytes()).hexdigest()
-    decision = flow.seller_decision(price)
-    assert decision["pack"] == {"id": "demo/ard_seller_admission/1.0.0", "digest": digest}, decision
+    assert flow.seller_decision(price)["pack"] == {"id": "demo/ard_seller_admission/1.0.0", "digest": digest}
+    handed = []
+    monkeypatch.setattr(flow.wire, "hand_to_buyer", lambda *a: handed.append(a))
+    agent = flow.SellerAgent.__new__(flow.SellerAgent)
+    agent.home, agent.name, agent.party = seller.dir.parent, "kestrel", seller
+    agent.say, agent.buyer_of = lambda line: None, lambda deal_id: "maya"
     offer = maya.offer(seller.key_id, "200 badges", price, "1" * 64, named)
-    seller.receive(offer["file"])
-    assert seller.admit(offer["deal_id"], decision)
+    agent._take_offer(offer["deal_id"], Path(offer["file"]), seller, price)
     book = sqlite3.connect(seller.dir / "deal" / "deal.db")  # no verb prints an admit record
     try:
         (sealed,), = book.execute("SELECT payload FROM deal_v1_admits").fetchall()
@@ -207,10 +211,11 @@ def test_the_seller_admits_under_the_demo_seller_pack_and_seals_its_digest(books
         book.close()
     body = json.loads(sealed)["body"]
     assert (body["pack_digest"], body["outcome"]) == (digest, "GO"), body
+    assert len(handed) == 1  # its agreement went to the buyer
 
 
+@pytest.mark.skipif(not os.environ.get("CAPSULE_ENGINE"), reason="CAPSULE_ENGINE names capsule-engine")
 def test_an_offer_above_the_seller_packs_tier_is_not_admitted():
-    if not os.environ.get("CAPSULE_ENGINE"):
-        pytest.skip("CAPSULE_ENGINE names capsule-engine")
-    assert flow.seller_decision(9_999_999)["verdict"] == "GO"  # under 10,000 sat
-    assert flow.seller_decision(10_000_000)["verdict"] == "LIMIT"
+    under, over = flow.seller_decision(9_999_999), flow.seller_decision(10_000_000)  # the ceiling is 10,000 sat
+    assert (under["verdict"], under["admits_deal"]) == ("GO", True)
+    assert (over["verdict"], over["admits_deal"]) == ("LIMIT", False)
