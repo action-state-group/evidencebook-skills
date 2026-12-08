@@ -199,11 +199,13 @@ def test_the_seller_admits_under_the_demo_seller_pack_and_seals_its_digest(books
     offer = maya.offer(seller.key_id, "200 badges", price, "1" * 64, named)
     seller.receive(offer["file"])
     assert seller.admit(offer["deal_id"], decision)
+    seller.intent(offer["deal_id"], "sell badges at the listed price", "service", ["commit"], None, "the buyer")
+    seller.agree(offer["offer"])  # a deal book opens at the agreement, and only then has a report
     assert digest in json.dumps(seller.run("report", "--deal", offer["deal_id"], "--read-only"))
 
 
 def test_an_offer_above_the_seller_packs_tier_is_not_admitted():
     if not os.environ.get("CAPSULE_ENGINE"):
         pytest.skip("CAPSULE_ENGINE names capsule-engine")
-    assert flow.seller_decision(9_999_999)["outcome"] == "GO"  # under 10,000 sat
-    assert flow.seller_decision(10_000_000)["outcome"] == "LIMIT"
+    assert flow.seller_decision(9_999_999)["verdict"] == "GO"  # under 10,000 sat
+    assert flow.seller_decision(10_000_000)["verdict"] == "LIMIT"
