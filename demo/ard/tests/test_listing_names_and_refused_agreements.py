@@ -4,6 +4,7 @@ only once Maya's own book accepted the seller's agreement (#974); a hosted payme
 The #974 and payee tests run the real capsulectl-deal (``CAPSULECTL_DEAL``)."""
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -185,3 +186,24 @@ def test_the_terminal_demo_prints_no_pick_line_above_a_refused_hosted_deal(tmp_p
     assert demo.Script.buy(run, made, "kestrel") is None
     said = capsys.readouterr().out
     assert said == "REFUSED: This demo seller takes no more deals from you\n", said
+
+
+@NEEDS_CTL
+@pytest.mark.parametrize("price", [1000, 2000])  # the two listed prices (catalog.yaml)
+def test_the_seller_admits_under_the_demo_seller_pack_and_seals_its_digest(books, price):
+    """#947: the decision and the seller's sealed admit record both cite ``packs/ard-demo-seller``."""
+    _, maya, seller, named = books
+    digest = hashlib.sha256(flow.SELLER_PACK.read_bytes()).hexdigest()
+    decision = flow.seller_decision(price)
+    assert decision["pack"] == {"id": "demo/ard_seller_admission/1.0.0", "digest": digest}, decision
+    offer = maya.offer(seller.key_id, "200 badges", price, "1" * 64, named)
+    seller.receive(offer["file"])
+    assert seller.admit(offer["deal_id"], decision)
+    assert digest in json.dumps(seller.run("report", "--deal", offer["deal_id"], "--read-only"))
+
+
+def test_an_offer_above_the_seller_packs_tier_is_not_admitted():
+    if not os.environ.get("CAPSULE_ENGINE"):
+        pytest.skip("CAPSULE_ENGINE names capsule-engine")
+    assert flow.seller_decision(9_999_999)["outcome"] == "GO"  # under 10,000 sat
+    assert flow.seller_decision(10_000_000)["outcome"] == "LIMIT"
