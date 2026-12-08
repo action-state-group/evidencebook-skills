@@ -200,8 +200,8 @@ def test_the_seller_admits_under_the_demo_seller_pack_and_seals_its_digest(books
     seller.receive(offer["file"])
     assert seller.admit(offer["deal_id"], decision)
     seller.intent(offer["deal_id"], "sell badges at the listed price", "service", ["commit"], None, "the buyer")
-    seller.agree(offer["offer"])  # a deal book opens at the agreement, and only then has a report
-    assert digest in json.dumps(seller.run("report", "--deal", offer["deal_id"], "--read-only"))
+    seller.agree(offer["offer"])  # a deal book opens at the agreement, which cites the admit record
+    assert digest in json.dumps(seller.run("export", "--deal", offer["deal_id"]))
 
 
 def test_an_offer_above_the_seller_packs_tier_is_not_admitted():
