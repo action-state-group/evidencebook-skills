@@ -29,18 +29,30 @@ def test_only_a_red_run_on_main_or_the_schedule_reports_with_what_the_script_nee
     assert REPORT["permissions"]["issues"] == "write" and {"GH_TOKEN", "TITLE", "RUN", "ASSIGNEE"} <= set(ENV)
 
 
-def test_its_issue_is_opened_while_the_heavy_tests_one_is_open(tmp_path):
+def test_its_issue_is_its_own_while_the_heavy_tests_one_is_open(tmp_path):
     heavy = yaml.safe_load((WORKFLOWS / "tests.yml").read_text())["jobs"]["report"]["steps"][-1]["env"]["TITLE"]
-    assert ENV["TITLE"] != heavy
-    log = tmp_path / "gh.log"
-    gh = tmp_path / "gh"
-    # `issue list` answers as GitHub would with only the heavy-tests issue open: the script's own title filter drops it
-    gh.write_text('#!/usr/bin/env bash\necho "$*" >> "$GH_LOG"\n'
-                  'case "$1 $2" in "label list") echo ci-red ;; "issue create") echo https://github.com/o/r/issues/7 ;; esac\n')
+    log, issues, gh = tmp_path / "gh.log", tmp_path / "open", tmp_path / "gh"
+    issues.write_text(f"3\t{heavy}\n")  # the open issues, one "number<tab>title" a line
+    # `issue list` answers with the open issues of the title asked for, as the script's --jq filter does
+    gh.write_text('#!/usr/bin/env bash\necho "$*" >> "$GH_LOG"\ncase "$1 $2" in\n'
+                  '  "label list") echo ci-red ;;\n'
+                  '  "issue list") awk -F"\\t" \'$2 == ENVIRON["TITLE"] {print $1}\' "$GH_OPEN" ;;\n'
+                  '  "issue create") n=$(($(wc -l < "$GH_LOG") + 10)); printf "%s\\t%s\\n" "$n" "$TITLE" >> "$GH_OPEN"\n'
+                  '    echo "https://github.com/o/r/issues/$n" ;;\nesac\n')
     gh.chmod(0o755)
-    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "GH_LOG": str(log), "GITHUB_REPOSITORY": "o/r",
-           "TITLE": ENV["TITLE"], "RUN": "https://github.com/o/r/actions/runs/1", "ASSIGNEE": "someone", "REPORT_SETTLE_SECONDS": "0"}
-    subprocess.run(["bash", str(ROOT / ".github/scripts/report-failure.sh")], env=env, check=True)
-    calls = log.read_text()
-    assert f"issue create --repo o/r --title {ENV['TITLE']} --body Failed: https://github.com/o/r/actions/runs/1" in calls
-    assert "issue edit 7 --repo o/r --add-label ci-red --add-assignee someone" in calls
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "GH_LOG": str(log), "GH_OPEN": str(issues),
+           "GITHUB_REPOSITORY": "o/r", "TITLE": ENV["TITLE"], "ASSIGNEE": "someone", "REPORT_SETTLE_SECONDS": "0"}
+
+    def red(run: str) -> str:
+        log.write_text("")
+        subprocess.run(["bash", str(ROOT / ".github/scripts/report-failure.sh")], env={**env, "RUN": run}, check=True)
+        return log.read_text()
+
+    first = red("run-1")
+    assert f"issue create --repo o/r --title {ENV['TITLE']} --body Failed: run-1" in first
+    assert "--add-label ci-red --add-assignee someone" in first and "issue comment 3 " not in first
+    own = issues.read_text().splitlines()[-1].split("\t")[0]
+    again = red("run-2")
+    assert f"issue comment {own} --repo o/r --body Failed again: run-2" in again and "issue create" not in again
+    issues.write_text(f"3\t{heavy}\n")  # closed after the sellers recovered
+    assert "issue create" in red("run-3")

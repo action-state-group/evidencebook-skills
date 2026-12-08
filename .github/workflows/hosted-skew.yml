@@ -19,7 +19,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io
+      # A hung probe must end as a failure: a job stopped by its own time limit is "cancelled", which `report` does not catch
+      - run: timeout 120 python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io
 
   report:
     needs: [hosted-skew]
