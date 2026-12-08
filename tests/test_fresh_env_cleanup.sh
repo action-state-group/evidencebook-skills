@@ -28,7 +28,7 @@ chmod +x "$base/stubs/blocker"
 ln -s blocker "$base/stubs/git"
 # an `rm` that says it is running, then waits (at most 30s) until the signal has been sent, so it lands inside the cleanup
 mkdir -p "$base/slow"
-printf '#!/bin/sh\ntouch "$READY"\ni=0\nwhile [ ! -e "$READY.sent" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\nexec %s "$@"\n' "$(command -v rm)" >"$base/slow/rm"
+printf '#!/bin/sh\ntouch "$READY"\ni=0\nwhile [ ! -e "$READY.sent" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i + 1)); done\n[ -e "$READY.sent" ] || exit 1\nexec %s "$@"\n' "$(command -v rm)" >"$base/slow/rm"
 chmod +x "$base/slow/rm"
 
 # after a run, report what is left of its process group. macOS can answer the signal-0 probe of our own group with EPERM
