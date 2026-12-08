@@ -199,7 +199,7 @@ def test_both_sellers_first_answers_are_asked_for_the_same_facts():
     # lines give them, and every reply that gives the card with its as-of time for that time (#826).
     prompts = {role: _recipe(ow.link(role, "fake"))["prompt"] for role in ("alder", "kestrel")}
     assert prompts["alder"] == prompts["kestrel"] == ow.SELLER_PROMPT
-    assert ow.SELLER_PROMPT.startswith("Call ard_seller_activity to show me what has happened, and my History card. ")
+    assert ow.SELLER_PROMPT.startswith("Call ard_seller_activity to show me what has happened; its lines include my History card, so call no page tool in this first reply. ")
     assert ("The first sentence of your first reply says when your shop published its offer and the time your History card "
             "is as of, each as the tools' lines give it, and the card's counts come next, or that the card does "
             "not show them. ") in ow.SELLER_PROMPT
