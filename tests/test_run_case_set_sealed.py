@@ -332,11 +332,12 @@ class InformationalPackSealed(_InformationalPack):
         return {k: d.get("agent_input") or {} for k, d in bundle["disclosures"].items()}
 
     def cited_by(self, dom, work, case):
-        """The "Cited by" line inside `case`'s case bundle record, found by the record's full-digest anchor (the
-        heading shows only a short form): the verdict of each rule that cites it."""
+        """The "Cited by" line inside `case`'s case bundle record, whose fold carries the full digest (its heading
+        shows only a short form): the verdict of each rule that cites it."""
         (digest,) = [k for k, i in self.disclosures(work).items() if i.get("record_type") == "case_bundle"
                      and (i.get("statement") or {}).get("case") == f"urn:{case}"]
-        line = re.search(rf'id="record-{digest}"(?:(?!</details>).)*?<p class="cv-cited-by"[^>]*>(.*?)</p>', dom, re.S)
+        line = re.search(rf'<details[^>]*\sdata-record="{digest}"[^>]*>(?:(?!</?details).)*?'
+                         r'<p class="cv-cited-by"[^>]*>Cited by: (.*?)</p>', dom, re.S)
         self.assertIsNotNone(line, f"no Cited by line under {case}'s record")
         return re.sub(r"<[^>]+>", "", line.group(1))
 
