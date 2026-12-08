@@ -108,7 +108,8 @@ hosted_changed() {
 # stops. A test is touched when it changed, or when it is test_<name>.py or test_<name>_<ext>.py for a changed
 # <name>.<ext> ('-' read as '_'). The hosted and tau2-live suites are small and run whole for any change under them.
 light_select() {
-  local base list f name stem t
+  # The demo's tests' directory as a variable, for the same reason as in job_tau2_live.
+  local base list f name stem t d=demo/ard/tests
   base=$(git merge-base HEAD origin/main 2>/dev/null) ||
     { echo "check.sh: --light needs a merge base with origin/main (git fetch origin)" >&2; exit 2; }
   # quotepath off: a non-ASCII name is read as it is, not quoted and then taken for a deleted file.
@@ -123,7 +124,7 @@ light_select() {
     case $f in
       demo/ard/hosted/*) hosted_touched=1 ;;
       demo/tau2-live/*) tau2_touched=1 ;;
-      demo/ard/tests/test_e2e.py) ;;
+      "$d/test_e2e.py") ;;
       demo/ard/*)
         for t in "demo/ard/tests/$name" "demo/ard/tests/test_$stem.py" "demo/ard/tests/test_${stem}_${name##*.}.py"; do
           [[ "${t##*/}" != test_*.py || ! -f "$t" ]] || ard_tests[$t]=1
@@ -135,7 +136,7 @@ light_select() {
     esac
     case $f in
       # No CI runner has Goose.app, so its four-process test (test_testbed.py) stays here.
-      demo/ard/goose/open-windows.py | demo/ard/tests/test_testbed.py) ard_tests[demo/ard/tests/test_testbed.py]=1 need_goose=1 ;;
+      demo/ard/goose/open-windows.py | "$d/test_testbed.py") ard_tests[$d/test_testbed.py]=1 need_goose=1 ;;
       requirements.txt) all_unit=1 report_touched=1 obligations_touched=1 ;;
       tests/fresh_env_report.sh | tests/fresh_env_deals.sh) report_touched=1 ;;
       tests/fresh_env_obligations.sh | tests/fresh_env.sh | tests/fresh_env_outcomes.sh | tests/quickstart_guide.sh) obligations_touched=1 ;;
