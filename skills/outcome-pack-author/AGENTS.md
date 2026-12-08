@@ -90,7 +90,7 @@ only as the field shape. Never put a profile name, date range or secret in the s
 
 Write the file where the person says, by default `packs/<pack_id>/pack-source.yaml` (compiled
 files then sit beside it in `compiled/`), and tell the person its `pack_id` in those words: the next steps
-take it. Tell the person about any placeholder you copied, by what it means ("no other party is named"), not by its value. Leave out the settings they do not decide, such as the judge pin. Show the criteria in plain words (each check's question and
+take it. Tell the person about any placeholder you copied, not by its value: what it stands for and whether they need to fill it in. For the other party: "The pack has a place for the other party to the agreement. Yours has none, so it holds a stand-in. You do not need to fill it in to judge these conversations." Leave out the settings they do not decide, such as the judge pin. Show the criteria in plain words (each check's question and
 each criterion's label and text, and whether it rests on the conversation, the policy or both) and say it is theirs to
 edit. What you tell them names the `pack_id` and the file you wrote, and no other field, setting, script, file
 or word of this skill (not `judge_batch`, "shelf" or "a semantic call"): say what each means ("each
