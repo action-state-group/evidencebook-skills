@@ -213,7 +213,7 @@ class Script:
             made = buyer.open_and_pay(self.home, self.maya, key, self.keys[key], a, self.adjudicator.named(), self.rail,
                                       f"Pay {name} {screens.msat(a.price_msat)} {words}.", self.answer, print,
                                       simulated=not self.real, rail_words=words, picked=said)
-        except pt.Refused as exc:  # its own sentence says whether anything moved
+        except pt.Refused as exc:
             print(f"REFUSED: {exc}")
             raise Stopped from None
         if made is None:

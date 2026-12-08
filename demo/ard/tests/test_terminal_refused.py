@@ -8,7 +8,8 @@ import demo
 
 pt = demo.pt
 RULES = "refused by your rules, not put to you: over your limit; nothing was sent to the seller and nothing was paid"
-OLD_SOFTWARE = "this seller runs older deal software: nothing was sent to the seller and nothing was paid"
+OLD_SOFTWARE = ("Your copy of the deal software is too old for this demo, or did not answer. Run the set-up again, then ask "
+                "again. Nothing was sent and nothing was paid.")
 AFTER_PAYMENT = "Alder Print Co. did not take the paid: no such file"
 
 
@@ -57,5 +58,7 @@ def test_a_refused_payment_ends_the_run_without_a_ruling_wait(tmp_path, monkeypa
 
     out = capsys.readouterr().out
     assert out.rstrip().endswith(f"REFUSED: {sentence}")
+    if sentence is AFTER_PAYMENT:  # the money moved: no line says otherwise
+        assert "nothing was paid" not in out.lower()
     assert len(calls) == refused_deal
     assert stopped == [False] * len(demo.SELLERS) + ["stage"]
