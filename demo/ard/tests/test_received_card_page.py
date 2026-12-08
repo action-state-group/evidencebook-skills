@@ -248,10 +248,12 @@ def test_a_hosted_card_that_still_counts_the_samples_gets_the_count_and_never_a_
     times("2026-12-03", "2026-12-04T00:00:00Z"),
     times("2026-12-03T06:52:00Z", "2026-12-03T06:00:00Z"),
     times("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"),
+    {"as_of": {"anchor_time": "2027-1-3T6:52:0Z"}},
+    {"as_of": {"anchor_time": "2027-02-30T00:00:00Z"}},
 ], ids=["a second past the window", "just before a shorter month's last day", "a first checkpoint outside the signed month",
         "fewer deals than samples", "no window", "a window that is not a number", "no outcomes", "no since",
         "no first checkpoint", "no anchor time", "a date alone", "a first checkpoint after the anchor",
-        "the farthest times there are"])
+        "the farthest times there are", "no leading zeros", "a day that does not exist"])
 def test_a_hosted_card_the_demo_cannot_vouch_for_gets_no_count(tmp_path, kw):
     got = hosted_view(tmp_path, **kw)
     assert "sample" not in got and "sample_outcomes" not in got

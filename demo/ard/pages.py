@@ -745,9 +745,13 @@ def _samples_in_window(card, as_of: dict, n: int) -> bool:
     if window.get("all") is True:
         return True
     months, first = window.get("months"), as_of.get("first_checkpoint_time")
-    try:  # whole UTC times only, as capsulectl writes them: a date alone or another offset is not one
-        began, end = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in (first, as_of.get("anchor_time")))
-    except (TypeError, ValueError):
+    stamps = (first, as_of.get("anchor_time"))
+    # whole zero-padded UTC times only, as capsulectl writes them (strptime alone also takes "2027-3-3T6:52:0Z")
+    if not all(isinstance(t, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", t, re.ASCII) for t in stamps):
+        return False
+    try:
+        began, end = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in stamps)
+    except ValueError:  # a day or an hour that does not exist
         return False
     if not isinstance(months, int) or months <= 0 or began > end or card.get("since") != first[:7]:
         return False
