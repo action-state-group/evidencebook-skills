@@ -230,7 +230,8 @@ jobs:
         run: |
           CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
             python tests/run_no_skip.py tests.test_result_v0.SealedByCapsulectl tests.test_run_case_set_sealed.RegradesSealed \
-              tests.test_run_case_set_sealed.InformationalPackSealed \
+              tests.test_run_case_set_sealed.InformationalPackSealed tests.test_run_case_set_sealed.InformationalPageStepB \
+              tests.test_skill_action.AgainstCapsulectl \
               tests.test_evidence_contract.SchemaValid.test_capsulectl_contract_validate_accepts_every_compiled_contract \
               tests.test_evidence_contract.SchemaValid.test_capsulectl_refuses_a_contract_with_a_status \
               tests.test_live_pack.LiveFixtures.test_capsulectl_contract_validate_accepts_the_compiled_contracts
@@ -308,7 +309,8 @@ jobs:
     # test reads the source store's report, runs `terms init --store` and `terms run --dry-run` over it and compares two
     # runs (tests/test_terms_studio.py V1ReplayStore). capsulectl is built from capsule-cli's and capsulectl-deal from
     # evidencebook's current main (evidencebook-skills#513); the script and its fixtures come from that same evidencebook
-    # checkout, and the three commits are printed.
+    # checkout, and the commits are printed. The Studio page tests (tests/test_terms_studio_page.py Page, #1038) draw the
+    # page with capsule-viewer's current main, built here.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -327,6 +329,15 @@ jobs:
           ref: main
           path: .deps/capsule-cli
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: action-state-group/capsule-viewer
+          ref: main
+          path: .deps/capsule-viewer
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: actions/setup-go@v5
         with:
           go-version-file: .deps/evidencebook/capsulectl/go.mod
@@ -348,6 +359,16 @@ jobs:
         run: |
           STUDIO_V1_EVIDENCEBOOK="$GITHUB_WORKSPACE/.deps/evidencebook" CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" \
             CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" python tests/run_no_skip.py tests.test_terms_studio.V1ReplayStore
+      - name: build capsule-viewer from main
+        run: |
+          sha=$(git -C .deps/capsule-viewer rev-parse HEAD)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "capsule-viewer main at $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          cd .deps/capsule-viewer/ts
+          npm ci --no-audit --no-fund  # its prepare script runs the build
+          test -f dist/index.js
+      - name: the Studio page drawn by that build, a skip failing the job
+        run: CAPSULE_VIEWER="$GITHUB_WORKSPACE/.deps/capsule-viewer/ts" python tests/run_no_skip.py tests.test_terms_studio_page.Page
 
   report:
     # A red run on main reaches a person the same day: one open ci-red issue per workflow.
