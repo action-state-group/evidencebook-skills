@@ -113,7 +113,7 @@ def test_mayas_first_message_searches_nothing():
     # The presenter types the ask; a first message that searched could run before the sellers publish their entries.
     prompt = _recipe(ow.link("maya", "fake"))["prompt"]
     assert "I am Maya." in prompt and "Do not search until I ask" in prompt and "Find sellers" not in prompt
-    assert "ard_show_card" in prompt  # the first turn shows her card and her limit (#331), and searches nothing
+    assert "ard_show_limit" in prompt  # the first turn says her limit (#331), opens no page and searches nothing
     # only the first message reaches the agent on the goose command line (#588): the buyer's no-invented-facts rule is in it
     for rule in ("say only what a tool's line or my own words give", "no total or difference of numbers",
                  "no remark about an earlier turn", "no next step or offer of your own", "say a tool's own lines as printed",

@@ -93,10 +93,9 @@ PARTIES = {
                  "Your admission pack is packs/ard-demo-buyer.",
         # The first message searches nothing: the presenter types the ask, so all four windows can start together and
         # Maya never searches before the sellers have published their entries (Ethan, 2026-11-18).
-        # the first turn shows her own card and the limit she set (#331, carrying #335); it searches nothing, so all four
-        # windows can still start together
-        "prompt": "Reply in English only. I am Maya. Call ard_show_card to show me my own History card and my spending "
-                  "limit, then say in one short sentence that you are my buying agent and ready. Do not search until I ask. "
+        # the first turn says the limit she set (#331, carrying #335) and opens no page (#1011); it searches nothing, so
+        # all four windows can still start together
+        "prompt": "Reply in English only. I am Maya. Call ard_show_limit to tell me my spending limit, then say in one short sentence that you are my buying agent and ready. Do not search until I ask. "
                   # the skill text does not reach the agent on the goose command line with Claude Code ACP, only this first
                   # message does (#588), so the no-invented-facts rule of the buyer skill is stated here too (#561)
                   "In every reply of this session, say only what a tool's line or my own words give: no total or difference "

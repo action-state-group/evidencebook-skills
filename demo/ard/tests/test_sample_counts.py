@@ -206,25 +206,8 @@ def test_a_hosted_sellers_card_keeps_todays_count(monkeypatch, tmp_path):
 
 # -- a seller's own card (#814) ---------------------------------------------------------------------------
 
-def test_a_sellers_own_card_line_names_its_sample_deals(monkeypatch, tmp_path):
-    import dnsaid
-    monkeypatch.setenv("ARD_HOME", str(tmp_path))
-    monkeypatch.setenv(dnsaid.ENV_SELLERS, "local")
-    (tmp_path / HELD_FROM).write_text(str(T - 3600))
-    p = types.SimpleNamespace(wait_checkpoint=lambda seconds=0, say=None: {}, card_bundle=lambda shared: "card.json",
-                              log=lambda line: None, dir=tmp_path, notes=lambda kind="": [])
-    monkeypatch.setattr(ds, "ROLE", "alder")
-    monkeypatch.setattr(ds, "_own", lambda: (p, "Alder Print Co."))
-    monkeypatch.setattr(flow, "read_card", lambda b: (card(of=15, held=15, dnh=0, against=0), {"anchor_time": AS_OF}, None))
-    monkeypatch.setattr(flow, "deals_made", lambda party: 0)
-    out = ds.ard_show_card()
-    assert out.splitlines()[1].strip() == (
-        "No deals yet (plus the operator's 15 sample deals, not counted), and no disputes."), out
-    assert "REFUSED" not in out, out  # a seller's card also reads its own kept disputes (#826)
-
-
 def test_a_sellers_activity_card_line_names_its_sample_deals(monkeypatch, tmp_path):
-    """The activity tool's own card line (the first answer's), not only ard_show_card's."""
+    """The activity tool's own card line (the first answer's), before any request for the card."""
     import dnsaid
     from test_seller_voice import _Agent
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
@@ -305,19 +288,3 @@ def test_a_sellers_note_under_a_count_that_names_the_samples_says_only_this_runs
     assert screens.own_sample_note("kestrel", made, False, counted=True) == want
     assert screens.own_sample_note("kestrel", 1, True, counted=True) == "That deal was made in this run on the real Lightning rail."
     assert screens.own_sample_note("kestrel", made, False).startswith("Your first 10 deals are sample history")  # as before
-
-
-def test_a_sellers_card_says_its_sample_deals_once(monkeypatch, tmp_path):
-    import dnsaid
-    monkeypatch.setenv("ARD_HOME", str(tmp_path))
-    monkeypatch.setenv(dnsaid.ENV_SELLERS, "local")
-    (tmp_path / HELD_FROM).write_text(str(T - 3600))
-    p = types.SimpleNamespace(wait_checkpoint=lambda seconds=0, say=None: {}, card_bundle=lambda shared: "card.json",
-                              log=lambda line: None, dir=tmp_path, notes=lambda kind="": [])
-    monkeypatch.setattr(ds, "ROLE", "alder")
-    monkeypatch.setattr(ds, "_own", lambda: (p, "Alder Print Co."))
-    monkeypatch.setattr(flow, "read_card", lambda b: (card(of=15, held=15, dnh=0, against=0), {"anchor_time": AS_OF}, None))
-    monkeypatch.setattr(flow, "deals_made", lambda party: 0)
-    out = ds.ard_show_card()
-    assert out.splitlines()[2].strip() == "No deal has been made in this run yet." and "Your first 15" not in out, out
-    assert "REFUSED" not in out, out  # a seller's card also reads its own kept disputes (#826)

@@ -54,22 +54,6 @@ class Maya:
         return []  # no spending limit sealed
 
 
-def test_the_card_is_read_after_the_witness_took_the_stamp(monkeypatch):
-    p = Maya(lambda: {"state": "ticked"})
-    out = _tool(monkeypatch, p).ard_show_card()
-    assert p.calls == [("wait_checkpoint", pt.STAMP_WAIT_S), ("card_bundle", True)], p.calls
-    assert "ask again" not in out and "Your own History card, as of your checkpoint at" in out and "Maya" not in out
-
-
-def test_a_witness_that_takes_no_stamp_in_time_still_shows_the_card_and_the_log_says_why(monkeypatch):
-    def slow():
-        raise pt.WitnessSlow("Action State's witness took no stamp within 30 s")
-    p = Maya(slow)
-    out = _tool(monkeypatch, p).ard_show_card()
-    assert [c[0] for c in p.calls] == ["wait_checkpoint", "card_bundle"]  # read from the last checkpoint, not refused
-    assert "took no stamp" in p.logged[0] and "ask again" not in out
-
-
 def test_the_card_page_waits_for_the_witness_then_draws_and_a_slow_witness_still_draws(monkeypatch, tmp_path):
     import pages
 
@@ -89,13 +73,6 @@ def test_the_card_page_waits_for_the_witness_then_draws_and_a_slow_witness_still
     assert waits == [pt.STAMP_WAIT_S] and path.exists() and "slow" in logged[0]
 
 
-def test_the_receipt_line_for_a_stamp_the_witness_has_not_taken_promises_no_retry(monkeypatch):
-    monkeypatch.setenv("ARD_WITNESS", "public")
-    line = receipt.witness_line({"status": "withheld", "reason": "no witness receipt is held for this checkpoint yet"},
-                                "Maya")
-    assert "ask again" not in line and line.endswith("has not taken Maya's latest stamp.")
-
-
 def test_a_stamp_the_witness_has_not_taken_yet_is_cut_again_until_it_does(monkeypatch):
     """The stamp-not-yet case itself: the first checkpoint is cut and not delivered, the next one is delivered."""
     monkeypatch.setenv("ARD_WITNESS", "public")
@@ -107,16 +84,6 @@ def test_a_stamp_the_witness_has_not_taken_yet_is_cut_again_until_it_does(monkey
                           {"state": "ticked", "checkpoint": 2, "delivered": [2]}]
     p.stamp = lambda *a: ticks.pop(0)
     assert p.wait_checkpoint(pt.STAMP_WAIT_S)["delivered"] == [2] and not ticks
-
-
-def test_a_sellers_card_waits_for_the_stamp_too(monkeypatch):
-    p = Maya(lambda: {"state": "ticked"})
-    ds = _tool(monkeypatch, p, role="kestrel")
-    monkeypatch.setattr(ds.flow, "deals_made", lambda party: 0)
-    monkeypatch.setattr(ds, "_real", lambda: False)
-    out = ds.ard_show_card()
-    assert p.calls[0] == ("wait_checkpoint", pt.STAMP_WAIT_S) and out.startswith("Your own History card"), out
-    assert "REFUSED" not in out, out  # a seller's card also reads its own kept disputes (#826)
 
 
 def test_with_no_witness_the_wait_ends_at_the_cut_stamp(monkeypatch):

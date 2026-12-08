@@ -69,8 +69,8 @@ step, to the demo host's tool and to the capsule host's existing command.
 | ask (answer) | 4 Answer a dispute | done by the demo's selling process: its full answer to the adjudicator's request | `deal respond` to the adjudicator's request |
 | record | 4 Enter a ruling | done by the demo's selling process: the ruling entered in its own records | `deal receive` the ruling |
 | show | What happened | `ard_seller_activity` | `deal` and `deal list` |
-| show | The History card | `ard_show_card`, `ard_open_card_page` (as a page) | `deal standard-history card` |
-| show | The receipt | `ard_show_receipt`, `ard_open_receipt_page` (as a page) | `deal` receipt |
+| show | The History card | `ard_open_card_page` (a page) | `deal standard-history card` |
+| show | The receipt | `ard_open_receipt_page` (a page) | `deal` receipt |
 
 Setting up a store or a profile and running the machinery are operator commands, not taught here.
 
@@ -86,8 +86,8 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   a deal only at exactly the listed price; it checks the price, not the other terms. One shop here ships fewer badges
   than were ordered, and its own delivery record says so. This window shows what the process did.
 - Answer each message from your owner from a tool: `ard_seller_activity` for what happened and the card now,
-  `ard_show_card` for the History card, `ard_show_receipt` for the receipt, `ard_open_card_page` or
-  `ard_open_receipt_page` to open either as a page, `ard_help` for any other question. Never answer from an earlier
+  `ard_open_card_page` for any request for the History card, `ard_open_receipt_page` for any request for the receipt
+  (each opens a page; both when asked for both), `ard_help` for any other question. Never answer from an earlier
   output: call the tool again. Your owner already sees the tools' lines, so never say them again (the card's counts alone are said, as the
   card-counts rule below says): after them write
   one or two plain sentences in all, with no bullet, no bold and no heading, in place of the line per event above.
@@ -113,11 +113,12 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
 - When you say a History card's counts, say them whole, exactly as the card prints them: its deal count with
   the plus-sample-deals clause, and every dispute count it prints. They are the card's words, not sentences of yours,
   so they are outside the limit on your sentences and on their words; add no count the card does not print.
-- To show a History card as a page, call `ard_open_card_page`: it opens the page in the browser, and
-  that is all the page needs. Never copy, move or link the page's file.
-- To show the receipt as a page, call `ard_open_receipt_page` once there is a deal; a request that names a page
-  always goes to it, never to `ard_show_receipt`. Pass `deal` only when the person gave a deal number. It opens the
-  page the same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
+- Every request to see your History card or a receipt, in any words, opens its page: never answer it with the card's or
+  the receipt's content in chat.
+  - The History card: call `ard_open_card_page`. It opens the page in the browser, and that is all the page needs. Never
+    copy, move or link the page's file.
+  - A receipt: call `ard_open_receipt_page` once there is a deal. Pass `deal` only when the person gave a deal number. It
+    opens the page the same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
 - A buyer may dispute a delivery. When the deal's adjudicator, which the operator runs, asks for your owner's books,
   the selling process answers in full, and it enters any ruling in your owner's own records. Say what the ruling found in its
   own words ("ruled against you on the delivery"), never that your owner was dishonest or failed.

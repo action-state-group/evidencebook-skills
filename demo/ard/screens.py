@@ -119,13 +119,6 @@ def fee_note(fee_msat: int | None, real: bool) -> str:
     return f" (routing fee {fee_msat} msat, as her wallet reports it)" if real else f" (fee {fee_msat} msat)"
 
 
-def seller_credit_note(price_msat: int) -> str:
-    """The seller's receipt line on a real rail, read by its owner: the agreed price is in their records, the amount
-    their wallet was credited is not (the wallet provider may keep a receiving fee)."""
-    return (f"Agreed price {price_msat:,} msat. What your wallet was credited is not in these records: "
-            "your wallet provider may deduct a receiving fee.")
-
-
 def local_time(iso: str, date: bool = False) -> str:
     """A record's UTC time as a person reads it: this Mac's local time with its zone ("12:16:32 CST"), with the date
     when ``date`` is set ("2026-11-25 12:16:32 CST"). The records keep UTC; only what is shown changes (run finding F7,

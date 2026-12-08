@@ -313,7 +313,7 @@ def test_the_receipts_row_lines_name_an_unknown_row_in_words_never_its_id():  # 
     lines = receipt.row_lines(rep)
     assert lines == ["delivery: met, as both sides said", "another part of the deal: in dispute, before the adjudicator",
                      "payment: met, as both sides said"]
-    assert not any("x_row" in line for line in receipt.row_lines(rep, seller=True))
+    assert not any("x_row" in line for line in lines)
 
 
 class Notes:
@@ -378,8 +378,7 @@ def test_seller_activity_shows_each_ruling_line_and_one_report_failure_hides_not
 @pytest.mark.parametrize("value,said", [("met", "met"), ("not_met", "not met")])
 def test_a_waiting_row_says_what_the_one_side_said_never_a_bare_value(value, said):  # #467
     rep = {"rows": [{"id": "paid_as_agreed", "status": "waiting", "value": value}]}
-    for seller in (False, True):
-        assert receipt.row_lines(rep, seller=seller) == [f"payment: one side has said it was {said}; waiting for the other"]
+    assert receipt.row_lines(rep) == [f"payment: one side has said it was {said}; waiting for the other"]
     # a waiting row with no value keeps the plain status words
     assert receipt.row_lines({"rows": [{"id": "paid_as_agreed", "status": "waiting"}]}) == [
         "payment: one side has said; waiting for the other"]
