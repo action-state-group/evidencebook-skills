@@ -255,7 +255,8 @@ jobs:
     # deal and book plugins, and capsule-engine, are built from capsule-cli's, evidencebook's and capsule-engine's
     # current main (evidencebook-skills#513; the commits are in the job summary); the demo's README still installs the
     # pinned release for a person outside Action State. The report stamps the store with `deal tick --now`
-    # (evidencebook#933).
+    # (evidencebook#933). A pull request runs only the unit tests, which need none of those binaries, so it checks out
+    # and builds none (#1072).
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -263,29 +264,34 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/checkout@v4
+        if: github.event_name != 'pull_request'
         with:
           repository: action-state-group/capsule-engine
           ref: main
           path: .deps/capsule-engine
           persist-credentials: false
       - uses: actions/checkout@v4
+        if: github.event_name != 'pull_request'
         with:
           repository: action-state-group/evidencebook
           ref: main
           path: .deps/evidencebook
           persist-credentials: false
       - uses: actions/checkout@v4
+        if: github.event_name != 'pull_request'
         with:
           repository: action-state-group/capsule-cli
           ref: main
           path: .deps/capsule-cli
           persist-credentials: false
       - uses: actions/setup-go@v5
+        if: github.event_name != 'pull_request'
         with:
           go-version-file: .deps/capsule-engine/go/go.mod
           cache: false
       - uses: astral-sh/setup-uv@v6
       - name: capsulectl, its deal and book plugins and capsule-engine, built from main
+        if: github.event_name != 'pull_request'
         run: |
           for repo in evidencebook capsule-cli capsule-engine; do
             echo "$repo main at $(git -C ".deps/$repo" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
