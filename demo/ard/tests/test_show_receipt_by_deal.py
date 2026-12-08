@@ -167,3 +167,16 @@ def test_an_earlier_deal_with_no_number_is_asked_for_never_guessed(window):
     assert all(d.deal_id[5:13] in out for d in (FIRST, SECOND, THIRD)), out
     assert ds.ard_open_receipt_page(seller="kestrel", earlier=True) == "There is no earlier deal, so no receipt page."
     assert window == []
+
+
+def test_a_seller_is_told_to_call_the_page_tool_first_and_say_its_line_only():
+    """Hand runs of 58c1361 and fcb4b59: the seller's agent narrated how the tool treats a name, and repeated the card's
+    summary after the page line. Its first message gives the rule and nothing about names to narrate."""
+    import runpy
+    from pathlib import Path
+
+    prompt = runpy.run_path(str(Path(ds.__file__).parent / "goose" / "open-windows.py"))["SELLER_PROMPT"]
+    assert "call the page tool before writing anything, then say only its line" in prompt
+    assert "no card summary and no counts" in prompt
+    skill = (Path(ds.__file__).parents[2] / "skills" / "sell-with-evidence" / "SKILL.md").read_text()
+    assert "remark on the name" not in skill and "name changes nothing" not in skill

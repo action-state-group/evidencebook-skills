@@ -199,7 +199,7 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   - After a request to see cards or receipts, write nothing before or between the tool calls; your reply is the page tool's line (or its refusal) only: a fetch's lines
     stay in its tool block, so do not repeat them or the card's counts.
   - A receipt: call `ard_open_receipt_page`; it says when there is no deal yet. A request that names no deal, or only the
-    seller, is for the latest one (pass `seller` when they named it): never ask for a number then, and do not remark on the name. For an earlier deal, pass
+    seller, is for the latest one (pass `seller` when they named it): never ask for a number then. For an earlier deal, pass
     `deal`, the number the person gave or a tool line printed for it; with neither, set `earlier`, never pick one: the tool
     answers with the numbers to choose from. If it says there is no receipt page yet, say so and do not retry in the same
     turn.

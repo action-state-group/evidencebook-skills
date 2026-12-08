@@ -1812,14 +1812,10 @@ def _open_receipt_page(deal: str, seller: str = "", earlier: bool = False) -> No
 
 @_tool("alder", "kestrel", plain=True)  # a seller's answers are the tool's lines alone (#456)
 def ard_open_receipt_page(deal: str = "", earlier: bool = False) -> None:
-    """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
-    page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
-    tool for every request for a receipt, in any words, whether or not they say "page" or "browser", and however they
-    name the deal: never ask for a number before calling for a request that names no deal, or only who it was with. With no input it is the latest deal; `deal` is the deal number
-    the receipt prints (for example 71ccc09d). When they ask for an earlier deal ("my earlier deal", "the first one") and no number was given or printed for it, set `earlier`: the tool answers with the numbers to choose from. Never pick one yourself. A person's name in the request ("the deal with Maya") changes nothing in the call, and is not something to remark on. A number that matches none of this window's deals, or more than
-    one, opens no page and names the deals it has; pass only a number the person gave or a tool printed, never a guess.
-    The page opens in the browser, so say that and nothing more about it: never copy or link the file, and give its path
-    only when the tool says it was written, not opened."""
+    """Open your receipt for a deal as a page in the browser. Call it at once for every request for a receipt, in any
+    words, writing nothing first. Leave both inputs empty for the latest deal. `deal`: a deal number your owner gave or a
+    tool printed, never a guess. `earlier`: true when they ask for an earlier deal and there is no such number; the answer
+    then lists the numbers to choose from. Afterwards say only this tool's line."""
     _open_receipt_page(deal, earlier=earlier)
 
 
@@ -1895,10 +1891,9 @@ def _open_card_page(seller: str) -> None:
 
 @_tool("alder", "kestrel", plain=True)  # a seller's answers are the tool's lines alone (#456)
 def ard_open_card_page() -> None:
-    """Open THIS window's own History card as a page in the browser. This is the tool for every request for your History
-    card, in any words, whether or not they say "page" or "browser". The page opens in the browser, so say that and
-    nothing more about it: never copy or link the file, and give its path only when the tool says it was written, not
-    opened."""
+    """Open your own History card as a page in the browser. Call it at once for every request for your History card, in
+    any words, writing nothing first. Afterwards say only this tool's line: no summary and no counts of the card, not even
+    ones an earlier tool printed."""
     _open_card_page("")
 
 
