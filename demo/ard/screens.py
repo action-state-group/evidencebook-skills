@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import party as pt
 import wording
-from cast import SAMPLE_DEALS
+from cast import SELLERS, SAMPLE_DEALS
 
 if TYPE_CHECKING:
     from buyer import Assessment, Evidence
@@ -459,6 +459,11 @@ def open_disputes_line(name: str, card: dict) -> str:
             "would block buying from them for 180 days.")
 
 
+def _holder(ev: Evidence) -> str | None:
+    """The seller's name as the card line and its page give it: only where Maya dealt with the card's key (``ev.dealt``)."""
+    return SELLERS[ev.seller]["label"] if getattr(ev, "dealt", False) else None
+
+
 def decision_line(a: Assessment, ev: Evidence, ceiling_msat_for_tier: int | None = None) -> str:
     """One line: the decision and why, for this seller and this price (Sherlock2's wording, #285)."""
     if a.verdict == "GO":
@@ -472,14 +477,14 @@ def decision_line(a: Assessment, ev: Evidence, ceiling_msat_for_tier: int | None
         when = local_time(ruled.get("at") or "", date=True).split(" ")[0] if ruled.get("at") else ""
         line = (f"NO: you hold a ruling against this seller (deal {ruled['deal_id'][5:13]}, delivery not met, ruled {when}). "
                 "Your rules block a seller you hold a ruling against for 180 days.")
-        counted = wording.received_disputes(card, None) if against else ""  # the card's words, as its page draws them (#829)
+        counted = wording.received_disputes(card, _holder(ev)) if against else ""  # the card's words, as its page draws them (#829)
         if counted:
             line += f" Its card also says: {counted} The card does not say which deal."
         return line
     if a.verdict == "LIMIT" and "disputes-against" in a.reasons:
         cap = f" At this limit the pack allows deals under {msat(a.cap_msat)} only, so no deal opens at {msat(a.price_msat)}." \
             if a.cap_msat else ""
-        counted = wording.received_disputes(card, None)  # the card's words, as its page draws them (#829)
+        counted = wording.received_disputes(card, _holder(ev))  # the card's words, as its page draws them (#829)
         said = f". Its card says: {counted} This" if counted else "; this"
         return f"LIMIT: a dispute about this seller was decided against them{said} pack limits any lost dispute.{cap}"
     if a.verdict == "LIMIT" and a.cap_msat is not None:

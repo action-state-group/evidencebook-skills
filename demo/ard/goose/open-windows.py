@@ -102,7 +102,8 @@ PARTIES = {
                   "In every reply of this session, say only what a tool's line or my own words give: no total or difference "
                   "of numbers, no remark about an earlier turn, no next step or offer of your own and no note about this "
                   "software, its code or its tickets; say a tool's own lines as printed (except when I ask to see a card or a receipt: "
-                  "then say the page tool's line only, not the lines or counts a card fetch printed); when a tool's line says I can dispute "
+                  "then write nothing before or between the tool calls, and say the page tool's line only, not the lines or counts a "
+                  "card fetch printed or which deal number you used); when a tool's line says I can dispute "
                   "the delivery, say that line as printed and ask nothing. " + wording.REPEAT_TOOL_WORDS,
     },
 }

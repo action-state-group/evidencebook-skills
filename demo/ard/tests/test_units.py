@@ -1666,3 +1666,10 @@ def test_a_received_tally_the_page_refuses_is_not_counted_in_the_chat_829():
     zero = card(of=0, held=0)
     zero["disputes"]["received"] = [1]  # no deals counted and a received member of another shape: no crash, no count
     assert screens.card_line(zero) == "No deals yet, and no disputes."
+
+
+def test_the_no_line_names_the_seller_as_the_card_line_does_where_she_dealt_with_it():
+    ruled = {"deal_id": "deal-0123456789abcdef", "adverse": True, "at": "2026-11-29T09:00:00Z"}
+    a = assessment("NO", ["adverse-adjudication", "disputes-against"], [ruled])
+    ev = buyer.Evidence("kestrel", card=card(against=1), dealt=True)
+    assert "(1 ruled against Kestrel Print)" in screens.decision_line(a, ev)
