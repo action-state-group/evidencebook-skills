@@ -415,10 +415,11 @@ Show me the criteria, then stop. Do not compile or judge: I will do that.
 **Expect:** the agent may ask you a question or two, one at a time, and ask you
 to approve the commands it runs. It ends by naming the `pack_id`, listing each
 check and criterion in plain words, and waiting for you. It runs on your
-agent's own model account. Each check it runs seals a short record of that
-action in your book (the skill's `skill-action/v1` record). The prompt rules
-out `informational` criteria because the run refuses an informational
-criterion when no contract is published for the pack, and this one has none.
+agent's own model account. The skill asks it to seal a short record of each
+check in your book (a `skill-action/v1` record); an agent may skip this, and
+the reports below do not need it. The prompt rules out `informational`
+criteria because the run refuses an informational criterion when no contract
+is published for the pack, and this one has none.
 
 The draft is a proposal. Read every criterion, in the list or in
 `packs/my-airline-outcomes/pack-source.yaml`, and change what is not what you
