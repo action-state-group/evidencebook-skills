@@ -95,7 +95,7 @@ each criterion's label and text, and whether it rests on the conversation, the p
 edit. What you tell them names the `pack_id` and the file you wrote, and no other field, setting, script, file
 or word of this skill (not `judge_batch`, "shelf" or "a semantic call"): say what each means ("each
 conversation takes one judge request", "this rule can be marked as not applying"). Say which criteria a
-script recomputes only if there are any. Any count you give (checks, criteria) is the count in the file you wrote, not one from memory. Wait for their read-through; do not compile on silence.
+script recomputes only if there are any. Any count you give (checks, criteria) is the count in the file you wrote, not one from memory. Wait for their read-through. The compile is theirs: never offer to compile or judge, and end by asking them to read the criteria.
 
 Check every draft and every later edit before it goes on. Run the check through
 `scripts/skill_action.py`, which seals its record (see "Every action seals a record"), never `validate` on
