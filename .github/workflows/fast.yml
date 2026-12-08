@@ -279,31 +279,48 @@ jobs:
           chmod 755 "$RUNNER_TEMP/plugins"
           (cd .deps/capsule-cli && go build -o "$RUNNER_TEMP/bin/capsulectl" ./cmd/capsulectl)
           (cd .deps/evidencebook/capsulectl && go build -o "$RUNNER_TEMP/plugins/capsulectl-book" ./cmd/capsulectl-book)
-      - name: the eu-ai-act-obligations report, seeded, closed, built and drawn
-        run: |
-          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
-            bash tests/fresh_env_obligations.sh
-      - name: both cron skills on case books (daily judge and Close, weekly blind sample and calibration)
-        run: |
-          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
-            bash tests/fresh_env.sh
-      - name: rubric v3.2 at 50 cases, the airline pack's paths and report.sh's judged path, on case books
-        run: |
-          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
-            bash tests/fresh_env_outcomes.sh
       - uses: actions/setup-node@v4
         with:
           node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later, when its page runtime is behind
-      # The guide on the runbook's own set-up with --main (evidencebook-skills#1007), which builds capsulectl and the book
+      # The four scripts each take their own mktemp folder, HOME and virtualenv, so the guide runs beside the other three
+      # (evidencebook-skills#1072): one after another they were the slowest job. Every exit status is kept, and the guide's
+      # log is printed after the others'.
+      # The guide is on the runbook's own set-up with --main (evidencebook-skills#1007), which builds capsulectl and the book
       # plugin from current main, capsule-viewer's included, in the guide's own HOME; the commits are in the log. The pages
       # must carry the current design. The set-up takes the commit this job checked out (on a pull request its merge with
       # main, so a branch older than --main is not failed), fetched from GitHub as a person's set-up fetches it.
-      - name: the outcome report guide as written, both packs, on a setup.sh --main set-up
+      # The other three: the eu-ai-act-obligations report, seeded, closed, built and drawn; both cron skills on case books
+      # (daily judge and Close, weekly blind sample and calibration); rubric v3.2 at 50 cases, the airline pack's paths and
+      # report.sh's judged path.
+      - name: the obligations report, the cron skills, rubric v3.2 and the outcome report guide, side by side
         env:
-          GH_TOKEN: ${{ github.token }}
+          GUIDE_GH_TOKEN: ${{ github.token }}
           QUICKSTART_REF: ${{ github.sha }}
           QUICKSTART_REPO_URL: https://github.com/${{ github.repository }}
-        run: bash tests/quickstart_guide.sh --main
+        run: |
+          set -m  # the guide gets its own process group, so it keeps INT and a cancelled step can end all of it
+          { GH_TOKEN=$GUIDE_GH_TOKEN bash tests/quickstart_guide.sh --main && rc=0 || rc=$?
+            echo "tests/quickstart_guide.sh --main took $SECONDS s"; exit "$rc"; } >"$RUNNER_TEMP/guide.out" 2>&1 &
+          guide=$!
+          set +m
+          trap 'kill -TERM -- "-$guide" 2>/dev/null || true' EXIT
+          trap 'exit 130' INT TERM
+          unset GUIDE_GH_TOKEN
+          export CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins"
+          failed=()
+          for script in fresh_env_obligations fresh_env fresh_env_outcomes; do
+            echo "::group::tests/$script.sh"
+            started=$SECONDS
+            bash "tests/$script.sh" || failed+=("tests/$script.sh")
+            echo "::endgroup::"
+            echo "tests/$script.sh took $((SECONDS - started)) s"
+          done
+          wait "$guide" || failed+=("tests/quickstart_guide.sh --main")
+          echo "::group::tests/quickstart_guide.sh --main"
+          cat "$RUNNER_TEMP/guide.out"
+          echo "::endgroup::"
+          tail -n 1 "$RUNNER_TEMP/guide.out"
+          if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi
 
   terms-studio-v1:
     # The Terms Pack Studio on a real x-deal-v1 store (#958): evidencebook's studio-replay-v1.sh seeds ten trades, then the
