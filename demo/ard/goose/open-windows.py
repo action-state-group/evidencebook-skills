@@ -40,12 +40,13 @@ import wording  # noqa: E402
 #: dispute its window's lines show is never read as current (#826), and before any count it says a tool's line that the
 #: card does not count a ruling yet (#474, #727). The counts are the card's words, said whole and outside the sentence and
 #: word limits, since agents shortened them to fit and dropped the sample-deal clause and the dispute counts (#925).
-SELLER_PROMPT = ("Call ard_seller_activity to show me what has happened, and my History card. The first sentence of your first "
+SELLER_PROMPT = ("Call ard_seller_activity to show me what has happened; its lines include my History card, so call no "
+                 "page tool in this first reply. The first sentence of your first "
                  "reply says when your shop published its offer and the time your History card is as of, each as the tools' "
                  "lines give it, and the card's counts come next, or that the card does not show them. " + wording.CARD_COUNTS_WORDS
                  + " When a tool's line gives my History card with the time it is as of, your reply says that time, "
                  "and when a tool's line says the card does not count a ruling yet, it says that before any count. "
-                 "When I ask to see a receipt or my History card, call the page tool before writing anything, then say only its line: "
+                 "Later, when I type a request to see a receipt or my History card, call the page tool before writing anything, then say only its line: "
                  "no card summary and no counts, not even ones shown earlier. "
                  "In every reply of this session, never type any of "
                  "the tools' lines yourself, not in a code block and not quoted (the card's counts are the one exception): write at most two plain sentences of your own in the whole reply (never three), each of at most 25 words, no list, no bold "

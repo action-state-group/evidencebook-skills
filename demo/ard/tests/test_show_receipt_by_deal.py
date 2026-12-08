@@ -178,5 +178,6 @@ def test_a_seller_is_told_to_call_the_page_tool_first_and_say_its_line_only():
     prompt = runpy.run_path(str(Path(ds.__file__).parent / "goose" / "open-windows.py"))["SELLER_PROMPT"]
     assert "call the page tool before writing anything, then say only its line" in prompt
     assert "no card summary and no counts" in prompt
+    assert "so call no page tool in this first reply" in prompt  # its first turn opens no page (hand run of 81ae007)
     skill = (Path(ds.__file__).parents[2] / "skills" / "sell-with-evidence" / "SKILL.md").read_text()
     assert "remark on the name" not in skill and "name changes nothing" not in skill
