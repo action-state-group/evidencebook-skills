@@ -33,14 +33,16 @@ def test_its_issue_is_its_own_while_the_heavy_tests_one_is_open(tmp_path):
     heavy = yaml.safe_load((WORKFLOWS / "tests.yml").read_text())["jobs"]["report"]["steps"][-1]["env"]["TITLE"]
     log, issues, gh = tmp_path / "gh.log", tmp_path / "open", tmp_path / "gh"
     issues.write_text(f"3\t{heavy}\n")  # the open issues, one "number<tab>title" a line
-    # `issue list` answers with the open issues of the title asked for, as the script's --jq filter does
+    # `issue list` runs the script's own --jq over every open issue, as GitHub would hand them to it (a search matches loosely)
     gh.write_text('#!/usr/bin/env bash\necho "$*" >> "$GH_LOG"\ncase "$1 $2" in\n'
                   '  "label list") echo ci-red ;;\n'
-                  '  "issue list") awk -F"\\t" \'$2 == ENVIRON["TITLE"] {print $1}\' "$GH_OPEN" ;;\n'
-                  '  "issue create") n=$(($(wc -l < "$GH_LOG") + 10)); printf "%s\\t%s\\n" "$n" "$TITLE" >> "$GH_OPEN"\n'
+                  '  "issue list") while [ "$1" != --jq ]; do shift; done\n'
+                  '    jq -Rn \'[inputs | split("\\t") | {number: (.[0] | tonumber), title: .[1]}]\' "$GH_OPEN" | jq -r "$2" ;;\n'
+                  '  "issue create") n=$(($(cat "$GH_NEXT") + 1)); echo "$n" > "$GH_NEXT"; printf "%s\\t%s\\n" "$n" "$TITLE" >> "$GH_OPEN"\n'
                   '    echo "https://github.com/o/r/issues/$n" ;;\nesac\n')
+    (tmp_path / "next").write_text("10")
     gh.chmod(0o755)
-    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "GH_LOG": str(log), "GH_OPEN": str(issues),
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "GH_LOG": str(log), "GH_OPEN": str(issues), "GH_NEXT": str(tmp_path / "next"),
            "GITHUB_REPOSITORY": "o/r", "TITLE": ENV["TITLE"], "ASSIGNEE": "someone", "REPORT_SETTLE_SECONDS": "0"}
 
     def red(run: str) -> str:
@@ -56,3 +58,4 @@ def test_its_issue_is_its_own_while_the_heavy_tests_one_is_open(tmp_path):
     assert f"issue comment {own} --repo o/r --body Failed again: run-2" in again and "issue create" not in again
     issues.write_text(f"3\t{heavy}\n")  # closed after the sellers recovered
     assert "issue create" in red("run-3")
+    assert issues.read_text().splitlines()[-1].split("\t")[0] != own
