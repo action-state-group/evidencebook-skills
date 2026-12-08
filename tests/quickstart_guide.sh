@@ -40,7 +40,8 @@ work=$(mktemp -d "${t%/}/fresh-env.XXXXXX")  # no "//": capsulectl names a plugi
 exec 3>&2
 cleanup_work() {
   local rc=$?
-  trap - EXIT INT TERM HUP
+  trap '' INT TERM HUP # ignored, not reset: a signal landing now must not kill the cleanup (#1022)
+  trap - EXIT
   if [[ "${KEEP_WORK:-}" == 1 ]]; then
     printf 'KEEP_WORK=1: kept %s\n' "$work" >&3 || true
   else
@@ -50,9 +51,9 @@ cleanup_work() {
   exit "$rc"
 }
 trap cleanup_work EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+trap 'trap "" INT TERM HUP; exit 130' INT
+trap 'trap "" INT TERM HUP; exit 143' TERM
+trap 'trap "" INT TERM HUP; exit 129' HUP
 # END work-dir cleanup
 log=${1:-$work/quickstart-guide.log}
 # tee ignores INT and TERM so a signal to the process group does not close the pipe before the cleanup trap has run (a write to it would be SIGPIPE)

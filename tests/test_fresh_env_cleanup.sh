@@ -3,6 +3,7 @@
 # on every exit path (evidencebook-skills#594, #598). Each case runs in its own TMPDIR and lists it before and after:
 #   failure      the run stops early (a failing capsulectl) -> nothing left, the exit status kept
 #   interrupt    SIGINT, then separately SIGTERM and SIGHUP, to the run's process group while it blocks -> 130 / 143 / 129, nothing left
+#   late signal  SIGINT while the cleanup after a failed run is inside `rm` -> it finishes, the status kept (#1022)
 #   KEEP_WORK=1  the folder stays (and is the only thing in TMPDIR); a log named by LOG_FILE survives a normal removal
 #   success      the cleanup block each script carries, extracted and run to a normal exit, an exit 42 and over a read-only
 #                tree (the Go module cache); a run that really succeeds needs the network and the published releases, so
@@ -25,6 +26,10 @@ mkdir -p "$base/stubs"
 printf '#!/bin/sh\ntouch "$READY"\nexec sleep 60\n' >"$base/stubs/blocker"
 chmod +x "$base/stubs/blocker"
 ln -s blocker "$base/stubs/git"
+# an `rm` that says it is running and takes a moment, so a signal can be sent while the cleanup is inside it
+mkdir -p "$base/slow"
+printf '#!/bin/sh\ntouch "$READY"\nsleep 1\nexec %s "$@"\n' "$(command -v rm)" >"$base/slow/rm"
+chmod +x "$base/slow/rm"
 
 # after a run, report what is left of its process group. macOS can answer the signal-0 probe of our own group with EPERM
 # rather than ESRCH (evidencebook-skills#983), so only the probe accepts it; a refused SIGKILL still fails the case.
@@ -69,7 +74,11 @@ if mode in ("int", "term", "hup"):
         os.killpg(p.pid, signal.SIGKILL)
         print("never-ready")
         sys.exit(0)
-    os.killpg(p.pid, {"int": signal.SIGINT, "term": signal.SIGTERM, "hup": signal.SIGHUP}[mode])
+    sig = {"int": signal.SIGINT, "term": signal.SIGTERM, "hup": signal.SIGHUP}[mode]
+    # The shell first, then the group: killpg signals one process at a time, and under load the child could die of it
+    # before the shell had its own copy, so the shell went on to `fail` and exited 1 (evidencebook-skills#1022).
+    os.kill(p.pid, sig)
+    os.killpg(p.pid, sig)
 try:
     rc = p.wait(timeout=60)
 except subprocess.TimeoutExpired:
@@ -151,10 +160,18 @@ for s in "${scripts[@]}"; do
     else fail "$s: $sig: '$out', TMPDIR: $(ls -A "$base/$s-$sig/tmp" | tr '\n' ' ')"; fi
   done
 
+  # a group signal that reaches the shell late, while it is already cleaning up after its dead child (#1022): the block's
+  # cleanup, held inside `rm`, is signalled; it must finish and keep the status it was exiting with
+  mkdir -p "$base/$s-late/tmp"
+  out=$(PATH="$base/slow:$PATH" run_case "$s-late" "$s" int "${stop[@]}")
+  rc=${out%% *}
+  if [[ $rc == 1 && $out == *clean && -z "$(ls -A "$base/$s-late/tmp")" ]]; then ok "$s: a SIGINT during cleanup does not stop it"
+  else fail "$s: SIGINT during cleanup: '$out', TMPDIR: $(ls -A "$base/$s-late/tmp" | tr '\n' ' ')"; fi
+
   # the cleanup block, extracted
   sed -n '/^# BEGIN work-dir cleanup/,/^# END work-dir cleanup/p' "$repo/tests/$s.sh" >"$base/$s.block"
   if [[ $(wc -l <"$base/$s.block") -lt 10 ]]; then fail "$s: no cleanup block between its BEGIN and END markers"; continue; fi
-  if ! grep -q "^trap cleanup_work EXIT" "$base/$s.block" || ! grep -q "^trap 'exit 130' INT" "$base/$s.block" || ! grep -q "^trap 'exit 143' TERM" "$base/$s.block" || ! grep -q "^trap 'exit 129' HUP" "$base/$s.block"; then
+  if ! grep -q "^trap cleanup_work EXIT" "$base/$s.block" || ! grep -q "^trap 'trap \"\" INT TERM HUP; exit 130' INT" "$base/$s.block" || ! grep -q "^trap 'trap \"\" INT TERM HUP; exit 143' TERM" "$base/$s.block" || ! grep -q "^trap 'trap \"\" INT TERM HUP; exit 129' HUP" "$base/$s.block"; then
     fail "$s: the cleanup block lacks an EXIT, INT or TERM trap"
   fi
   harness() { # harness BLOCK EXITCODE [KEEP]: a work folder with a read-only tree, the block, then exit
