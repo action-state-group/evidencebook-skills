@@ -1762,17 +1762,7 @@ def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
     return None, ""
 
 
-@_tool("maya", "alder", "kestrel", plain=ROLE in SELLERS)  # a seller's answers are the tool's lines alone (#456)
-def ard_open_receipt_page(deal: str = "") -> None:
-    """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
-    page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
-    tool for every request for a receipt, in any words, whether or not they say "page" or "browser", and however they
-    name the deal ("my receipt", "the receipt for the deal with Maya"): a person's or a shop's name is not a deal number,
-    so never ask for a number before calling. Leave `deal` out unless they gave a number or a tool line gave the number of
-    the deal they name. With no `deal` it is the latest deal; `deal` is the deal number the receipt prints (for example 71ccc09d). A number
-    that matches none of this window's deals, or more than one, opens no page and names the deals it has; pass only a
-    number the person gave or a tool printed, never a guess. The page opens in the browser, so say that and nothing more about
-    it: never copy or link the file, and give its path only when the tool says it was written, not opened."""
+def _open_receipt_page(deal: str, seller: str = "") -> None:
     import pages
     import receipt
 
@@ -1782,6 +1772,13 @@ def ard_open_receipt_page(deal: str = "") -> None:
         deal_id, other = _deal_numbered(deal, name)
         if deal_id is None:
             return
+    elif seller.strip():  # only Maya's window takes a seller: her latest deal with that one, never another's
+        key = _seller_key(seller)
+        d = session().latest(key)
+        if d is None:
+            print(_labelled(name, f"no deal with {SELLERS[key]['label']} yet, so no receipt page"))
+            return
+        deal_id, other = d.deal_id, SELLERS[key]["label"]
     elif deal_id is None:
         print(_labelled(name, "no deal yet, so no receipt page"))
         return
@@ -1804,6 +1801,32 @@ def ard_open_receipt_page(deal: str = "") -> None:
             for line in screens.ruled_for_buyer(rep.get("report", rep), label,
                                                 flow.delivery_record(p, deal_id)):
                 print(f"deal {deal_id[5:13]}: {line}")
+
+
+@_tool("alder", "kestrel", plain=True)  # a seller's answers are the tool's lines alone (#456)
+def ard_open_receipt_page(deal: str = "") -> None:
+    """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
+    page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
+    tool for every request for a receipt, in any words, whether or not they say "page" or "browser", and however they
+    name the deal: never ask for a number before calling. With no input it is the latest deal; `deal` is the deal number
+    the receipt prints (for example 71ccc09d). A name in the request ("the deal with Maya") is not a deal number: leave `deal` out. A number that matches none of this window's deals, or more than
+    one, opens no page and names the deals it has; pass only a number the person gave or a tool printed, never a guess.
+    The page opens in the browser, so say that and nothing more about it: never copy or link the file, and give its path
+    only when the tool says it was written, not opened."""
+    _open_receipt_page(deal)
+
+
+@_tool("maya")
+def ard_open_receipt_page(deal: str = "", seller: str = "") -> None:  # noqa: F811 -- one tool per window
+    """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
+    page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
+    tool for every request for a receipt, in any words, whether or not they say "page" or "browser", and however they
+    name the deal: never ask for a number before calling. With no input it is the latest deal; `deal` is the deal number
+    the receipt prints (for example 71ccc09d). When they name the seller ("the Kestrel receipt") and gave no number, pass `seller` ("alder" or "kestrel"): its latest deal with that seller, never another seller's. A number that matches none of this window's deals, or more than
+    one, opens no page and names the deals it has; pass only a number the person gave or a tool printed, never a guess.
+    The page opens in the browser, so say that and nothing more about it: never copy or link the file, and give its path
+    only when the tool says it was written, not opened."""
+    _open_receipt_page(deal, seller)
 
 
 def _samples(key: str) -> tuple[int, float] | None:

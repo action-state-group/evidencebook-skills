@@ -152,3 +152,14 @@ def test_the_receipt_page_tool_names_no_one_in_mayas_window_and_keeps_a_sellers_
     assert ds.ard_open_receipt_page() == "Alder Print Co.: no deal yet, so no receipt page"
     monkeypatch.setattr(ds, "_own_deal", lambda: (p, "Alder Print Co.", "deal-aaaa111100000001"))
     assert ds.ard_open_receipt_page() == "Alder Print Co.: no receipt page was written: why."
+
+
+def test_a_seller_named_by_the_buyer_opens_that_sellers_deal_never_the_latest_anothers(window, monkeypatch):
+    deals = [FIRST, SECOND, THIRD]  # the latest is Alder's
+    latest = lambda key=None: next((d for d in reversed(deals) if key in (None, d.seller)), None)
+    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(latest=latest, deals=deals))
+    assert ds.ard_open_receipt_page(seller="kestrel") == "Your receipt page opened in the browser."
+    assert window == [[SECOND.deal_id, "Kestrel Print"]]
+    deals.remove(SECOND)
+    assert ds.ard_open_receipt_page(seller="kestrel") == "No deal with Kestrel Print yet, so no receipt page."
+    assert len(window) == 1

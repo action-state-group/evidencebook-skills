@@ -113,8 +113,8 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
 - When you say a History card's counts, say them whole, exactly as the card prints them: its deal count with
   the plus-sample-deals clause, and every dispute count it prints. They are the card's words, not sentences of yours,
   so they are outside the limit on your sentences and on their words; add no count the card does not print. A page
-  tool's line prints no counts: after it, say only that the page opened or where it was written, never what the line
-  does not include.
+  tool's line prints no counts: when it says a page opened or was written, say only that, never what the line does not
+  include; when it refuses, say its reason.
 - Every request to see your History card or a receipt, in any words, opens its page: never answer it with the card's or
   the receipt's content in chat.
   - The History card: call `ard_open_card_page`. It opens the page in the browser, and that is all the page needs. Never
