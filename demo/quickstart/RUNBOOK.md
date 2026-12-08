@@ -400,10 +400,12 @@ conversations booked in steps 6 and 7.
 Start one of these coding agents, already installed and signed in to a model;
 this guide does not set one up:
 
-- **Goose Desktop:** open the app and start a new chat. If it asks you to
-  connect to a provider, do that first. Then, with the folder button under the
-  chat box, choose `~/outcome-report/evidencebook-skills`: Goose otherwise stays
-  in the folder it used last.
+- **Goose Desktop:** open the app; if it asks you to connect to a provider, do
+  that first. Then use the menu File > Open Directory... and choose the folder
+  `evidencebook-skills` inside `outcome-report` in your home folder (on a Mac,
+  Command-Shift-G in that dialog lets you type
+  `~/outcome-report/evidencebook-skills`). Send the prompt in the new window it
+  opens: without this, Goose stays in the folder it used last.
 - **Claude Code:** in a terminal, `cd ~/outcome-report/evidencebook-skills`,
   then `claude`.
 - **Codex:** in a terminal, `cd ~/outcome-report/evidencebook-skills`, then
