@@ -504,8 +504,8 @@ class Weekly(WeeklyRun):
                 {"packet_id": second, "rating": "met"}]
         done = self.bare("a", both, "--rater-ref", "rater:1", *STATED_FLAGS)
         self.assertEqual(len(self.own("human-rating/v1")), 2)
-        self.assertEqual(done["raters"], [{"rater_ref": "rater:1", "rater": STATEMENT, "ratings": 1},
-                                          {"rater_ref": "rater:1", "rater": None, "ratings": 1}])
+        self.assertEqual(done["raters"], [{"rater_ref": "rater:1", "rater": None, "ratings": 1},
+                                          {"rater_ref": "rater:1", "rater": STATEMENT, "ratings": 1}])
         sealed = len(self.shelf()["profile_book"])
         self.bare("a", both, "--rater-ref", "rater:1")  # nothing new: no statement is needed
         refused = self.bare("a", [{**both[1], "rater": {**STATEMENT, "role": "x"}}], "--rater-ref", "rater:1", code=2)
