@@ -94,7 +94,8 @@ changes a threshold; never "score", "rate" or "rank". A seller's history is show
   Action State's witness", with no claim about its independence.
 - Never pick for the person. Never pay without their yes to that payment, in the host's payment question.
 - If a step answers REFUSED or fails with an error, say so in one sentence and stop: do not retry it on
-  your own, and never look for configuration, files or other tools to work around it. A held order the person
+  your own, and never look for configuration, files or other tools to work around it. When one card of several asked
+  for cannot be opened, still open the others. A held order the person
   did not approve is the one exception to the one sentence: say each reason the answer gives on its own line,
   then the statement it gives you. If the person asks for the order again, call the payment step: its dialog is the one
   question; ask nothing of your own first.
@@ -192,10 +193,11 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   the receipt's content in chat.
   - A History card: call `ard_open_card_page`, once for each card asked for (no `seller` for the person's own). It opens
     the page in the browser on the person's screen, and that is all the page needs. Never copy, move or link the page's
-    file. When they ask for the sellers' cards and none is fetched yet, or ask for them again, call `ard_show_history`
-    first.
-  - A receipt: call `ard_open_receipt_page` once there is a deal. Pass `deal` only when the person gave a deal number. It
+    file. Showing a card again opens the one already checked. Call `ard_show_history` first only when none is fetched
+    yet, when they ask for the cards fresh, or when the same message goes on to assess or order again.
+  - A receipt: call `ard_open_receipt_page`; it says when there is no deal yet. Pass `deal` only when the person gave a deal number. It
     opens the page the same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
+  - When a tool says a page was written but not opened, give the person the path it printed.
 - `ard_pick` seals the pick. Call `ard_pick` first, alone. When it answers, say its line, then call `ard_pay` in that
   same turn, since the payment's own question is the person's one confirmation.
   Say the pick line word for word, then show the question's words; add no sentence of your own between them, such as

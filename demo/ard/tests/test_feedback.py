@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Steven's 2026-11-25 run with a slow witness (evidencebook-skills#326-#329): the adjudicator asks for books as soon as
-a dispute arrives; no raw error reaches a chat; the ruling's entries say which record lacks a stamp; the chat receipt
-reads the witness time the way the page does. No binary is run here."""
+a dispute arrives; no raw error reaches a chat; the ruling's entries say which record lacks a stamp.
+No binary is run here."""
 from __future__ import annotations
 
 import json
@@ -477,8 +477,6 @@ def test_a_tool_refusal_with_raw_output_is_one_plain_line(tmp_path, monkeypatch,
     out = ds._refusal(pt.Refused(text))
     assert (out != text) is plain and "{" not in out
 
-
-# -- #329: the chat receipt's witness line ---------------------------------------------------------
 
 def test_a_half_sent_book_and_proof_go_again_as_a_pair(tmp_path, monkeypatch):
     """Codex's round 2: a retry after the proof failed to go sends the chosen copy's book beside its own proof."""

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""evidencebook-skills#331 (carrying #335): the buyer's first turn shows her own card and the spending limit she set,
+"""evidencebook-skills#331 (carrying #335): the buyer's first turn says the spending limit she set,
 and the assessment shows that limit and whether each price fits it, or says none is set and names the pack's limits.
 evidencebook-skills#361: that limit is the amount she confirmed when her agent proposed it, sealed with her answer in
 her own records (u550); every tool reads the sealed one. The words are general: the non-demo tests use a buyer,

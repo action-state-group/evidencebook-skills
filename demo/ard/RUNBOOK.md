@@ -220,7 +220,7 @@ What happened with the buyer since then?
 Show my History card.
 ```
 
-**Expect:** Kestrel's History card page opens: 1 deal that did not go as agreed, the operator's 10 sample deals not counted, and the dispute it received, ruled against it.
+**Expect:** Kestrel's History card page opens: its 1 deal reads "Ruled against you", and the operator's 10 sample deals are not counted.
 
 ### Run 13. Maya's window: the receipt, then order again
 
@@ -260,7 +260,7 @@ I received all 200.
 Show your History card, then your receipt.
 ```
 
-**Expect:** two pages open: your History card (2 deals, none you fell short on, both can still be disputed) and the receipt of your Alder deal, going as agreed so far, on a simulated rail with no real money. With a slow witness the card counts only the stamped deals.
+**Expect:** two pages open: your History card (2 deals, "you fell short on none": the Kestrel row reads "Ruled for you", and the Alder deal can still be disputed) and the receipt of your Alder deal, going as agreed so far, on a simulated rail with no real money. With a slow witness the card counts only the stamped deals.
 
 ### Run 16. Maya's window: the countersign upgrade
 
@@ -375,7 +375,7 @@ A separate path that moves real bitcoin on Lightning mainnet: do a full run on t
   ```
 - Step 6: open the windows with `--rail local` instead of `--rail fake`.
 - Step 7: Maya's window is the one that pays, and its Trust and Execute prompt is your check of what it runs, so it must show it. If it opens with no prompt, quit Goose and start again from step 3; if it again has none, use the simulated rail.
-- Run 1: say the payments are real and small, not the simulated line. In a seller's window the paid line reads "paid: the buyer says it paid … msat; your own wallet is not checked here" and Kestrel's card line reads "after them came the only deal made in this run (on the real Lightning rail)". At Runs 6 and 14 the question says the payment is over Lightning and moves real money, and after you approve Maya says the buyer's wallet paid it. At Run 15 the receipt does not end with "Test money: this deal's payment was on a simulated rail. No real money moved."
+- Run 1: say the payments are real and small, not the simulated line. In a seller's window the paid line reads "paid: the buyer says it paid … msat; your own wallet is not checked here" and Kestrel's card line reads "after them came the only deal made in this run (on the real Lightning rail)". At Runs 6 and 14 the question says the payment is over Lightning and moves real money, and after you approve Maya says the buyer's wallet paid it. At Run 15 the receipt page does not say the payment was on a simulated rail.
 - After Run 16, read both balances again: the buyer's has gone down by the two payments and their fees (at least 3,200 msat in all); a balance that did not move means that payment did not go through. The wallets are not reset.
 
 ## The testbed: every role in one step

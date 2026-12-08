@@ -1877,11 +1877,12 @@ def ard_open_card_page(seller: str = "") -> None:  # noqa: F811 -- one tool per 
     listing, said to be not checked, when the card is signed by the key that listing's commitment names. Call it for every
     request to see a History card, in any words, whether or not they say "page" or "browser": once for each card they
     ask for (both sellers' cards: once with "alder", once with "kestrel"). Answer with this tool's line only: run no
-    assessment and repeat none. When they ask for the sellers' cards again or fresh, or none has been fetched yet, call
-    ard_show_history first, once, and say its lines too. Only when this
+    assessment and repeat none. Showing a card again opens the one already checked: call ard_show_history first, once, only
+    when no card has been fetched yet, when they ask for the cards fresh, or when the same message goes on to assess or
+    order again (a fetch clears the assessment and the pick), and say its lines too. Only when this
     tool says the card has not been fetched and checked yet, call ard_show_history once, then this tool once more. If it
-    refuses again, make no further call in that answer and say only "That card's page can't be opened right now."
-    (Sherlock2's words), naming no tool; any other refusal is said as the tool gives it. The page opens in the browser,
+    refuses again, make no further call for that card in that answer and say only "That card's page can't be opened right
+    now." (Sherlock2's words), naming no tool; the other card they asked for is still opened. Any other refusal is said as the tool gives it. The page opens in the browser,
     so say that and nothing more about it: never copy or link the file, and give its path only when the tool says it
     was written, not opened."""
     _open_card_page(seller)

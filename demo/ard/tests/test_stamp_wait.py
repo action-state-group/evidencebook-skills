@@ -14,46 +14,6 @@ def test_the_card_waits_as_long_as_the_receipt_does():
     assert pt.STAMP_WAIT_S == receipt.PAGE_WAIT_S == 30
 
 
-def _tool(monkeypatch, party, role="maya"):
-    import desktop_server as ds
-    import flow
-
-    monkeypatch.setattr(ds, "ROLE", role)
-    monkeypatch.setattr(ds, "_own", lambda: (party, "Maya"))
-    monkeypatch.setattr(ds, "session", lambda: type("S", (), {"deals": [], "pack": None})())
-    monkeypatch.setattr(ds, "_ceilings", lambda pack: {})
-    monkeypatch.setattr(ds.screens, "limit_line", lambda *a: "limit")
-    monkeypatch.setattr(ds.packs, "starting", lambda: None)
-    monkeypatch.setattr(flow, "read_card", lambda b: ({"outcomes": {"of": 2, "held": 2, "did_not_hold": 0}},
-                                                      {"anchor_time": "2026-11-25T22:00:00Z"}, None))
-    return ds
-
-
-class Maya:
-    """A buyer's party that records the order of its calls."""
-
-    def __init__(self, wait):
-        self.calls, self.wait, self.logged = [], wait, []
-        self.dir = None
-
-    def wait_checkpoint(self, seconds=0, say=None):
-        self.calls.append(("wait_checkpoint", seconds))
-        return self.wait()
-
-    def stamp(self):  # the card must not stop at the cut: a bare stamp is not the witness's
-        self.calls.append(("stamp",))
-
-    def card_bundle(self, shared):
-        self.calls.append(("card_bundle", shared))
-        return "card.json"
-
-    def log(self, line):
-        self.logged.append(line)
-
-    def notes(self, record_type=""):
-        return []  # no spending limit sealed
-
-
 def test_the_card_page_waits_for_the_witness_then_draws_and_a_slow_witness_still_draws(monkeypatch, tmp_path):
     import pages
 

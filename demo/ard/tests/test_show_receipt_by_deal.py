@@ -84,24 +84,26 @@ def test_a_window_with_no_deal_says_so_for_a_number_and_for_none(window, monkeyp
     assert ds.ard_open_receipt_page("71ccc09d") == "No deal yet, so no receipt."
 
 
-def test_a_seller_window_matches_only_its_live_deals(tmp_path, monkeypatch):
-    live, sample = "deal-aaaa111100000001", "deal-aaaa222200000002"
-    (tmp_path / "handled").mkdir()
-    (tmp_path / "handled" / f"{live}.offer").write_text("")
-    p = types.SimpleNamespace(dir=tmp_path, deals=lambda: [{"deal_id": live, "version": "x-deal-v1"},
-                                                           {"deal_id": sample, "version": "x-deal-v1"}])
+@pytest.mark.parametrize("role,label", [("alder", "Alder Print Co."), ("kestrel", "Kestrel Print")])
+def test_a_seller_window_opens_an_earlier_live_deal_and_never_a_sample(tmp_path, monkeypatch, role, label):
     import pages
+    old, new, sample = "deal-aaaa111100000001", "deal-bbbb111100000003", "deal-aaaa222200000002"
+    (tmp_path / "handled").mkdir()
+    for live in (old, new):
+        (tmp_path / "handled" / f"{live}.offer").write_text("")
+    p = types.SimpleNamespace(dir=tmp_path, deals=lambda: [{"deal_id": d, "version": "x-deal-v1"} for d in (sample, old, new)])
     shown = []
-    monkeypatch.setattr(ds, "ROLE", "alder")
-    monkeypatch.setattr(ds, "_own", lambda: (p, "Alder Print Co."))
-    monkeypatch.setattr(ds, "_own_deal", lambda: (p, "Alder Print Co.", live))
+    monkeypatch.setattr(ds, "ROLE", role)
+    monkeypatch.setattr(ds, "_own", lambda: (p, label))
+    monkeypatch.setattr(ds, "seller", lambda: types.SimpleNamespace(party=p, label=label))
     monkeypatch.setattr(ds, "_rail_name", lambda: "fake")
     monkeypatch.setattr(receipt, "receipt_page", lambda p, name, deal_id, **kw: shown.append(deal_id) or "page.html")
     monkeypatch.setattr(pages, "open_page", lambda path: True)
-    assert ds.ard_open_receipt_page("aaaa1111") == "Alder Print Co.: your receipt page opened in the browser."
+    opened = f"{label}: your receipt page opened in the browser."
+    assert ds.ard_open_receipt_page("aaaa1111") == opened and ds.ard_open_receipt_page() == opened
     out = ds.ard_open_receipt_page("aaaa2222")  # a deal in its records that it did not take part in: not its receipt
-    assert out == "Alder Print Co.: no deal is numbered aaaa2222, so no receipt is shown; your deals are aaaa1111."
-    assert shown == [live]
+    assert out == f"{label}: no deal is numbered aaaa2222, so no receipt is shown; your deals are aaaa1111, bbbb1111."
+    assert shown == [old, new]
 
 
 def test_the_page_line_speaks_to_the_buyer_as_your_and_a_seller_adds_the_shop_name(tmp_path, monkeypatch):

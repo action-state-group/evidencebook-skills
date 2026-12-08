@@ -347,14 +347,13 @@ def test_the_lag_line_is_not_printed_when_no_ruling_line_was_shown(tmp_path, mon
 
 
 #: #826: the hand run of PR 825 (Run 8): Kestrel's card said "0 open" after Maya's dispute had reached Kestrel, and the
-#: reply gave no as-of time. Both seller card tools print the card's as-of time beside the shop's own dated lines, and the
+#: reply gave no as-of time. The activity prints the card's as-of time beside the shop's own dated lines, and the
 #: sellers' shared first message (test_recipes) has every card reply say it; #827: the activity also has the publish time.
 CHECKPOINT = "2026-11-27T21:15:00Z"
 
 
-@pytest.mark.parametrize("tool", ["activity", "card"])
 @pytest.mark.parametrize("role", SELLER_ROLES)
-def test_both_seller_card_tools_give_the_cards_as_of_time_and_the_activity_the_publish_time(tmp_path, monkeypatch, tool, role):
+def test_the_activity_gives_the_cards_as_of_time_and_the_publish_time(tmp_path, monkeypatch, role):
     from types import SimpleNamespace
     agent = _Agent(tmp_path)
     agent.name, agent.label = role, ds.SELLERS[role]["label"]
@@ -379,10 +378,9 @@ def test_both_seller_card_tools_give_the_cards_as_of_time_and_the_activity_the_p
     out = ds.ard_seller_activity()
     assert "REFUSED" not in out, out
     assert f"as of your checkpoint at {screens.local_time(CHECKPOINT, date=True)}" in out, out
-    # both tools show the dispute's own time beside the card's, to compare (Sherlock2 on PR 831: Run 8 asks for the card)
+    # the dispute's own time beside the card's, to compare (Sherlock2 on PR 831)
     assert re.search(r"^  \d\d:\d\d:\d\d \S+  dispute received: ", out, re.M), out
-    if tool == "activity":
-        assert re.search(r"^  \d\d:\d\d:\d\d \S+  your shop published its offer at ", out, re.M), out
+    assert re.search(r"^  \d\d:\d\d:\d\d \S+  your shop published its offer at ", out, re.M), out
     assert not clean(out), clean(out)
 
 

@@ -227,9 +227,9 @@ def test_a_sellers_activity_card_line_names_its_sample_deals(monkeypatch, tmp_pa
 # -- #818: opening a card as a page ------------------------------------------------------------------------
 
 def test_opening_a_sellers_card_as_a_page_names_the_history_step_and_no_assessment(monkeypatch):
-    doc = ds.ard_open_card_page.__doc__
+    doc = " ".join(ds.ard_open_card_page.__doc__.split())
     assert "ard_show_history" in doc and "ard_assess" not in doc and "run no assessment and repeat none" in doc
-    assert "answer with this tool's line only" in doc
+    assert "Answer with this tool's line only" in doc and "Showing a card again opens the one already checked" in doc
     monkeypatch.setattr(ds, "ROLE", "maya")
     monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(evidence={}, deals=[]))
     out = ds.ard_open_card_page("kestrel")
@@ -251,7 +251,7 @@ def test_a_card_refused_when_last_fetched_can_be_opened_once_a_later_fetch_check
     ev.read = types.SimpleNamespace(signer=SAMPLE_KEY, file=tmp_path / "c.json")  # the later ard_show_history checked it
     assert ds.ard_open_card_page("kestrel") == "Kestrel Print's History card page opened in the browser."
     doc = " ".join(ds.ard_open_card_page.__doc__.split())
-    assert "once more" in doc and "make no further call in that answer" in doc
+    assert "once more" in doc and "make no further call for that card" in doc and "other card they asked for is still opened" in doc
     assert "say only \"That card's page can't be opened right now.\"" in doc  # Codex round 3, Sherlock2's words
 
 

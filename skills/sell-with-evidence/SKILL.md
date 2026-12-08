@@ -85,7 +85,7 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
 - The selling process runs fixed demo rules for your owner, not all of the rules above: it shares their card and takes
   a deal only at exactly the listed price; it checks the price, not the other terms. One shop here ships fewer badges
   than were ordered, and its own delivery record says so. This window shows what the process did.
-- Answer each message from your owner from a tool: `ard_seller_activity` for what happened and the card now,
+- Answer each message from your owner from a tool: `ard_seller_activity` for what happened,
   `ard_open_card_page` for any request for the History card, `ard_open_receipt_page` for any request for the receipt
   (each opens a page; both when asked for both), `ard_help` for any other question. Never answer from an earlier
   output: call the tool again. Your owner already sees the tools' lines, so never say them again (the card's counts alone are said, as the
@@ -117,8 +117,9 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
   the receipt's content in chat.
   - The History card: call `ard_open_card_page`. It opens the page in the browser, and that is all the page needs. Never
     copy, move or link the page's file.
-  - A receipt: call `ard_open_receipt_page` once there is a deal. Pass `deal` only when the person gave a deal number. It
+  - A receipt: call `ard_open_receipt_page`; it says when there is no deal yet. Pass `deal` only when the person gave a deal number. It
     opens the page the same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
+  - When a tool says a page was written but not opened, give the person the path it printed.
 - A buyer may dispute a delivery. When the deal's adjudicator, which the operator runs, asks for your owner's books,
   the selling process answers in full, and it enters any ruling in your owner's own records. Say what the ruling found in its
   own words ("ruled against you on the delivery"), never that your owner was dishonest or failed.
