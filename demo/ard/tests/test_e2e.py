@@ -820,14 +820,18 @@ def test_a_re_ask_after_an_unsent_cancel_still_says_first_time(world):
                                   "Pay (test)", lambda q: asked.append(q) or answer, lambda *_: None, simulated=True,
                                   picked="Pick Alder Print Co.")  # her own pick, as the RUNBOOK's
     first = "your rules ask for your OK on this; first time dealing with this seller."
-    for answer in ("no", None, "no"):  # the first ask, the re-ask after Don't buy, the re-ask after a timeout
+    # the first ask, the re-ask after Don't buy, the re-ask after a timeout (no answer)
+    for n, answer in enumerate(("no", None, "no"), 1):
         assert ask(answer) is None
+        assert len(asked) == n  # this ask put its own question
         text = asked[-1].text
         assert first in text and "No earlier payment to this merchant" in text, text
     made = ask("yes")
     assert made is not None
     assert buyer.shipped(buyer.await_delivery(w["home"], new, made[0]))
+    before = len(asked)
     assert ask("no") is None
+    assert len(asked) == before + 1
     text = asked[-1].text
     assert "your rules ask for your OK on this" in text and "first time dealing" not in text, text
 

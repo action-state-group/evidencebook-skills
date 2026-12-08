@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 
 import os
 
+import subprocess
+
 import pytest
 
 import adjudicator as adj
@@ -398,6 +400,13 @@ def test_a_deal_software_without_unsent_stops_before_a_draft(monkeypatch, tmp_pa
         assert str(refused.value) == buyer.OLD_DEAL_SOFTWARE
         assert calls == [] and sealed == []
         calls.clear()
+    def hangs(*a, **k):
+        raise subprocess.TimeoutExpired("capsulectl-deal", 30)
+    with monkeypatch.context() as mp:
+        mp.setattr(buyer.subprocess, "run", hangs)
+        with pytest.raises(buyer.pt.Refused):
+            pays()
+    assert calls == []
     write("echo '--unsent'")
     assert pays()
     assert "draft" in calls and "paid" in calls
