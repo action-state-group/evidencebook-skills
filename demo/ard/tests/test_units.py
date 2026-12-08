@@ -376,6 +376,40 @@ def test_nothing_reaches_the_seller_before_the_persons_yes(monkeypatch):
     assert sealed == []  # a check that passed needs no answer sealed
 
 
+def test_a_deal_software_without_unsent_stops_before_a_draft(monkeypatch, tmp_path):
+    # evidencebook-skills#935: an order it could not cancel as unsent is never drafted; a set-up run again replaces the
+    # binary at the same path, and the next order goes on
+    calls, sealed, Rail, who = _pay_world(monkeypatch, {"proceed": True, "check_id": "c"})
+    binary = tmp_path / "capsulectl-deal"
+    who.ctl = type("Ctl", (), {"binary": str(binary)})()
+
+    def pays():
+        return buyer.open_and_pay(None, who, "alder", "k", assessment("GO"), {}, Rail, "Pay?", lambda q: "yes", print,
+                                  simulated=True)
+
+    def write(body):
+        binary.write_text(f"#!/bin/sh\n{body}\n")
+        binary.chmod(0o755)
+    for body in (None, "echo '--out string'", "echo '--unsent'; exit 1"):  # no binary, v0.1.5, a help that fails
+        if body is not None:
+            write(body)
+        with pytest.raises(buyer.pt.Refused) as refused:
+            pays()
+        assert str(refused.value) == buyer.OLD_DEAL_SOFTWARE
+        assert calls == [] and sealed == []
+        calls.clear()
+    write("echo '--unsent'")
+    assert pays()
+    assert "draft" in calls and "paid" in calls
+
+
+def test_the_unsent_drafts_cancel_says_unsent():
+    ran = []
+    who = type("Who", (), {"run": lambda self, *a: ran.append(a), "tmp": lambda self, n: n})()
+    buyer.cancel_draft(who, buyer.Deal("deal-01", "alder", "k", 1000, "offer-digest"))
+    assert ran == [("offer", "cancel", "offer-digest", "--unsent", "--out", "cancel.json")]
+
+
 def test_a_paused_payment_shows_and_seals_the_card(monkeypatch):
     # Sherlock2's ruling on evidencebook#890 (Option A): the card the answer is sealed with is on the screen, in full
     card = "PAUSED FOR YOU\nPay 1,000 msat to Alder?"
