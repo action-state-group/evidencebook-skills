@@ -1,0 +1,43 @@
+# Whether the hosted ARD sellers run the capsulectl release a guest's set-up installs (demo/ard/hosted/DESIGN.md 3c). While they
+# lag it, a guest on the hosted path is refused, and the cure is the manual `hosted sellers deploy` run (DEPLOY.md section 6).
+# Its own workflow so that its red run has its own ci-red issue (evidencebook-skills#1037: as a job of tests.yml it only added a
+# comment to the heavy-tests issue, already open for other failures). Never on a pull request: a release is no PR's fault.
+# GitHub may start a scheduled run hours late.
+name: hosted sellers version
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hosted-skew:
+    if: github.repository == 'action-state-group/evidencebook-skills'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # A hung probe must end as a failure: a job stopped by its own time limit is "cancelled", which `report` does not catch
+      - run: timeout 120 python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io
+
+  report:
+    needs: [hosted-skew]
+    # Not a dispatch on a branch: only main and the schedule open a ci-red issue.
+    if: failure() && (github.event_name == 'schedule' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: open or comment on the ci-red issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "hosted ARD sellers lag the capsulectl release or cannot be checked"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ASSIGNEE: ${{ vars.CI_FAILURE_ASSIGNEE }}
+        run: bash .github/scripts/report-failure.sh
