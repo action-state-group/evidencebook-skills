@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import os
+import sqlite3
 import types
 
 import pytest
@@ -199,9 +200,13 @@ def test_the_seller_admits_under_the_demo_seller_pack_and_seals_its_digest(books
     offer = maya.offer(seller.key_id, "200 badges", price, "1" * 64, named)
     seller.receive(offer["file"])
     assert seller.admit(offer["deal_id"], decision)
-    seller.intent(offer["deal_id"], "sell badges at the listed price", "service", ["commit"], None, "the buyer")
-    seller.agree(offer["offer"])  # a deal book opens at the agreement, which cites the admit record
-    assert digest in json.dumps(seller.run("export", "--deal", offer["deal_id"]))
+    book = sqlite3.connect(seller.dir / "deal" / "deal.db")  # no verb prints an admit record
+    try:
+        (sealed,), = book.execute("SELECT payload FROM deal_v1_admits").fetchall()
+    finally:
+        book.close()
+    body = json.loads(sealed)["body"]
+    assert (body["pack_digest"], body["outcome"]) == (digest, "GO"), body
 
 
 def test_an_offer_above_the_seller_packs_tier_is_not_admitted():
