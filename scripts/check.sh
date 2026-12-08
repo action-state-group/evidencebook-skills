@@ -136,12 +136,6 @@ light_select() {
     case $f in
       # No CI runner has Goose.app, so its four-process test (test_testbed.py) stays here.
       demo/ard/goose/open-windows.py | demo/ard/tests/test_testbed.py) ard_tests[demo/ard/tests/test_testbed.py]=1 need_goose=1 ;;
-      # macOS's /bin/bash 3.2 is on no CI runner: a change to these scripts runs the tests that start them with it.
-      scripts/report.sh)
-        for t in test_report_sh test_report_sh_judge_model_id test_report_sh_shared test_report_receipts test_report_wording; do
-          [[ ! -f "tests/$t.py" ]] || unit_tests[$t]=1
-        done ;;
-      demo/quickstart/setup.sh) [[ ! -f tests/test_quickstart_setup.py ]] || unit_tests[test_quickstart_setup]=1 ;;
       requirements.txt) all_unit=1 report_touched=1 obligations_touched=1 ;;
       tests/fresh_env_report.sh | tests/fresh_env_deals.sh) report_touched=1 ;;
       tests/fresh_env_obligations.sh | tests/fresh_env.sh | tests/fresh_env_outcomes.sh | tests/quickstart_guide.sh) obligations_touched=1 ;;

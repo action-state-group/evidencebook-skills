@@ -16,6 +16,8 @@ import tempfile
 import time
 import unittest
 
+import yaml
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CHECK = ROOT / "scripts" / "check.sh"
 FAST = ["unit", "hosted-unit", "hosted-image", "admission-engine", "live-engine", "report-grades", "obligations-report",
@@ -471,7 +473,7 @@ class Light(Stubbed):
     FILES = ["scripts/rollup.py", "tests/test_rollup.py", "tests/test_check_sh.py", "demo/ard/pages.py",
              "demo/ard/goose/open-windows.py", "demo/ard/tests/test_testbed.py", "demo/ard/tests/test_e2e.py",
              "demo/tau2-live/run.py", "demo/ard/hosted/server.py", "tests/tau2_book.sh", "requirements.txt",
-             "README.md", "scripts/report.sh", "tests/test_report_sh.py", "tests/test_report_wording.py"]
+             "README.md"]
 
     def setUp(self):
         super().setUp()
@@ -530,9 +532,6 @@ class Light(Stubbed):
                          self.ALWAYS + ["unit-touched: runs (every module)", "report-grades: runs",
                                         "obligations-report: runs"])
 
-    def test_report_sh_takes_the_tests_that_start_it(self):
-        self.assertIn("unit-touched: runs (test_report_sh test_report_wording)", self.runs("scripts/report.sh"))
-
     def test_a_non_ascii_name_is_read(self):
         self.write("tests/test_\u00e9.py", "b\n")
         self.assertIn("unit-touched: runs (test_\u00e9)", self.run_light().stdout)
@@ -559,10 +558,10 @@ class PullRequestCoverage(unittest.TestCase):
     def test_tests_yml_runs_the_unit_suites_on_pull_requests(self):
         workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text()
         self.assertRegex(workflow, r"(?m)^on:\n  pull_request:\n")
-        for job in ("ard-demo", "tau2-live"):
-            head = re.search(rf"(?ms)^  {job}:\n(.*?)^    steps:", workflow).group(1)
-            self.assertNotIn("pull_request' ", re.sub(r"(?m)^\s*witness:.*$", "", head), job)
-            self.assertNotRegex(head, r"(?m)^    if:.*event_name", job)
+        jobs = yaml.safe_load(workflow)["jobs"]
+        for job in ("ard-demo", "tau2-live", "macos-bash3"):
+            # the whole condition, however it is folded: a job that names the event may leave pull requests out
+            self.assertNotIn("event_name", str(jobs[job].get("if", "")), job)
         self.assertIn("github.event_name == 'pull_request') && '[\"local\"]'", workflow)
         steps = {s.split("\n", 1)[0]: s for s in workflow.split("\n      - name: ")[1:]}
         for name in ("the demo's tests", "unit tests"):

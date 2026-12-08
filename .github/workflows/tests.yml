@@ -2,7 +2,7 @@
 # The suites over about five minutes: the ARD demo end to end and the live tau2
 # demo, and the vendored capsule-viewer drift check (viewer-drift, #500). They
 # run nightly, on a push to main that changes their inputs, and by hand (workflow_dispatch, also on a branch)
-# (asg-agent-team-ethan#409). A pull request runs only ard-demo's and tau2-live's unit tests, which the light local
+# (asg-agent-team-ethan#409). A pull request runs only ard-demo's and tau2-live's unit tests and macos-bash3, which the light local
 # check no longer runs in full (evidencebook-skills#1032); the end-to-end steps and viewer-drift are skipped there.
 # `scripts/check.sh --full` runs all of it locally (evidencebook-skills#425). The file keeps its
 # name so the pinned refs below stay where open branches edit them. Nothing
@@ -309,6 +309,40 @@ jobs:
         working-directory: demo/tau2-live
         run: CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" python3 tests/e2e_range.py "$RUNNER_TEMP/tau2-range"
 
+  macos-bash3:
+    # The tests that start the repository's shell scripts with /bin/bash, on the one runner where that is bash 3.2, as on
+    # a person's Mac (evidencebook-skills#1032: the light local check runs them only when their own file changes). The
+    # two Bash 3 classes must run: a skip fails the job.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      ARD_EVIDENCEBOOK: ${{ github.workspace }}/.deps/evidencebook
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: action-state-group/evidencebook
+          ref: main
+          path: .deps/evidencebook
+          persist-credentials: false
+      - name: the commit of evidencebook main this run uses
+        run: echo "evidencebook main at $(git -C .deps/evidencebook rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt cryptography "mcp==2.3.0" "dns-aid==0.28.1" pytest pytest-xdist
+      - name: the two Bash 3 classes, a skip failing the job
+        run: |
+          PYTHONPATH=tests python tests/run_no_skip.py tests.test_report_sh.ReportShJudgedPathBash3 \
+            tests.test_report_sh_judge_model_id.ReportShJudgeModelIdBash3
+      - name: the other script tests that use /bin/bash
+        run: |
+          PYTHONPATH=tests python -m unittest -v test_quickstart_setup test_report_receipts test_report_wording test_latest_release
+      - name: the demo's script tests
+        run: python -m pytest -q -rs -n 4 --dist loadfile demo/ard/tests/test_setup.py demo/ard/tests/test_reset.py demo/ard/tests/test_runbook.py
+
   viewer-drift:
     # The demo's vendored capsule-viewer History script against capsule-viewer's newest ts/v* release
     # (evidencebook-skills#316). Here, not in fast.yml, so a viewer release never reddens a pull request
@@ -339,7 +373,7 @@ jobs:
 
   report:
     # A red run on main or a nightly reaches a person the same day: one open ci-red issue per workflow.
-    needs: [capsule-anchor, ard-demo, tau2-live, viewer-drift, hosted-skew]
+    needs: [capsule-anchor, ard-demo, tau2-live, macos-bash3, viewer-drift, hosted-skew]
     # Not a dispatch on a branch: only main and the nightly open a ci-red issue.
     if: failure() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule')
     runs-on: ubuntu-latest
