@@ -333,6 +333,7 @@ jobs:
               kill -0 -- "-$guide" 2>/dev/null || kill -0 -- "-$others" 2>/dev/null || break
               sleep 0.1
             done
+            kill -KILL -- "-$guide" "-$others" 2>/dev/null || true  # a cleanup past the grace period
           }
           trap stop_both EXIT
           trap 'exit 130' INT TERM
