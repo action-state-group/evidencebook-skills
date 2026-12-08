@@ -5,8 +5,8 @@
 # secrets; nothing here needs one (no model runs: the end-to-end report takes
 # the no-judge path). The suites over about five minutes (ard-demo, tau2-live)
 # and the vendored capsule-viewer drift check (viewer-drift, evidencebook-skills#500:
-# a viewer release is no PR's fault) are in tests.yml and run nightly and on main, not on pull requests
-# (asg-agent-team-ethan#409). Locally, `scripts/check.sh` runs this set and the
+# a viewer release is no PR's fault) are in tests.yml and run nightly and on main; on pull requests tests.yml runs
+# only their unit tests (asg-agent-team-ethan#409, evidencebook-skills#1032). Locally, `scripts/check.sh` runs this set and the
 # unit tests of tests.yml's jobs; `scripts/check.sh --full` adds their
 # end-to-end runs (evidencebook-skills#425).
 name: tests
@@ -305,7 +305,7 @@ jobs:
     # test reads the source store's report, runs `terms init --store` and `terms run --dry-run` over it and compares two
     # runs (tests/test_terms_studio.py V1ReplayStore). capsulectl is built from capsule-cli's and capsulectl-deal from
     # evidencebook's current main (evidencebook-skills#513); the script and its fixtures come from that same evidencebook
-    # checkout, and the three commits are printed. tests.yml does not run on pull requests, so this job is the PR's check.
+    # checkout, and the three commits are printed.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

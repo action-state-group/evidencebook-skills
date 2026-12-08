@@ -471,7 +471,7 @@ class Light(Stubbed):
     FILES = ["scripts/rollup.py", "tests/test_rollup.py", "tests/test_check_sh.py", "demo/ard/pages.py",
              "demo/ard/goose/open-windows.py", "demo/ard/tests/test_testbed.py", "demo/ard/tests/test_e2e.py",
              "demo/tau2-live/run.py", "demo/ard/hosted/server.py", "tests/tau2_book.sh", "requirements.txt",
-             "README.md"]
+             "README.md", "scripts/report.sh", "tests/test_report_sh.py", "tests/test_report_wording.py"]
 
     def setUp(self):
         super().setUp()
@@ -510,7 +510,7 @@ class Light(Stubbed):
         self.assertEqual(self.runs("README.md"), self.ALWAYS)
 
     def test_a_script_takes_its_test(self):
-        self.assertEqual(self.runs("scripts/rollup.py"), self.ALWAYS + ["unit-touched: runs (tests.test_rollup)"])
+        self.assertEqual(self.runs("scripts/rollup.py"), self.ALWAYS + ["unit-touched: runs (test_rollup)"])
 
     def test_the_goose_script_takes_the_real_goose_test(self):
         self.assertEqual(self.runs("demo/ard/goose/open-windows.py"),
@@ -530,9 +530,21 @@ class Light(Stubbed):
                          self.ALWAYS + ["unit-touched: runs (every module)", "report-grades: runs",
                                         "obligations-report: runs"])
 
+    def test_report_sh_takes_the_tests_that_start_it(self):
+        self.assertIn("unit-touched: runs (test_report_sh test_report_wording)", self.runs("scripts/report.sh"))
+
+    def test_a_non_ascii_name_is_read(self):
+        self.write("tests/test_\u00e9.py", "b\n")
+        self.assertIn("unit-touched: runs (test_\u00e9)", self.run_light().stdout)
+
+    def test_the_job_imports_modules_as_discover_does(self):
+        # tests import each other by bare name (test_rollup_day imports test_result_v0).
+        body = CHECK.read_text().split("\njob_unit() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('PYTHONPATH=tests PATH="$py/bin:$PATH" python -m unittest "$@"', body)
+
     def test_an_untracked_test_is_taken(self):
         self.write("tests/test_new.py", "b\n")
-        self.assertIn("unit-touched: runs (tests.test_new)", self.run_light().stdout)
+        self.assertIn("unit-touched: runs (test_new)", self.run_light().stdout)
 
     def test_without_a_base_it_stops(self):
         self.git("update-ref", "-d", "refs/remotes/origin/main")
@@ -547,6 +559,11 @@ class PullRequestCoverage(unittest.TestCase):
     def test_tests_yml_runs_the_unit_suites_on_pull_requests(self):
         workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text()
         self.assertRegex(workflow, r"(?m)^on:\n  pull_request:\n")
+        for job in ("ard-demo", "tau2-live"):
+            head = re.search(rf"(?ms)^  {job}:\n(.*?)^    steps:", workflow).group(1)
+            self.assertNotIn("pull_request' ", re.sub(r"(?m)^\s*witness:.*$", "", head), job)
+            self.assertNotRegex(head, r"(?m)^    if:.*event_name", job)
+        self.assertIn("github.event_name == 'pull_request') && '[\"local\"]'", workflow)
         steps = {s.split("\n", 1)[0]: s for s in workflow.split("\n      - name: ")[1:]}
         for name in ("the demo's tests", "unit tests"):
             self.assertNotIn("github.event_name", steps[name].split("run:", 1)[0], name)

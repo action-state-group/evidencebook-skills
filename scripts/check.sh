@@ -111,7 +111,9 @@ light_select() {
   local base list f name stem t
   base=$(git merge-base HEAD origin/main 2>/dev/null) ||
     { echo "check.sh: --light needs a merge base with origin/main (git fetch origin)" >&2; exit 2; }
-  list=$(git diff --name-only --no-renames "$base" -- && git ls-files --others --exclude-standard) ||
+  # quotepath off: a non-ASCII name is read as it is, not quoted and then taken for a deleted file.
+  list=$(git -c core.quotepath=off diff --name-only --no-renames "$base" -- &&
+    git -c core.quotepath=off ls-files --others --exclude-standard) ||
     { echo "check.sh: --light could not read the changed files" >&2; exit 2; }
   mapfile -t changed < <(printf '%s' "$list" | sort -u)
   for f in "${changed[@]}"; do
@@ -128,12 +130,18 @@ light_select() {
         done ;;
       *)
         for t in "tests/$name" "tests/test_$stem.py" "tests/test_${stem}_${name##*.}.py"; do
-          [[ "${t##*/}" != test_*.py || ! -f "$t" ]] || { t=${t%.py}; unit_tests[${t//\//.}]=1; }
+          [[ "${t##*/}" != test_*.py || ! -f "$t" ]] || { t=${t##*/}; unit_tests[${t%.py}]=1; }
         done ;;
     esac
     case $f in
       # No CI runner has Goose.app, so its four-process test (test_testbed.py) stays here.
       demo/ard/goose/open-windows.py | demo/ard/tests/test_testbed.py) ard_tests[demo/ard/tests/test_testbed.py]=1 need_goose=1 ;;
+      # macOS's /bin/bash 3.2 is on no CI runner: a change to these scripts runs the tests that start them with it.
+      scripts/report.sh)
+        for t in test_report_sh test_report_sh_judge_model_id test_report_sh_shared test_report_receipts test_report_wording; do
+          [[ ! -f "tests/$t.py" ]] || unit_tests[$t]=1
+        done ;;
+      demo/quickstart/setup.sh) [[ ! -f tests/test_quickstart_setup.py ]] || unit_tests[test_quickstart_setup]=1 ;;
       requirements.txt) all_unit=1 report_touched=1 obligations_touched=1 ;;
       tests/fresh_env_report.sh | tests/fresh_env_deals.sh) report_touched=1 ;;
       tests/fresh_env_obligations.sh | tests/fresh_env.sh | tests/fresh_env_outcomes.sh | tests/quickstart_guide.sh) obligations_touched=1 ;;
@@ -396,7 +404,8 @@ job_unit() {
   aac=$(checkout agent-action-capsule "$(main_sha agent-action-capsule)")
   py=$(venv "$req" -r requirements.txt)
   (($#)) || set -- discover -s tests -p 'test_*.py'
-  AAC_CHECKOUT=$aac PATH="$py/bin:$PATH" python -m unittest "$@"
+  # tests/ on the path, as discover has it: modules import each other by bare name (--light names them so too).
+  AAC_CHECKOUT=$aac PYTHONPATH=tests PATH="$py/bin:$PATH" python -m unittest "$@"
 }
 
 # --light's jobs (light_select).
