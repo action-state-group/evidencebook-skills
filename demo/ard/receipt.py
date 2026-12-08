@@ -212,10 +212,10 @@ def countersign_line(cs: dict | Exception | None, name: str, counterparty: str) 
     # signature that fails to verify to unverified; why one is unchecked: dealStoredCountersignature there
     why = {"self_countersigned": f"it is by {whose(name)} own key, and a self-countersignature is not a check by anyone else",
            "unresolved_signer": "its signer is not listed in the countersigner directory, so who signed is unknown",
-           "unverified": "it does not verify, or it is of a type capsulectl does not check",
-           }.get(finding, "capsulectl could not check it: it has no usable countersigner directory, could not read the "
-                          "one it has, or the countersigned copy it stores does not verify")
-    return (f"Not countersigned: capsulectl holds a countersignature for {whose(name)} records of this deal, but it does not "
+           "unverified": "it does not verify, or it is of a type that is not checked",
+           }.get(finding, "it could not be checked: there is no usable countersigner directory, the one there could not "
+                          "be read, or the countersigned copy it stores does not verify")
+    return (f"Not countersigned: a countersignature is held for {whose(name)} records of this deal, but it does not "
             f"count: {why}.")
 
 

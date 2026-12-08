@@ -198,7 +198,8 @@ liar-catch checks are Mesh's own exception, not a second commerce card: this ski
     yet, when they ask for the cards fresh, or when the same message goes on to assess or order again.
   - After a request to see cards or receipts, your reply is the page tool's line (or its refusal) only: a fetch's lines
     stay in its tool block, so do not repeat them or the card's counts.
-  - A receipt: call `ard_open_receipt_page`, however they name the deal; it says when there is no deal yet. Never ask for a deal
+  - A receipt: call `ard_open_receipt_page`, however they name the deal (for an earlier deal whose number no tool printed, ask
+    which number); it says when there is no deal yet. Never ask for a deal
     number first. Pass `deal` only when the person gave a deal number; when they name the seller instead, pass `seller`. It
     opens the page the same way; if it says there is no receipt page yet, say so and do not retry in the same turn.
   - When a tool says a page was written but not opened, give the person the path it printed.

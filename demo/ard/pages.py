@@ -279,7 +279,7 @@ def countersign_slot(stamp: dict | None) -> dict:
     ``countersign``), the same stamp the receipt line says: passed only for the rung ``countersigned`` or
     ``countersigned_in_part``, with its signer, time and how far into the party's records it reaches. Any other finding
     (not countersigned, self-countersigned, unresolved signer, unchecked, unverified) is ``none``: the finding ``unverified``
-    also covers a type capsulectl does not check, so it is never drawn as failed from here."""
+    also covers a type that is not checked, so it is never drawn as failed from here."""
     if not isinstance(stamp, dict) or stamp.get("rung") not in ("countersigned", "countersigned_in_part"):
         return {"state": "none"}
     if not (stamp.get("signer") and stamp.get("recomputed_at")):  # a countersigned slot names who and when, never a bare pass

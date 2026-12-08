@@ -1736,8 +1736,8 @@ def _own_deal() -> tuple[pt.Party, str, str | None]:
     return p, name, (d.deal_id if d else None)
 
 
-def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
-    """The deal (its id, and the seller's label for a buyer) whose id, after ``deal-``, starts with ``number`` (the 8
+def _deal_numbered(number: str, name: str) -> str | None:
+    """The id of the deal whose id, after ``deal-``, starts with ``number`` (the 8
     characters a receipt prints, or more). Prints the refusal and gives no id when there is none or more than one."""
     if ROLE in SELLERS:
         p, _ = _own()
@@ -1750,16 +1750,16 @@ def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
     # the deal id's first characters (the sibling tools' wording, stricter here); an empty string or other words name no deal
     found = [m for m in mine if re.fullmatch(r"[0-9a-f]+", want) and m[0][5:].lower().startswith(want)]
     if len(found) == 1:
-        return found[0]
+        return found[0][0]
     if not mine:
         print(_labelled(name, "no deal yet, so no receipt"))
-        return None, ""
+        return None
     have = ", ".join(i[5:13] + (f" ({who})" if who else "") for i, who in mine)  # a buyer's deals say whose they are
     said = number.strip()
     said = said if len(said) <= 24 else said[:24] + "..."
     why = f"no deal is numbered {said}" if not found else f"more than one deal's number starts with {said}"
     print(_labelled(name, f"{why}, so no receipt is shown; your deals are {have}."))
-    return None, ""
+    return None
 
 
 def _open_receipt_page(deal: str, seller: str = "") -> None:
@@ -1768,7 +1768,7 @@ def _open_receipt_page(deal: str, seller: str = "") -> None:
 
     p, name, deal_id = _own_deal()
     if deal.strip():
-        deal_id, _ = _deal_numbered(deal, name)
+        deal_id = _deal_numbered(deal, name)
         if deal_id is None:
             return
     elif seller.strip():  # only Maya's window takes a seller: her latest deal with that one, never another's
@@ -1797,8 +1797,8 @@ def ard_open_receipt_page(deal: str = "") -> None:
     """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
     page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
     tool for every request for a receipt, in any words, whether or not they say "page" or "browser", and however they
-    name the deal: never ask for a number before calling. With no input it is the latest deal; `deal` is the deal number
-    the receipt prints (for example 71ccc09d). A name in the request ("the deal with Maya") is not a deal number: leave `deal` out. A number that matches none of this window's deals, or more than
+    name the deal: never ask for a number before calling for a request that names no deal, or only who it was with. With no input it is the latest deal; `deal` is the deal number
+    the receipt prints (for example 71ccc09d). For a deal other than the latest ("the first one") with no number given, pass one only if a tool printed it for that deal; otherwise ask which number. A name in the request ("the deal with Maya") is not a deal number: leave `deal` out. A number that matches none of this window's deals, or more than
     one, opens no page and names the deals it has; pass only a number the person gave or a tool printed, never a guess.
     The page opens in the browser, so say that and nothing more about it: never copy or link the file, and give its path
     only when the tool says it was written, not opened."""
@@ -1810,8 +1810,8 @@ def ard_open_receipt_page(deal: str = "", seller: str = "") -> None:  # noqa: F8
     """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
     page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
     tool for every request for a receipt, in any words, whether or not they say "page" or "browser", and however they
-    name the deal: never ask for a number before calling. With no input it is the latest deal; `deal` is the deal number
-    the receipt prints (for example 71ccc09d). When they name a shop and gave no number, pass `seller` ("alder" or "kestrel"): the latest deal with that shop, never another one. A number that matches none of this window's deals, or more than
+    name the deal: never ask for a number before calling for a request that names no deal, or only who it was with. With no input it is the latest deal; `deal` is the deal number
+    the receipt prints (for example 71ccc09d). For a deal other than the latest ("the first one") with no number given, pass one only if a tool printed it for that deal; otherwise ask which number. When they name a shop and gave no number, pass `seller` ("alder" or "kestrel"): the latest deal with that shop, never another one. A number that matches none of this window's deals, or more than
     one, opens no page and names the deals it has; pass only a number the person gave or a tool printed, never a guess.
     The page opens in the browser, so say that and nothing more about it: never copy or link the file, and give its path
     only when the tool says it was written, not opened."""
