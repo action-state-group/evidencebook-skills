@@ -164,6 +164,12 @@ def _drawn(page) -> str:
     return run.stdout
 
 
+def _text(drawn: str) -> str:
+    """The words a drawn page shows: no script, style or markup."""
+    import html
+    return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", re.sub(r"(?s)<(script|style)\b.*?</\1>", "", drawn))).split())
+
+
 def _until(pred, seconds, step=3):
     stop = time.time() + seconds
     while time.time() < stop:
@@ -421,6 +427,13 @@ def test_two_deals_a_ruled_dispute_limits_the_seller_in_deal_2(world):
     assert checked["verdict"] == "VALID", checked
     carried = json.loads(re.search(r"capsulectlDealPage = Object\.freeze\((.*?)\);\n", html).group(1))
     assert checked["bundle_digest"] == carried["verifier_report"]["bundle_digest"]
+    # #990: the same deal's page offers a dispute to the local demo's Maya, and a guest run's page offers and announces none
+    local = _text(_drawn(page))
+    guest = _text(_drawn(receipt.receipt_page(w["maya"], "Maya", deal2.deal_id, rail="simulated", seller=False, guest=True)))
+    offers = re.compile(r"raise a (problem|dispute)|About the adjudicator", re.I)
+    assert offers.search(local), local
+    assert not offers.search(guest), guest
+    assert "Going as agreed" in guest, "the guest page still draws the deal"
 
 
 @pytest.mark.skipif(not os.environ.get("CAPSULECTL"), reason="CAPSULECTL names capsule-cli's capsulectl (countersign request)")

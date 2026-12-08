@@ -58,7 +58,8 @@ def test_after_a_hosted_deal_the_guest_is_told_where_it_stands():
     plain = buyer.after_delivery("alder", "200 of 200 badges")
     hosted = buyer.after_delivery("alder", "200 of 200 badges", hosted=True)
     assert hosted.startswith(plain) and hosted.endswith(screens.HOSTED_AFTER_DEAL)
-    assert f"{wording.CAN_STILL_BE_DISPUTED} for 7 days" in hosted and "may be replaced" in hosted and "Its record keeps that 7-day window, but you cannot dispute a deal in the guest run." in hosted
+    assert "stays not final for 7 days, the dispute window its record keeps. You cannot dispute a deal in the guest run." in hosted
+    assert "may be replaced" in hosted and wording.CAN_STILL_BE_DISPUTED not in hosted and "nobody disputes" not in hosted
 
 
 def test_a_dispute_against_a_hosted_seller_is_refused_in_plain_words(tmp_path, monkeypatch):

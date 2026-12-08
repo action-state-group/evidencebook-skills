@@ -51,6 +51,19 @@ def test_a_number_carries_that_deals_own_guest_flag_not_the_latest_deals(window,
     assert guests == [True, False]
 
 
+def test_the_receipt_page_carries_the_shown_deals_own_guest_flag(window, monkeypatch):  # #990
+    import pages
+    guests = []
+    ds._own_deal()[0].log, ds._own_deal()[0].report = (lambda *_: None), (lambda d: {"report": {}})
+    monkeypatch.setattr(ds.link, "hosted", lambda me, seller: seller == "kestrel")  # SECOND's; the latest deal is Alder's
+    monkeypatch.setattr(receipt, "receipt_page", lambda p, name, deal_id, **kw: guests.append((deal_id, kw["guest"])) or "page")
+    monkeypatch.setattr(pages, "open_page", lambda path: True)
+    monkeypatch.setattr(ds, "_rail_name", lambda: "fake")
+    ds.ard_open_receipt_page()
+    ds.ard_open_receipt_page("71ccc0ff")
+    assert guests == [(THIRD.deal_id, False), (SECOND.deal_id, True)]
+
+
 def test_a_number_may_be_shorter_or_carry_the_deal_prefix_and_capitals(window):
     assert ds.ard_show_receipt(" DEAL-C139 ") == "receipt c139be6c"
 

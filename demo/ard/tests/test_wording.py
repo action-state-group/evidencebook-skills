@@ -100,7 +100,7 @@ def test_the_hosted_lines_are_the_modules():
     assert screens.HOSTED_AFTER_DEAL is wording.HOSTED_AFTER_DEAL
     assert screens.HOSTED_CARD_NOTE is wording.HOSTED_CARD_NOTE and screens.HOSTED_CARD_NOTE_OWN is wording.HOSTED_CARD_NOTE_OWN
     assert wording.HOSTED_AFTER_DEAL.startswith("Your deal is on this seller's card within about a minute and "
-                                                f"{wording.CAN_STILL_BE_DISPUTED} for 7 days.")
+                                                "stays not final for 7 days, the dispute window its record keeps.")
     assert screens.HOSTED_CARD_NOTE_OWN.endswith(wording.HOSTED_NOT_FINAL_NOTE)
 
 
