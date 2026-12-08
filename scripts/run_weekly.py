@@ -813,13 +813,6 @@ def main(argv):
                                      f"qualification: give its `rater` {{role, qualification, stated_by}}, or for "
                                      f"--rater-ref's ratings pass --rater-role, --rater-qualification and --stated-by")
                 new.append(r["packet_id"])
-            # One rater_ref states one thing in a week: two statements would leave a reader to pick.
-            stated = {}
-            for ref, rater in ([(v[2], v[4]) for v in earlier.values()]
-                               + [(r["rater_ref"], r.get("rater")) for r in ratings]):
-                if rater is not None and stated.setdefault(ref, rater) != rater:
-                    raise ValueError(f"two different statements about rater {ref!r} this week: "
-                                     f"{json.dumps(stated[ref])} and {json.dumps(rater)}")
             summarized = sealed_summaries(records, spec["contract"], week_key,
                                           {b["judge_pin_digest"] for _, b in by_packet.values()})
             if new and summarized:

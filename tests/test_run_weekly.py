@@ -476,6 +476,15 @@ class Weekly(WeeklyRun):
         self.assertEqual(done["raters"], [{"rater_ref": "rater:1", "rater": STATEMENT, "ratings": 1},
                                           {"rater_ref": "rater:2", "rater": other, "ratings": 1}])
 
+    def test_each_rating_keeps_its_own_statement_even_of_one_rater(self):
+        # AAC binds the statement to the rating: one rater's own and their designator's are both valid.
+        _, (first, second) = self.two_packets()
+        designated = {**STATEMENT, "stated_by": "designator"}
+        self.bare("a", [{"packet_id": first, "rating": "met", "rater": STATEMENT},
+                        {"packet_id": second, "rating": "met", "rater": designated}], "--rater-ref", "rater:1")
+        self.assertEqual(sorted(r["body"]["rater"]["stated_by"] for r in self.own("human-rating/v1")),
+                         ["designator", "rater"])
+
     def test_a_new_rating_without_a_usable_statement_seals_nothing(self):
         _, (first, second) = self.two_packets()
         before = len(self.shelf()["profile_book"])
@@ -487,10 +496,7 @@ class Weekly(WeeklyRun):
                 ("empty qualification", [{**one, "rater": {**STATEMENT, "qualification": ""}}], "non-empty"),
                 ("an id", [{**one, "rater": {**STATEMENT, "id": "x"}}], "exactly role"),
                 ("a licence number", [{**one, "rater": {**STATEMENT, "qualification": "licence 1234567"}}], "number"),
-                ("who stated it", [{**one, "rater": {**STATEMENT, "stated_by": "tool"}}], "stated_by"),
-                ("two statements", [{**one, "rater": STATEMENT},
-                                    {"packet_id": second, "rating": "met", "rater": {**STATEMENT, "role": "x"}}],
-                 "two different statements")):
+                ("who stated it", [{**one, "rater": {**STATEMENT, "stated_by": "tool"}}], "stated_by")):
             with self.subTest(name):
                 flags = STATED_FLAGS if name == "another rater's flags" else ()
                 refused = self.bare("a", ratings, "--rater-ref", "rater:1", *flags, code=2)

@@ -552,14 +552,16 @@ ratings are sealed, the week takes no further rating, so a packet left out
 stays a shortfall for good. If a rating is missing, ask the rater for it and
 run this check again; the sample stays paused until you do.
 
-**Where the rater's qualification is stated.** Each sealed rating carries an opaque
+**Where the rater's qualification is stated.** Each newly sealed rating carries an opaque
 reference (its own `rater_ref` or the one you pass as `--rater-ref`, never a name)
 and the rater's role and qualification, as stated and never verified, with who
 stated them: `rater`, or `designator`, the person who designated the rater. Never
 put a name, email, licence or registration number in either. The run refuses a new
 rating without them. When you share the week's report, take the role and
 qualification from the `raters` (or, for step "The week", `graders`) lines the
-run prints from the sealed ratings, and say who stated them. In the quickstart demo
+run prints from the sealed ratings, and say who stated them; where a line reads
+`"rater": null` (a rating sealed before statements were), say there is no sealed
+statement for it. In the quickstart demo
 these ratings are sealed as human ratings (`human-rating/v1`, and the Result's
 `x-human-regrades`) although a model session made them, and each sealed rating's
 `rater_ref` says `demo-model-session`: say so whenever you show the week's report.

@@ -131,8 +131,7 @@ and the week's Close. `tests/fresh_env.sh` runs it end to end on case books;
   designated the rater, always when the rater is not a person). Give it in the entry's own `rater`, or for
   `--rater-ref`'s ratings with `--rater-role`, `--rater-qualification` and `--stated-by`. Neither text names or
   numbers the rater (no name, email, licence or registration number), and there is no rater id. A new rating
-  without all three is refused, as are two different statements for one `rater_ref`; a rating sealed earlier
-  without one stands. The report takes the role and qualification from the log's `raters` (or `graders` in
+  without all three is refused; a rating sealed earlier without one stands. The report takes the role and qualification from the log's `raters` (or `graders` in
   `run_case_set.py`'s log), says who stated them, never calls them verified, and says there is no sealed
   statement where `rater` is null. A case counts toward agreement only when the rating and the judge's verdict are both `met` or
   `not_met`: `not_evaluable` and `out_of_scope`, on either side, are in neither k nor n.
