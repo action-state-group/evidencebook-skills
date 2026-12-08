@@ -430,11 +430,11 @@ def test_two_deals_a_ruled_dispute_limits_the_seller_in_deal_2(world):
     # #990: the same deal's page offers a dispute to the local demo's Maya, and a guest run's page offers and announces none
     local = _text(_drawn(page))
     guest = _text(_drawn(receipt.receipt_page(w["maya"], "Maya", deal2.deal_id, rail="simulated", seller=False, guest=True)))
-    offers = re.compile(r"raise a (problem|dispute)|About the adjudicator", re.I)
-    assert offers.search(local), local
+    import wording
+    offers = re.compile(r"raise a problem|(can|could|may) dispute|About the adjudicator", re.I)
+    assert re.search(r"raise a problem", local, re.I) and "Either side can dispute until" in local, local
     assert not offers.search(guest), guest
-    assert "Going as agreed" in guest, "the guest page still draws the deal"
-
+    assert wording.HOSTED_CANNOT_DISPUTE in guest, guest
 
 @pytest.mark.skipif(not os.environ.get("CAPSULECTL"), reason="CAPSULECTL names capsule-cli's capsulectl (countersign request)")
 def test_the_countersign_upgrade_after_deal_2(world, tmp_path):
