@@ -424,6 +424,12 @@ class InformationalPageStepB(_InformationalPack):
                 return dom[start.start():tag.end()]
         self.fail(f"the card of {case} never closes")
 
+    def line(self, card, mark):
+        """The words of the card's own element carrying `mark`."""
+        found = re.search(rf'<(span|p)[^>]*\s{mark}[^>]*>(.*?)</\1>', card, re.S)
+        self.assertIsNotNone(found, f"no {mark} in the card")
+        return _text(found.group(2)).strip()
+
     def test_a_case_with_only_informational_results_reads_as_such(self):
         doms = {}
         for version in ("0.1.0", "0.2.0"):
@@ -431,17 +437,19 @@ class InformationalPageStepB(_InformationalPack):
             doms[version] = self.page_text(f"{page}#case-{CASE_C}")  # the address that opens case C, so its body is drawn
         card, text = self.case_card(doms["0.1.0"], CASE_C), _text(doms["0.1.0"])
         self.assertIn('data-status="none-counted"', card)
-        for words in ("only informational rules applied",
-                      "only informational rules applied; they never decide the result",
-                      "Only informational rules applied to this conversation, so it counts as neither resolved nor missed."):
-            self.assertIn(words, _text(card))
+        self.assertEqual(self.line(card, 'data-pill="none-counted"'), "only informational rules applied")
+        self.assertEqual(self.line(card, 'class="cwhy"'), "only informational rules applied; they never decide the result")
+        self.assertEqual(self.line(card, 'data-why="none-counted"'),
+                         "Only informational rules applied to this conversation, so it counts as neither resolved nor missed.")
         for words in ("1 Informational only · of 3 conversations", "1 had only informational rules that applied.",
                       "A case where only informational rules applied is drawn as could not decide."):
             self.assertIn(words, text)
         self.assertNotIn("Nothing applied", text)
         card, text = self.case_card(doms["0.2.0"], CASE_C), _text(doms["0.2.0"])
         self.assertIn('data-status="nothing-applied"', card)
-        self.assertIn("No rule applied to this conversation, so nothing was checked.", _text(card))
+        self.assertEqual(self.line(card, 'data-pill="nothing-applied"'), "no rule applied")
+        self.assertEqual(self.line(card, 'data-why="nothing-applied"'),
+                         "No rule applied to this conversation, so nothing was checked. It is neither resolved nor missed.")
         self.assertIn("1 Nothing applied · of 3 conversations", text)
         self.assertNotIn("nly informational rules", text)
         self.assertNotIn("Informational only", text)

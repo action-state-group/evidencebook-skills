@@ -385,8 +385,9 @@ gobuild() {
 }
 
 # viewer_build REF: capsule-viewer's ts/ built at REF; prints its path. A copy of the checkout under src/, so that no
-# other job's `npm ci` in the checkout (ard_setup) changes it under a running test. .pinned is written after the build,
-# so a build stopped midway is made again.
+# other job's `npm ci` in the checkout (ard_setup) changes it under a running test. It is built beside its final path
+# and moved in with its .pinned, so a copy or build stopped midway is never taken for a build. `npm ci` runs the build
+# (the package's prepare script).
 viewer_build() {
   local src dir="$deps/src/capsule-viewer-built@$1"
   src=$(checkout capsule-viewer "$1")
@@ -394,11 +395,12 @@ viewer_build() {
   if [[ "$(cat "$dir/.pinned" 2>/dev/null)" != "$1" ]]; then
     deps_lock
     if [[ "$(cat "$dir/.pinned" 2>/dev/null)" != "$1" ]]; then
-      rm -rf "$dir"
-      cp -R "$src" "$dir"
-      rm -f "$dir/.pinned"
-      (cd "$dir/ts" && npm ci --no-audit --no-fund && npm run build) >&2
-      printf '%s\n' "$1" >"$dir/.pinned"
+      rm -rf "$dir" "$dir.partial"
+      cp -R "$src" "$dir.partial"
+      rm -f "$dir.partial/.pinned"
+      (cd "$dir.partial/ts" && npm ci --no-audit --no-fund && test -f dist/index.js) >&2
+      printf '%s\n' "$1" >"$dir.partial/.pinned"
+      mv "$dir.partial" "$dir"
     fi
     deps_unlock
   fi

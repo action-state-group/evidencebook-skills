@@ -361,8 +361,12 @@ jobs:
             CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" python tests/run_no_skip.py tests.test_terms_studio.V1ReplayStore
       - name: build capsule-viewer from main
         run: |
-          echo "capsule-viewer main at $(git -C .deps/capsule-viewer rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
-          cd .deps/capsule-viewer/ts && npm ci --no-audit --no-fund && npm run build
+          sha=$(git -C .deps/capsule-viewer rev-parse HEAD)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "capsule-viewer main at $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          cd .deps/capsule-viewer/ts
+          npm ci --no-audit --no-fund  # its prepare script runs the build
+          test -f dist/index.js
       - name: the Studio page drawn by that build, a skip failing the job
         run: CAPSULE_VIEWER="$GITHUB_WORKSPACE/.deps/capsule-viewer/ts" python tests/run_no_skip.py tests.test_terms_studio_page.Page
 
