@@ -170,7 +170,7 @@ Only 150 arrived. Dispute the delivery.
 Show my History card.
 ```
 
-**Expect:** Kestrel's History card page opens in your browser, and the reply says only that it opened: 1 deal, which did not go as agreed (or can still be disputed, before the ruling), with the operator's 10 sample deals not counted. With a slow witness the page counts only the stamped deals.
+**Expect:** Kestrel's History card page opens in your browser, and the reply says only that it opened. The page shows 1 deal that did not go as agreed (or can still be disputed, before the ruling), and the operator's 10 sample deals are not counted. With a slow witness the page counts only the stamped deals.
 
 Then, in the same window:
 
