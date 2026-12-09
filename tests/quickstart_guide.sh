@@ -145,9 +145,10 @@ done
 run_pack() {
   local name=$1 spec=$2 from=$3 to=$4 count=$5 payloads=$6
   step "$name: run_case_set.py over $count cases ($from to $to), mock judge, sealed page"
-  # the two 50-case months judge and seal four cases at once, the two weeks as the runbook's commands do (one at a time): the job's time is
-  # mostly one `capsulectl book case publish` process per clause report (#1080, #817, #830)
-  local jobs=1; [[ "$count" -gt 20 ]] && jobs=4
+  # The EU month, the largest (36 clause reports a case), judges and seals four cases at once; the airline month and the weeks run as the
+  # runbook's commands do, one case at a time, so both paths run here. The job's time is mostly one `capsulectl book case publish`
+  # process per clause report (#1080, #817, #830).
+  local jobs=1; [[ "$name" == eu-month ]] && jobs=4
   RUN_CASE_SET_JOBS=$jobs python3 "$REPO/scripts/run_case_set.py" --profile tau2 --spec "$spec" \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
     --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" --from "$from" --to "$to" --payloads "$payloads" --seal --capsulectl "$CTL" --out "./$name" \

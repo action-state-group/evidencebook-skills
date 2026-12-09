@@ -3,6 +3,7 @@ the obligations-report job spent most of its time in one `capsulectl get` proces
 import pathlib
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -65,6 +66,22 @@ class ReadCase(unittest.TestCase):
         with mock.patch.object(case_shelf, "payload", fake_payload):
             with self.assertRaises(case_shelf.EvidenceUnavailable):
                 read_case("ctl", "p", "c1", bundle(6))
+
+    def test_a_failure_starts_no_read_that_has_not_begun(self):
+        asked, lock = [], threading.Lock()
+
+        def fake_payload(ctl, profile, capsule_id):
+            with lock:
+                asked.append(capsule_id)
+            if capsule_id == "conv":
+                raise case_shelf.EvidenceUnavailable("get failed")
+            time.sleep(0.2)
+            return {"clause_id": capsule_id}
+
+        with mock.patch.object(case_shelf, "payload", fake_payload), mock.patch.object(case_shelf, "READ_WORKERS", 2, create=True):
+            with self.assertRaises(case_shelf.EvidenceUnavailable):
+                read_case("ctl", "p", "c1", bundle(30))
+        self.assertLessEqual(len(asked), 4, asked)  # the first chunk only (twice the workers), and not all of that
 
     def test_a_book_with_no_conversation_is_not_judgeable(self):
         with mock.patch.object(case_shelf, "payload", lambda ctl, profile, cid: {"clause_id": "x"}):

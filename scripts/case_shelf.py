@@ -70,7 +70,8 @@ def read_case(ctl, profile, book_case, bundle):
     # One `capsulectl get` process per record, about 0.1 s each and 40 or more a case: read together, in the records' order
     # (#1080, #817, #830). A `get` only reads, so concurrent reads change nothing, and a failure is raised as before.
     # A few records at a time, so the payloads of records this function drops are not all held at once.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=READ_WORKERS)
+    try:
         for start in range(0, len(records), READ_WORKERS * 2):
             chunk = records[start:start + READ_WORKERS * 2]
             for record, body in zip(chunk, pool.map(lambda r: payload(ctl, profile, r["capsule_id"]), chunk)):
@@ -81,6 +82,8 @@ def read_case(ctl, profile, book_case, bundle):
                     bodies.append((record["capsule_id"], body))
                 elif isinstance(body.get("case"), dict):
                     conversations.append((record["capsule_id"], body))
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)  # an interrupt or a failure starts no read that has not begun
     if len(conversations) != 1:
         raise NotJudgeable(f"case {book_case}: its book holds {len(conversations)} conversation Capsules, "
                                   "not one; it cannot be judged")
