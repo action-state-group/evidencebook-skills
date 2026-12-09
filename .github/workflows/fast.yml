@@ -239,16 +239,27 @@ jobs:
               tests.test_evidence_contract.SchemaValid.test_capsulectl_refuses_a_contract_with_a_status \
               tests.test_live_pack.LiveFixtures.test_capsulectl_contract_validate_accepts_the_compiled_contracts
 
-  obligations-report:
-    # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh): tau2 conversations
-    # spread over the last ended month go into case books, run_case_set.py judges that month's cases with the
-    # mock judge into one Result and page, and headless Chrome shows its finding rows; both cron skills and
-    # report.sh's judged path end to end on case books (tests/fresh_env.sh, tests/fresh_env_outcomes.sh, #833); and,
-    # beside those three (#1072), demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh --main). capsulectl and capsulectl-book
-    # are built from capsule-cli's and evidencebook's current main (evidencebook-skills#513), so a change to the
-    # case-book format shows here first; the guide's own build also takes capsule-viewer's main (#1007).
+  obligations-report-part:
+    # The eu-ai-act-obligations report path end to end, in three parts on runners of their own (evidencebook-skills#817,
+    # #830: on one runner they took longer than 10 minutes). Each part is the scripts/check.sh job of its name.
+    # obligations-report: tests/fresh_env_obligations.sh (tau2 conversations spread over the last ended month go into
+    # case books, run_case_set.py judges that month's cases with the mock judge into one Result and page, and headless
+    # Chrome shows its finding rows) and tests/fresh_env.sh (both cron skills on case books: daily judge and Close,
+    # weekly blind sample and calibration, #833). obligations-outcomes: tests/fresh_env_outcomes.sh (rubric v3.2 at 50
+    # cases, the airline pack's paths and report.sh's judged path). obligations-guide: demo/quickstart/RUNBOOK.md as
+    # written (tests/quickstart_guide.sh --main). capsulectl and capsulectl-book are built from capsule-cli's and
+    # evidencebook's current main (evidencebook-skills#513), so a change to the case-book format shows here first; the
+    # guide's own build also takes capsule-viewer's main (#1007).
+    # The guide is on the runbook's own set-up with --main (evidencebook-skills#1007), which builds capsulectl and the
+    # book plugin from current main, capsule-viewer's included, in the guide's own HOME; the commits are in the log. The
+    # pages must carry the current design. The set-up takes the commit this job checked out (on a pull request its merge
+    # with main, so a branch older than --main is not failed), fetched from GitHub as a person's set-up fetches it.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [obligations-report, obligations-outcomes, obligations-guide]
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -273,6 +284,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: build capsulectl and the capsulectl-book plugin from main
+        if: matrix.part != 'obligations-guide'  # the guide's own set-up builds its own
         run: |
           for repo in evidencebook capsule-cli; do
             echo "$repo main at $(git -C ".deps/$repo" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -282,74 +294,54 @@ jobs:
           (cd .deps/capsule-cli && go build -o "$RUNNER_TEMP/bin/capsulectl" ./cmd/capsulectl)
           (cd .deps/evidencebook/capsulectl && go build -o "$RUNNER_TEMP/plugins/capsulectl-book" ./cmd/capsulectl-book)
       - uses: actions/setup-node@v4
+        if: matrix.part == 'obligations-guide'
         with:
           node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later, when its page runtime is behind
       - name: node-gyp builds against the headers in the Node install (evidencebook-skills#1078)
+        if: matrix.part == 'obligations-guide'
         run: bash .github/scripts/use-node-headers.sh
-      # The four scripts each take their own mktemp folder, HOME and virtualenv, so the guide runs beside the other three
-      # (evidencebook-skills#1072): one after another they were the slowest job. Every exit status is kept, and the guide's
-      # log is printed after the others'.
-      # The guide is on the runbook's own set-up with --main (evidencebook-skills#1007), which builds capsulectl and the book
-      # plugin from current main, capsule-viewer's included, in the guide's own HOME; the commits are in the log. The pages
-      # must carry the current design. The set-up takes the commit this job checked out (on a pull request its merge with
-      # main, so a branch older than --main is not failed), fetched from GitHub as a person's set-up fetches it.
-      # The other three: the eu-ai-act-obligations report, seeded, closed, built and drawn; both cron skills on case books
-      # (daily judge and Close, weekly blind sample and calibration); rubric v3.2 at 50 cases, the airline pack's paths and
-      # report.sh's judged path.
-      - name: the obligations report, the cron skills, rubric v3.2 and the outcome report guide, side by side
+      - name: the obligations report and the cron skills
+        if: matrix.part == 'obligations-report'
+        run: |
+          export CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins"
+          failed=()
+          for script in fresh_env_obligations fresh_env; do
+            echo "::group::tests/$script.sh"
+            started=$SECONDS
+            bash "tests/$script.sh" || failed+=("tests/$script.sh")
+            echo "::endgroup::"
+            echo "tests/$script.sh took $((SECONDS - started)) s"
+          done
+          ((${#failed[@]} == 0)) || { echo "failed: ${failed[*]}"; exit 1; }
+      - name: rubric v3.2 and the airline pack on case books
+        if: matrix.part == 'obligations-outcomes'
+        run: |
+          export CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins"
+          bash tests/fresh_env_outcomes.sh
+          echo "tests/fresh_env_outcomes.sh took $SECONDS s"
+      - name: the outcome report guide as written
+        if: matrix.part == 'obligations-guide'
         env:
-          GUIDE_GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
           QUICKSTART_REF: ${{ github.sha }}
           QUICKSTART_REPO_URL: https://github.com/${{ github.repository }}
         run: |
-          the_guide() {
-            local token=$GUIDE_GH_TOKEN rc=0
-            unset GUIDE_GH_TOKEN  # nothing the guide starts inherits the token under this name
-            GH_TOKEN=$token bash tests/quickstart_guide.sh --main || rc=$?
-            echo "tests/quickstart_guide.sh --main took $SECONDS s"
-            return "$rc"
-          }
-          the_others() {
-            unset GUIDE_GH_TOKEN
-            export CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins"
-            local script started failed=()
-            for script in fresh_env_obligations fresh_env fresh_env_outcomes; do
-              echo "::group::tests/$script.sh"
-              started=$SECONDS
-              bash "tests/$script.sh" || failed+=("tests/$script.sh")
-              echo "::endgroup::"
-              echo "tests/$script.sh took $((SECONDS - started)) s"
-            done
-            if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; return 1; fi
-          }
-          # Each side gets its own process group and the step only waits, so a cancelled step ends both at once and
-          # each script's own cleanup runs.
-          set -m
-          the_guide >"$RUNNER_TEMP/guide.out" 2>&1 &
-          guide=$!
-          the_others &
-          others=$!
-          set +m
-          stop_both() {  # waits, at most 5 s, for each group's own cleanup: the scripts are grandchildren, which wait misses
-            kill -TERM -- "-$guide" "-$others" 2>/dev/null || true
-            wait
-            for _ in {1..50}; do
-              kill -0 -- "-$guide" 2>/dev/null || kill -0 -- "-$others" 2>/dev/null || break
-              sleep 0.1
-            done
-            kill -KILL -- "-$guide" "-$others" 2>/dev/null || true  # a cleanup past the grace period
-          }
-          trap stop_both EXIT
-          trap 'exit 130' INT TERM
-          rc=0
-          wait "$others" || rc=1
-          wait "$guide" || { rc=1; echo "::error::failed: tests/quickstart_guide.sh --main"; }
-          trap - EXIT
-          echo "::group::tests/quickstart_guide.sh --main"
-          cat "$RUNNER_TEMP/guide.out"
-          echo "::endgroup::"
-          tail -n 1 "$RUNNER_TEMP/guide.out"
-          exit "$rc"
+          bash tests/quickstart_guide.sh --main
+          echo "tests/quickstart_guide.sh --main took $SECONDS s"
+
+  obligations-report:
+    # The required check of this name: it passes only when every part of obligations-report-part passed. always() so
+    # that a failed, cancelled or skipped part turns it red rather than skipped, which would count as passing.
+    needs: [obligations-report-part]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: every part passed
+        env:
+          PARTS: ${{ needs.obligations-report-part.result }}
+        run: |
+          [[ "$PARTS" == success ]] || { echo "obligations-report-part: $PARTS"; exit 1; }
 
   terms-studio-v1:
     # The Terms Pack Studio on a real x-deal-v1 store (#958): evidencebook's studio-replay-v1.sh seeds ten trades, then the
