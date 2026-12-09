@@ -75,5 +75,20 @@ def test_a_tidy_that_fails_leaves_no_modfile(tmp_path):
     _write(ctl / "extra.go", 'package main\n\nimport _ "example.com/missing"\n')  # nothing can resolve it (GOPROXY=off)
     out = tmp_path / "out" / "modfile"
     run = _modfile(ctl, viewer, out)
-    assert run.returncode != 0
+    assert run.returncode != 0 and "example.com/missing" in run.stderr, run.stderr  # it was tidy that stopped
     assert not out.exists() and not list(out.parent.glob("*.partial*"))
+
+
+def test_a_further_replace_is_in_the_staged_modfile_before_the_resolution(tmp_path):
+    """The quickstart's checkouts: a module with a folder given is taken from it, not fetched (GOPROXY=off here)."""
+    ctl, viewer = _fixture(tmp_path)
+    other = tmp_path / "other"
+    _write(other / "go.mod", "module example.com/other\n\ngo 1.21\n")
+    _write(other / "o.go", "package other\n")
+    _write(viewer / "go" / "go.mod", (viewer / "go" / "go.mod").read_text() + "\nrequire example.com/other v0.3.0\n")
+    _write(viewer / "go" / "v.go", 'package viewer\n\nimport (\n\t"example.com/dep"\n\t_ "example.com/other"\n)\n\nconst V = dep.V\n')
+    out = tmp_path / "out" / "modfile"
+    run = subprocess.run(["/bin/bash", "-c", f'. "{HERE / "main_viewer.sh"}" && viewer_modfile "{ctl}" "{viewer}" "{out}" "example.com/other={other}"'],
+                         capture_output=True, text=True, env=_env())
+    assert run.returncode == 0, run.stderr
+    assert str(other) in (out / "go.mod").read_text()
