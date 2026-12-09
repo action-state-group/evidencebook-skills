@@ -201,10 +201,11 @@ input tokens in all. Jev's
 price per token is not published (OpenRouter lists `typesafe/jev-router` with a
 variable price), so no dollar figure is stated here, and `run_case_set.py`
 does not record what each call cost: read the spend from your Jev or OpenRouter
-account. For scale, on an Apple M1 Max with capsulectl v0.1.6 and the mock judge, from a fresh
-checkout, the airline month took 73 seconds, and the EU month 4 minutes 9 seconds to 4 minutes 19 seconds in two
-runs: about 3 of those minutes seal the 1,800 judgments (one `book case publish` each) and about 20 seconds
-append the month's 79 calendar records, one `capsulectl` call each. Another Mac reported 78 seconds for the
+account. For scale, on an Apple M1 Max with capsulectl v0.1.6 and the mock judge, each run from a fresh `HOME`
+and checkout, the airline month took 73 seconds, and the EU month 4 minutes 9 seconds and 4 minutes 19 seconds in two
+runs. In the 4 minutes 9 seconds run, timing each `capsulectl` call showed about 3 of those minutes in the 1,800
+`book case publish` calls that seal the judgments (185 seconds) and about 20 seconds in the 79 `book record append`
+calls that write the month's calendar records one at a time. Another Mac reported 78 seconds for the
 airline month and about 40 minutes for the EU month, about 25 of them judging and about 15 writing those
 records one at a time ([#1075](https://github.com/action-state-group/evidencebook-skills/issues/1075)),
 so count on minutes to tens of minutes for the EU month, not 2 to 4. Writing the records in one call is tracked in
