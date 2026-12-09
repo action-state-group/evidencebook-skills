@@ -77,6 +77,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "judges"))
@@ -127,6 +128,7 @@ def current_reports(bodies, contract, pin, pack_digest, report_case_id, conv_id)
 
 
 _SNAPSHOTS = {}
+_SNAPSHOT_LOCK = threading.Lock()
 
 
 def reference_snapshot(files, work):
@@ -135,6 +137,11 @@ def reference_snapshot(files, work):
     reads the very bytes whose digest its reports seal (#850), even if the file in the checkout changes
     mid-run. A file that cannot be read stops the run (EvidenceUnavailable)."""
     memo = (str(pathlib.Path(work).resolve()), tuple(sorted(files.items())))
+    with _SNAPSHOT_LOCK:  # --jobs judges cases at once: every case takes the first snapshot, never a second one of a file changed meanwhile
+        return _reference_snapshot_locked(memo, files, work)
+
+
+def _reference_snapshot_locked(memo, files, work):
     if memo not in _SNAPSHOTS:
         # A folder of this run's own: another run given the same --out never writes into it.
         pathlib.Path(work).mkdir(parents=True, exist_ok=True)
@@ -180,7 +187,7 @@ def judge_case(ctl, profile, book_case, conv_id, conv, bodies, spec, switches, p
         capsule_id = publish_into_case(
             ctl, profile, book_case,
             seal_request(f"urn:evidencebook-skills:evaluation-report:{report_case_id}:{clause['id']}", operator,
-                         developer, stamp, report), work, f"report-{conv_id[:16]}-{clause['id']}")
+                         developer, stamp, report), work, f"report-{conv_id}-{clause['id']}")  # the whole id: cases judged together never share a request file
         new.append((capsule_id, report))
     return new
 
@@ -341,6 +348,17 @@ def effective_model_id(spec, args):
     return model
 
 
+def _jobs(text):
+    """--jobs: a whole number, 1 or more."""
+    try:
+        n = int(text)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number of 1 or more (--jobs, $RUN_CASE_SET_JOBS)")
+    return n
+
+
 def collect(ctl, args, spec, work):
     """Steps 1-3: read the shelf, judge what is not judged, seal the set. Returns
     (final seal result, {report case id: case_bundle record id}, all report bodies, the judge pin, its pin
@@ -385,8 +403,25 @@ def collect(ctl, args, spec, work):
     # `capsulectl book case publish` process per clause report was most of the obligations-report job); the results
     # are taken in the shelf's order, and a failure is raised as the serial run raised it, the first case's first.
     if args.jobs > 1:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            judged = list(pool.map(judge, shelf))
+        stop = threading.Event()  # a failure, or an interrupt, starts no case that has not begun; a case under way finishes
+
+        def judge_unless_stopped(case):
+            if stop.is_set():
+                return []
+            try:
+                return judge(case)
+            except BaseException:
+                stop.set()
+                raise
+
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs)
+        try:
+            judged = list(pool.map(judge_unless_stopped, shelf))
+        except BaseException:
+            stop.set()
+            raise
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
     else:
         judged = map(judge, shelf)
     for case, new in zip(shelf, judged):
@@ -946,7 +981,7 @@ def main(argv):
     ap.add_argument("--judge-cmd", default=DEFAULT_JUDGE_CMD)
     ap.add_argument("--judge-model-id", default=None, help="default: the contract's own judge.model_id")
     ap.add_argument("--judge-timeout", type=int, default=DEFAULT_JUDGE_TIMEOUT)
-    ap.add_argument("--jobs", type=int, default=int(os.environ.get("RUN_CASE_SET_JOBS", "1")), metavar="N",
+    ap.add_argument("--jobs", type=_jobs, default=os.environ.get("RUN_CASE_SET_JOBS", "1"), metavar="N",
                     help="judge and seal N cases at once (default 1, or $RUN_CASE_SET_JOBS); each case writes only into its own book")
     ap.add_argument("--card", default=None, help="default: the card the pack's presentation selects, else outcome")
     ap.add_argument("--title", default=None)

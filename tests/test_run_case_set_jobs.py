@@ -2,7 +2,9 @@
 import argparse
 import pathlib
 import sys
+import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -68,6 +70,68 @@ class Jobs(unittest.TestCase):
 
         with self.assertRaisesRegex(EvidenceUnavailable, "failed book0"):
             collect_with(3, judge)
+
+    def test_a_failure_starts_no_case_that_has_not_begun(self):
+        started = []
+
+        def judge(ctl, profile, book_case, *rest):
+            started.append(book_case)
+            if book_case == "book0":
+                raise EvidenceUnavailable("failed book0")
+            time.sleep(0.3)  # a case under way finishes; the next ones must see the stop
+            return []
+
+        with self.assertRaisesRegex(EvidenceUnavailable, "failed book0"):
+            collect_with(2, judge, n=8)
+        self.assertLessEqual(set(started), {"book0", "book1"}, started)  # book1 may or may not have begun; the other six never do
+
+    def test_jobs_must_be_a_whole_number_of_one_or_more(self):
+        for bad in ("0", "-1", "two", ""):
+            with self.assertRaises(argparse.ArgumentTypeError, msg=bad):
+                run_case_set._jobs(bad)
+        self.assertEqual(run_case_set._jobs("4"), 4)
+
+
+class Together(unittest.TestCase):
+    def test_cases_judged_together_never_share_a_request_file_or_a_reference_snapshot(self):
+        # Two conversations whose ids share their first 16 characters: each publishes its own request file.
+        names = []
+        spec = {"contract": "c", "clauses": [{"id": "k1"}]}
+        with mock.patch.object(run_case_set, "current_reports", return_value={}), \
+                mock.patch.object(run_case_set, "reference_snapshot", return_value=({}, {})), \
+                mock.patch.object(run_case_set, "case_answers", return_value=({"k1": {}}, set())), \
+                mock.patch.object(run_case_set, "build_report", return_value={}), \
+                mock.patch.object(run_case_set, "seal_request", return_value={}), \
+                mock.patch.object(run_case_set, "judge_reference_files", return_value={}), \
+                mock.patch.object(run_case_set, "case_id_of", return_value="c"), \
+                mock.patch.object(run_case_set, "publish_into_case", side_effect=lambda *a: names.append(a[-1]) or "id"):
+            for conv in ("0123456789abcdef-1", "0123456789abcdef-2"):
+                run_case_set.judge_case("ctl", "p", "book", conv, {"case": {}}, [], spec, {}, "pin", {}, "j", "m",
+                                        "2025-11-03", "op", "work", ROOT, 1)
+        self.assertEqual(len(set(names)), 2, names)
+
+    def test_one_snapshot_of_the_reference_files_is_taken_by_all(self):
+        real = run_case_set.hashlib.sha256
+
+        def slow(data=b""):
+            time.sleep(0.05)  # widens the window between a miss and the store
+            return real(data)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ref = pathlib.Path(tmp) / "policy.md"
+            ref.write_text("policy")
+            work = pathlib.Path(tmp) / "work"
+            results = []
+            run_case_set._SNAPSHOTS.clear()
+            with mock.patch.object(run_case_set.hashlib, "sha256", slow):
+                threads = [threading.Thread(target=lambda: results.append(run_case_set.reference_snapshot({"policy": str(ref)}, work)))
+                           for _ in range(6)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+            self.assertEqual(len({r[0]["policy"] for r in results}), 1, results)
+            self.assertEqual(len(list(work.glob("reference-files-*"))), 1)
 
 
 if __name__ == "__main__":
