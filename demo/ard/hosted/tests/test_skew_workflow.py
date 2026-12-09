@@ -68,7 +68,7 @@ def test_only_a_confirmed_difference_on_main_dispatches_with_no_more_power_than_
     assert REDEPLOY["needs"] == ["hosted-skew"]
     # exit 1 only: an unreachable seller or a crash (2) and a hung probe (124) never dispatch; a cancelled run does not either
     assert REDEPLOY["if"] == "${{ !cancelled() && needs.hosted-skew.outputs.code == '1' && github.ref == 'refs/heads/main' }}"
-    assert REDEPLOY["permissions"] == {"actions": "write"}
+    assert REDEPLOY["permissions"] == {"actions": "write", "contents": "read"}
     step = REDEPLOY["steps"][-1]
     assert step["env"]["GH_TOKEN"] == "${{ github.token }}" and "uses" not in step
     assert "--repo \"$GITHUB_REPOSITORY\" --ref main" in step["run"]
@@ -91,7 +91,7 @@ def test_a_crash_of_the_check_is_not_a_difference(monkeypatch, capsys):
     assert check_skew.run(["https://a"]) == 1  # a confirmed difference stays exit 1
 
 
-def _dispatch(tmp_path, runs, release="v0.1.8", lookup_fails=False):
+def _dispatch(tmp_path, runs, release="v0.1.8", lookup_fails=False, recheck=1):
     """Run the dispatch step's own script against a stand-in ``gh`` whose run list is ``runs`` (newest first)."""
     import json
     gh, log = tmp_path / "gh", tmp_path / "gh.log"
@@ -100,6 +100,9 @@ def _dispatch(tmp_path, runs, release="v0.1.8", lookup_fails=False):
                   + ('[ "$1" = api ] && exit 1\n' if lookup_fails else "")
                   + 'if [ "$1" = api ]; then while [ "$1" != --jq ]; do shift; done; jq -r "$2" "$GH_RUNS"; fi\n')
     gh.chmod(0o755)
+    py = tmp_path / "python3"  # the second probe, right before the dispatch: its exit code is the case
+    py.write_text(f"#!/usr/bin/env bash\nexit {recheck}\n")
+    py.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "GH_LOG": str(log), "GH_RUNS": str(tmp_path / "runs.json"),
            "GITHUB_REPOSITORY": "o/r", "RELEASE": release, "GH_TOKEN": "x"}
     log.write_text("")
@@ -123,6 +126,28 @@ def test_it_dispatches_once_per_release_and_never_over_an_active_or_failed_autom
     # a newer release is answered even when the run for the earlier one failed
     run, log = _dispatch(tmp_path, [_run(title="redeploy hosted sellers (both) from main [skew v0.1.7]")])
     assert "-f trigger=skew v0.1.8" in log
+
+
+def test_a_lag_a_manual_deploy_fixed_since_the_probe_is_not_dispatched_again(tmp_path):
+    for code in (0, 2):  # the sellers match now, or the second probe could not tell
+        run, log = _dispatch(tmp_path, [_run()], recheck=code)
+        assert run.returncode == 0 and "workflow run" not in log and "nothing dispatched" in run.stdout
+
+
+def test_a_seller_cannot_put_anything_but_a_version_into_the_probe_output(monkeypatch):
+    import io
+    import json
+    import sys
+    sys.path.insert(0, str(ROOT / "demo" / "ard" / "hosted"))
+    import check_skew
+    body = json.dumps({"build": ["capsulectl: v0.1.7\nlatest release v0.1.99: x"]})
+    monkeypatch.setattr(check_skew.urllib.request, "urlopen", lambda *a, **k: io.StringIO(body))
+    try:
+        check_skew.built_with("https://a")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a multi-line value was accepted")
 
 
 def test_a_failed_status_lookup_or_an_unreadable_release_dispatches_nothing(tmp_path):

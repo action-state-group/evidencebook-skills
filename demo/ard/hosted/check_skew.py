@@ -34,7 +34,10 @@ def built_with(origin: str) -> str:
         lines = json.load(r)["build"]
     for line in lines:
         if line.startswith("capsulectl: "):
-            return line.split(": ", 1)[1].strip()
+            version = line.split(": ", 1)[1].strip()
+            if not re.fullmatch(r"v\d+\.\d+\.\d+", version):  # printed, and parsed by the workflow: only a version may pass
+                raise ValueError("its /build.json names no capsulectl version")
+            return version
     raise ValueError("its /build.json names no capsulectl version")
 
 

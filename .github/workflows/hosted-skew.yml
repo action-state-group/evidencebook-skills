@@ -43,7 +43,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
+      contents: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: dispatch the redeploy unless one is active or was already started for this release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,6 +61,10 @@ jobs:
           export TRIGGER="skew $RELEASE"
           started=$(gh api "$url" --jq '[.workflow_runs[] | select(.display_title | contains("[" + env.TRIGGER + "]"))] | length')
           if [ "$started" != 0 ]; then echo "a deploy run was already dispatched for $RELEASE; a person decides the next one"; exit 0; fi
+          # A manual deploy may have fixed the lag since the probe: approving another run would take both sellers off for minutes
+          code=0
+          timeout 120 python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io > /dev/null || code=$?
+          if [ "$code" != 1 ]; then echo "the sellers no longer lag the release (check exit $code); nothing dispatched"; exit 0; fi
           gh workflow run hosted-sellers-deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f "trigger=$TRIGGER"
           echo "dispatched hosted sellers deploy for $RELEASE; it waits for approval in the hosted-sellers environment"
 

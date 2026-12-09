@@ -124,7 +124,7 @@ A CAA record, if the zone has one, must allow `pki.goog` and `letsencrypt.org`. 
   **hosted sellers deploy** on main, named `[skew vX.Y.Z]` for the release it answers. That run waits in the `hosted-sellers`
   environment like any other: **approving it (after reading its `resolve` summary) is the only manual step**, and the sellers
   move onto the released build when it finishes. The workflow dispatches nothing while any deploy run is active (a manual one
-  waiting for approval included), and only one automatic run per release: if that run failed or was rejected, a person decides
+  waiting for approval included) or when a second probe right before the dispatch no longer finds the lag, and only one automatic run per release: if that run failed or was rejected, a person decides
   the next one (the cure is the manual **hosted sellers deploy**, above). A newer release gets its own run. The lag is therefore
   one hourly probe plus the approval wait; when GitHub drops the scheduled runs, run **hosted sellers version** by hand on main
   to start it at once. Once the deploy has finished and **hosted sellers version** passes, close the `ci-red` issue (also when a
