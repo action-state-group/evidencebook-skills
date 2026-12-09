@@ -17,7 +17,7 @@ on:
     # Both jobs' inputs: this file, the demos, the repository code and data they
     # read (the skills, the pack compiler and packs, the scripts, their schemas,
     # vocabulary, wording and contracts) and the requirements manifest.
-    paths: [".github/workflows/tests.yml", ".github/scripts/report-failure.sh", "requirements.txt", "demo/ard/**", "demo/tau2-live/**", "airline-data/**", "skills/**", "scripts/**", "packs/**", "schemas/**", "vocab/**", "wording/**", "contracts/**"]
+    paths: [".github/workflows/tests.yml", ".github/scripts/report-failure.sh", ".github/scripts/use-node-headers.sh", "requirements.txt", "demo/ard/**", "demo/tau2-live/**", "airline-data/**", "skills/**", "scripts/**", "packs/**", "schemas/**", "vocab/**", "wording/**", "contracts/**"]
   workflow_dispatch:
     inputs:
       report-hosted:
@@ -122,6 +122,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later
+      - name: node-gyp builds against the headers in the Node install (evidencebook-skills#1078)
+        run: bash .github/scripts/use-node-headers.sh
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

@@ -284,6 +284,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later, when its page runtime is behind
+      - name: node-gyp builds against the headers in the Node install (evidencebook-skills#1078)
+        run: bash .github/scripts/use-node-headers.sh
       # The four scripts each take their own mktemp folder, HOME and virtualenv, so the guide runs beside the other three
       # (evidencebook-skills#1072): one after another they were the slowest job. Every exit status is kept, and the guide's
       # log is printed after the others'.
@@ -383,6 +385,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: node-gyp builds against the headers in the Node install (evidencebook-skills#1078)
+        run: bash .github/scripts/use-node-headers.sh
       - uses: actions/setup-go@v5
         with:
           go-version-file: .deps/evidencebook/capsulectl/go.mod
