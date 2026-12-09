@@ -250,7 +250,7 @@ class SetUp(unittest.TestCase):
         # the message names the retry (#1075): a newer Python's folder first on PATH, the Homebrew form written out,
         # the script and its options as a shell reads them back
         self.assertIn("brew install python@3.12", run.stderr)
-        self.assertIn('PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH" /bin/bash ' + str(script).replace(" ", "\\ ") + " --continue)", run.stderr)  # bash's %q writes a space as backslash space
+        self.assertIn('PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH" /bin/bash ' + str(script).replace(" ", "\\ ") + " --continue\n", run.stderr)  # bash's %q writes a space as backslash space
         self.assertFalse(self.checkout.exists())
 
     def test_the_retry_the_python_message_gives_makes_the_environment_with_the_newer_python(self):
@@ -267,7 +267,7 @@ class SetUp(unittest.TestCase):
         write_exe(brew / "python3", newer)
         write_exe(self.bin / "brew", f'[ "$1 $2" = "--prefix python@3.12" ] && echo "{self.t}/brew-python"')
         # the line the message gives, run as a person pastes it
-        line = stopped.stderr.split("then run this as: ", 1)[1].strip().removesuffix(").")
+        line = stopped.stderr.split("then run: ", 1)[1].strip()  # the message ends with the line
         run = subprocess.run(["/bin/bash", "-c", line],
                              env={"PATH": str(self.bin), "HOME": str(self.home), "QUICKSTART_REPO_URL": str(self.origin)},
                              capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
