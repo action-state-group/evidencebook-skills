@@ -298,7 +298,7 @@ def test_one_sellers_card_refused_does_not_keep_the_others_page_from_opening(mon
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(ds, "_samples", lambda key: None)
     monkeypatch.setattr(ds.buyer, "agreed_deals", lambda *a: [])
-    monkeypatch.setattr(pages, "received_card_page", lambda *a: "page.html")
+    monkeypatch.setattr(pages, "received_card_page", lambda *a, **kw: "page.html")
     monkeypatch.setattr(pages, "open_page", lambda path: True)
     assert ds.ard_open_card_page("kestrel").startswith("REFUSED")
     assert ds.ard_open_card_page("alder") == "Alder Print Co.'s History card page opened in the browser."
