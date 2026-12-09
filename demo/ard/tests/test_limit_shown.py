@@ -468,7 +468,7 @@ def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch)
     # #932: her own Don't buy is an answer, not a refusal: the reply starts with the hold's sentence, no status word
     assert out.startswith(screens.HELD_NOT_APPROVED + " You chose Don't buy, so nothing was "
                           "sent to Alder Print Co. The reasons") and "REFUSED" not in out  # one period after "Co." (the hand run of #415)
-    assert "over your 2,000 msat 7-day limit: 3,000 msat in 7 days with this order" in out
+    assert "over your 2,000 msat 7-day limit: 3,000 msat in 7 days with this order" in out.lower()  # on its own line, capitalised
     # #591: the refusal has Maya say each reason on its own line, as the dialog listed it, then the sentence on its own line
     lines = "\n".join(screens.reason_lines(held.reasons))
     assert ("The reasons the Everyday Rules gave, each on its own line:\n"

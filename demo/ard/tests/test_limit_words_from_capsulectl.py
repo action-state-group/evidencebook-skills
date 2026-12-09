@@ -219,7 +219,8 @@ def test_a_history_only_pause_shows_capsulectls_words_in_the_dialog_and_after_do
     assert text.split("\n")[1:3] == ["The seller's History shows disputes it lost",
                                      "The deal states no refund window (could not be checked)"]
     assert out.startswith(screens.HELD_NOT_APPROVED + " You chose Don't buy")
-    assert HISTORY_DENY["words"] not in out.split("\n")[0] and out.count(UNCHECKED["words"]) == 1  # #1081: once, not inline too
+    assert "; " not in out.split("\n")[0]  # #1081: no inline list of reasons; each is on its own line below, once
+    assert out.lower().count(UNCHECKED["words"].lower()) == 1 and out.lower().count(HISTORY_DENY["words"].lower()) == 1
     assert ("The reasons the Everyday Rules gave, each on its own line:\nThe seller's History shows disputes it lost\n"
             "The deal states no refund window (could not be checked)\n") in out
     # her no is sealed with the dialog as shown, the unsent offer cancelled, nothing sent or paid
