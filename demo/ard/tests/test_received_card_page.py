@@ -14,6 +14,7 @@ import types
 import pytest
 
 import pages
+import screens
 
 KEY = "ab" * 32
 
