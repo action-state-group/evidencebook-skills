@@ -459,8 +459,8 @@ def test_a_held_order_not_approved_shows_each_reason_once(monkeypatch, how):
 def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch):
     """evidencebook-skills#412: Don't buy on an order over the limit reached Maya as "this step was refused (the reason
     is in agent.log)", since the refusal ran past the raw-output guard's 400 characters (#327). She
-    reads the hold's own sentence whole: the rule, nothing paid, every reason with the limit; then what to offer
-    next, never a limit change (#414)."""
+    reads the hold's own sentence whole: the rule and that nothing was paid; then every reason with the limit, once, one per
+    line (#1081); then what to offer next, never a limit change (#414)."""
     import desktop_server as ds
 
     out, held = _held_pay(monkeypatch, ds.NO)
