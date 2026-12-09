@@ -6,7 +6,9 @@
 #   viewer_modfile CAPSULECTL_DIR VIEWER_CHECKOUT OUT_DIR
 #     writes OUT_DIR/go.mod and go.sum: evidencebook's capsulectl module with capsule-viewer/go replaced by the checkout's
 #     own go folder. Build with GOFLAGS=-modfile=OUT_DIR/go.mod (and no other change) and the receipt page the deal
-#     plugin draws comes from that commit; evidencebook's own go.mod and go.sum are never written.
+#     plugin draws comes from that commit; evidencebook's own go.mod and go.sum are never written. The staged go.mod is
+#     also tidied, so requirements the viewer's main raised past evidencebook's pins (a newer module both need) are
+#     resolved there, never by a bump of evidencebook's manifest (evidencebook-skills#1120).
 #   viewer_history_bundle VIEWER_CHECKOUT OUT_DIR
 #     builds the History view's script from the checkout (ts/, the repository's own build), checks it against the
 #     sha256 file the build writes beside it, and puts both in OUT_DIR, which pages.py reads (ARD_VIEWER_MAIN).
@@ -19,6 +21,7 @@ viewer_modfile() {  # built beside OUT_DIR, checked, and moved in whole: a stop 
     && (cd "$ctl" && go mod edit -modfile="$stage/go.mod" -replace "$VIEWER_GO_MODULE=$viewer/go") \
     && go mod edit -json "$stage/go.mod" \
       | jq -e --arg m "$VIEWER_GO_MODULE" --arg p "$viewer/go" '(.Replace // []) | any(.Old.Path == $m and .New.Path == $p)' >/dev/null \
+    && (cd "$ctl" && go mod tidy -modfile="$stage/go.mod") \
     && rm -rf "$out" && mv "$stage" "$out"
   local rc=$?
   rm -rf "$stage"
