@@ -3,7 +3,6 @@
 tied to a key by Maya's own deal record (Sherlock2): a card signed by another key, or with no deal, gets no name."""
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import html
 import json
@@ -239,6 +238,13 @@ def test_a_hosted_card_that_still_counts_the_samples_gets_the_count_and_never_a_
 @pytest.mark.parametrize("kw", [
     times("2026-12-03T06:52:00Z", "2027-03-03T06:52:01Z"),
     times("2027-02-28T11:59:59Z", "2027-05-31T12:00:00Z"),
+], ids=["a second past the window", "just before a shorter month's last day"])
+def test_a_hosted_card_whose_window_has_passed_the_samples_gets_no_count(tmp_path, kw):
+    got = hosted_view(tmp_path, **kw)
+    assert "sample" not in got and "sample_outcomes" not in got
+
+
+@pytest.mark.parametrize("kw", [
     times("2026-12-31T00:00:00Z", "2027-03-15T00:00:00Z", since="2026-11"),
     {"n": 12},
     {"card": {"window": {}}},
@@ -249,16 +255,26 @@ def test_a_hosted_card_that_still_counts_the_samples_gets_the_count_and_never_a_
     {"as_of": {"anchor_time": "not a time"}},
     times("2026-12-03", "2026-12-04T00:00:00Z"),
     times("2026-12-03T06:52:00Z", "2026-12-03T06:00:00Z"),
-    times("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"),
     {"as_of": {"anchor_time": "2027-1-3T6:52:0Z"}},
     {"as_of": {"anchor_time": "2027-02-30T00:00:00Z"}},
-], ids=["a second past the window", "just before a shorter month's last day", "a first checkpoint outside the signed month",
-        "fewer deals than samples", "no window", "a window that is not a number", "no outcomes", "no since",
-        "no first checkpoint", "no anchor time", "a date alone", "a first checkpoint after the anchor",
-        "the farthest times there are", "no leading zeros", "a day that does not exist"])
-def test_a_hosted_card_the_demo_cannot_vouch_for_gets_no_count(tmp_path, kw):
+], ids=["a first checkpoint outside the signed month", "fewer deals than samples", "no window",
+        "a window that is not a number", "no outcomes", "no since", "no first checkpoint", "no anchor time", "a date alone",
+        "a first checkpoint after the anchor", "no leading zeros", "a day that does not exist"])
+def test_a_hosted_card_the_demo_cannot_read_still_says_it_includes_samples(tmp_path, kw):
+    """Fail closed (Sherlock2, #1056): only a window shown to have passed the samples brings the totals back."""
+    n = kw.get("n", 10)
     got = hosted_view(tmp_path, **kw)
-    assert "sample" not in got and "sample_outcomes" not in got
+    assert got["sample"] == n and "sample_outcomes" not in got
+
+
+def test_a_hosted_card_with_two_signing_keys_still_says_it_includes_samples(tmp_path):
+    doc = hosted_input()
+    doc["records"].append({**doc["records"][0], "key_id": "another key"})
+    f = tmp_path / "card.json"
+    f.write_text(json.dumps(doc))
+    got = pages.received_card_input(f, verified(doc), seller="kestrel", deals=[], built_at="2026-12-03T02:00:00Z",
+                                    sample_deals=(10, SAMPLE_KEY, None))
+    assert got["sample"] == 10
 
 
 def test_a_hosted_sellers_opened_page_says_it_includes_sample_deals_and_shows_no_totals(monkeypatch, tmp_path):
@@ -297,12 +313,10 @@ def test_a_hosted_sellers_opened_page_says_it_includes_sample_deals_and_shows_no
 
 # -- #1056: the chat shows no outcome total of a hosted card exactly when its page shows none --------------
 
-def hosted_read(tmp_path, *, second_key=False, **kw):
+def hosted_read(tmp_path, **kw):
     """The same bundle the page is built from, read the way Maya's chat reads it (flow.fetch_card)."""
     import flow
     doc = hosted_input(**kw)
-    if second_key:
-        doc["records"].append({**doc["records"][0], "key_id": "another key"})
     reader = types.SimpleNamespace(tmp=lambda name: str(tmp_path / name), verify=lambda f, report_on_fail: verified(doc))
     return flow.fetch_card(tmp_path, reader, "kestrel", SAMPLE_KEY, remote=lambda: json.dumps(doc).encode())
 
@@ -315,38 +329,33 @@ def own_zone(monkeypatch):
     monkeypatch.setattr(link, "hosted", lambda me, seller: True)
 
 
-@pytest.mark.parametrize("kw, held", [
-    ({}, True),
-    (times("2026-12-03T06:52:00Z", "2027-03-03T06:52:00Z"), True),
-    (times("2026-12-03T06:52:00Z", "2027-03-03T06:52:01Z"), False),
-    ({"card": {"window": {}}}, False),
-], ids=["the real card", "the window's first instant", "a second past the window", "no window"])
-def test_the_chat_and_the_page_agree_on_a_hosted_cards_samples(monkeypatch, tmp_path, kw, held):
+@pytest.mark.parametrize("kw, state", [
+    ({}, "hidden"),
+    (times("2026-12-03T06:52:00Z", "2027-03-03T06:52:00Z"), "hidden"),
+    (times("2026-12-03T06:52:00Z", "2027-03-03T06:52:01Z"), "aged"),
+    ({"card": {"window": {}}}, "hidden"),
+    ({"as_of": {"anchor_time": "not a time"}}, "hidden"),
+], ids=["the real card", "the window's first instant", "a second past the window", "no window", "no anchor time"])
+def test_the_chat_and_the_page_agree_on_a_hosted_cards_samples(monkeypatch, tmp_path, kw, state):
     own_zone(monkeypatch)
-    assert pages.hosted_chat_samples(hosted_read(tmp_path, **kw), "kestrel") == ((10, None) if held else None)
-    assert ("sample" in hosted_view(tmp_path, **kw)) is held
-
-
-def test_the_chat_counts_no_samples_of_a_hosted_card_the_page_would_not(monkeypatch, tmp_path):
-    own_zone(monkeypatch)
-    assert pages.hosted_chat_samples(hosted_read(tmp_path, second_key=True), "kestrel") is None
-    invalid = dataclasses.replace(hosted_read(tmp_path), verdict="INVALID")
-    assert pages.hosted_chat_samples(invalid, "kestrel") is None
+    got = pages.hosted_chat_samples(hosted_read(tmp_path, **kw), "kestrel")
+    assert got == (((10, None), "hidden") if state == "hidden" else (None, "aged"))
+    assert ("sample" in hosted_view(tmp_path, **kw)) is (state == "hidden")
 
 
 def test_another_deployments_seller_has_no_sample_count(monkeypatch, tmp_path):
     import dnsaid
     own_zone(monkeypatch)
     monkeypatch.setenv(dnsaid.ENV_DOMAIN, "example.org")
-    assert pages.hosted_chat_samples(hosted_read(tmp_path), "kestrel") is None
+    assert pages.hosted_chat_samples(hosted_read(tmp_path), "kestrel") == (None, "other")
 
 
 def test_a_hosted_card_line_with_samples_says_no_total_and_no_note_on_other_deals(tmp_path):
     line = screens.card_line(hosted_read(tmp_path).card, samples=(10, None))
     assert line.startswith("Outcome counts not shown: this history includes the operator's 10 sample deals.")
     assert "11 deals" not in line
-    signed = screens.signed_line("Kestrel Print", "kestrel", True, hosted=True, own_deal=True, counted=True)
-    assert signed.endswith("These are the seller's own counts.")
+    signed = screens.signed_line("Kestrel Print", "kestrel", True, hosted=True, own_deal=True, counted=True, samples="hidden")
+    assert signed == f"Signed by Kestrel Print and {screens.WITNESS_LINE}"
 
 
 # -- #813: before any deal, the name from the seller's ARD listing -----------------------------------------

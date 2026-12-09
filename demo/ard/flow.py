@@ -66,16 +66,12 @@ class CardRead:
     witness_status: str
     file: Path
     as_of: dict = field(default_factory=dict)  #: the bundle's as_of, read with the card
-    one_key: bool = False  #: every record of the bundle names one signing key
 
 
 def read_card(bundle: Path) -> tuple[dict, dict, str]:
     """The card, its ``as_of`` and the signing key of a ``standard-history card`` bundle (the card is the disclosed
     ``agent_input`` of the bundle's one record)."""
-    return _card_of(json.loads(Path(bundle).read_text()))
-
-
-def _card_of(doc: dict) -> tuple[dict, dict, str]:
+    doc = json.loads(Path(bundle).read_text())
     rec = doc["records"][0]
     card = doc["disclosures"][rec["capsule_id"]]["agent_input"]
     return card, doc["extensions"]["x-standard-history/v0"]["as_of"], rec["key_id"]
@@ -139,14 +135,12 @@ def fetch_card(home: Path, reader: pt.Party, seller: str, key_id: str,
         if stamp == "fail":  # a receipt that does not check makes the verdict INVALID (evidencebook#957)
             raise pt.Refused(f"{label(seller)}'s card does not verify: {pt.STAMP_FAILED}")
         raise pt.Refused(pt.not_verified(f"{label(seller)}'s card", out.get("verdict")))
-    doc = json.loads(local.read_text())  # once: what CardRead says of the card is all from this one parse
-    card, as_of, signer = _card_of(doc)
+    card, as_of, signer = read_card(local)
     if signer != key_id:
         raise pt.Refused(f"{label(seller)}'s card is not signed by the key its commitment names")
     if card.get("derivation") != pt.CARD_DERIVATION:
         raise pt.Refused(f"{label(seller)}'s card is not the kind of History card this buyer reads")
-    one_key = len({r.get("key_id") for r in doc["records"]}) == 1
-    return CardRead(card, as_of["anchor"], as_of["anchor_time"], signer, out["verdict"], stamp, local, as_of, one_key)
+    return CardRead(card, as_of["anchor"], as_of["anchor_time"], signer, out["verdict"], stamp, local, as_of)
 
 
 def decided(card: dict) -> dict:

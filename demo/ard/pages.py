@@ -690,8 +690,8 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
     signature passing and signed by that key alone; otherwise nothing is sent.
 
     ``held_from`` None is a hosted seller of this demo: it has no local seed record, so only ``sample`` is sent, never
-    ``sample_outcomes``, and only while the card's window still holds the samples (:func:`_samples_in_window`); the viewer
-    then says the history includes sample deals and shows no outcome or dispute totals (Sherlock2, capsule-viewer#1167).
+    ``sample_outcomes``, unless the card's window has been shown to have passed the samples
+    (:func:`_samples_may_remain`); the viewer then says the history includes sample deals and shows no outcome or dispute totals (Sherlock2, capsule-viewer#1167).
     """
     doc = json.loads(bundle.read_text())
     text = _canonical(doc)
@@ -720,7 +720,10 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
            "audience": {"kind": "shared"}, "built_at": built_at,
            "checked": {"where": "builder", "by": "capsulectl verify"}, "rows": [], "checks": [],
            "machine": {"file": "card.json", "text": text, "verify": verify}}
-    if ok and sample_deals and sample_deals[0] > 0 and signers == {sample_deals[1]}:
+    # a hosted seller's card is this demo's own history: say it includes samples whenever the card cannot show otherwise, even
+    # one that does not check out or has two signing keys (fail closed, #1056)
+    hosted = bool(sample_deals) and sample_deals[2] is None and bool(doc.get("records"))
+    if sample_deals and sample_deals[0] > 0 and (hosted or (ok and signers == {sample_deals[1]})):
         n, _, held_from = sample_deals
         out["sample"] = n
         sh = doc.get("extensions", {}).get("x-standard-history/v0", {})
@@ -728,40 +731,39 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
         card = ((doc.get("disclosures") or {}).get(rec.get("capsule_id")) or {}).get("agent_input") or {}
         as_of = sh.get("as_of") or {}
         if held_from is None:
-            if not _samples_in_window(card, as_of, n):
+            if not _samples_may_remain(card, as_of, n):
                 del out["sample"]
         elif real_counts(card, as_of.get("anchor_time"), n, held_from) is not None:
             out["sample_outcomes"] = {"held": n, "did_not_hold": 0, "undecided": 0}
     return out
 
 
-def _samples_in_window(card, as_of: dict, n: int) -> bool:
-    """Whether a hosted seller's card still counts its ``n`` sample deals. They are made as the seller's history begins
-    (hosted/server.py ``seed_one``), so they are in the card's window while that window starts no later than the history's
-    first checkpoint, and they leave it together. The window starts ``months`` calendar months before the anchor's time,
-    on that month's last day when it is shorter (standard-history-v0 5.1). The two times are the bundle's own, not signed,
-    so the first checkpoint must fall in the month the signed card gives as ``since``. Anything unreadable is False.
-
-    A card counting fewer than ``n`` deals is False too. The samples share one checkpoint, so a window that still holds
-    them counts all ``n``; should one ever not, hiding the totals would be the safer page (Sherlock2 on PR 1053)."""
+def _samples_may_remain(card, as_of: dict, n: int) -> bool:
+    """Whether a hosted seller's card may still count its ``n`` sample deals: False only when it can be shown they have
+    left (Sherlock2 on #1056: unreadable means unsure, and unsure hides the totals, as the page does for a card it cannot
+    split). They are made as the seller's history begins (hosted/server.py ``seed_one``), so they are in the card's window
+    while that window starts no later than the history's first checkpoint, and they leave it together. The window starts
+    ``months`` calendar months before the anchor's time, on that month's last day when it is shorter
+    (standard-history-v0 5.1). The two times are the bundle's own, not signed, so the first checkpoint must fall in the
+    month the signed card gives as ``since``. Anything unreadable, or a card counting fewer than ``n`` deals, is True."""
     card = card if isinstance(card, dict) else {}
     outcomes, window = card.get("outcomes"), card.get("window")
     of = outcomes.get("of") if isinstance(outcomes, dict) else None
     if not isinstance(of, int) or of < n or not isinstance(window, dict):
-        return False
+        return True
     if window.get("all") is True:
         return True
     months, first = window.get("months"), as_of.get("first_checkpoint_time")
     stamps = (first, as_of.get("anchor_time"))
     # whole zero-padded UTC times only, as capsulectl writes them (strptime alone also takes "2027-3-3T6:52:0Z")
     if not all(isinstance(t, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", t, re.ASCII) for t in stamps):
-        return False
+        return True
     try:
         began, end = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in stamps)
     except ValueError:  # a day or an hour that does not exist
-        return False
+        return True
     if not isinstance(months, int) or months <= 0 or began > end or card.get("since") != first[:7]:
-        return False
+        return True
     year, month = divmod(end.year * 12 + end.month - 1 - months, 12)
     if year < 1:
         return True
@@ -772,7 +774,7 @@ def _samples_in_window(card, as_of: dict, n: int) -> bool:
 def own_hosted_samples(key: str) -> int | None:
     """The sample count of one of this demo's own hosted sellers, or None. Their zone is ``dnsaid.DOMAIN``; a zone
     ``ARD_DNSAID_DOMAIN`` names is another deployment, whose history this demo did not make. Whether a card still counts
-    them is :func:`_samples_in_window`'s answer."""
+    them is :func:`_samples_may_remain`'s answer."""
     import dnsaid
     import link
 
@@ -780,14 +782,18 @@ def own_hosted_samples(key: str) -> int | None:
     return SAMPLE_DEALS.get(key) if own else None
 
 
-def hosted_chat_samples(read, key: str) -> tuple[int, None] | None:
-    """screens.card_line's ``samples`` for a hosted seller's card the chat read, under the received card page's own tests,
-    so the chat shows no outcome total exactly when the page shows none (Sherlock2, evidencebook-skills#1056). Read from
-    what ``flow.fetch_card`` verified and parsed, never from the file again."""
+def hosted_chat_samples(read, key: str) -> tuple[tuple[int, None] | None, str]:
+    """``(samples, state)`` for a hosted seller's card the chat read: screens.card_line's ``samples`` and the state
+    screens.signed_line words. "hidden": the card may still hold the demo's sample deals, so the chat shows no outcome
+    total, as the received card page shows none (Sherlock2, evidencebook-skills#1056). "aged": they have left its window.
+    "other": the seller is another deployment's, which made its own history. Under the page's own test
+    (:func:`_samples_may_remain`) on the card as ``flow.fetch_card`` parsed it, never the file again."""
     n = own_hosted_samples(key)
-    if not n or read is None or read.verdict != "VALID" or not read.one_key or not _samples_in_window(read.card, read.as_of, n):
-        return None
-    return n, None
+    if not n:
+        return None, "other"
+    if read is None or _samples_may_remain(read.card, read.as_of, n):
+        return (n, None), "hidden"
+    return None, "aged"
 
 
 def real_counts(card: dict, anchor_time, n: int, held_from: float) -> dict | None:

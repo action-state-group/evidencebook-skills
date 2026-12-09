@@ -167,8 +167,7 @@ def _history(monkeypatch, tmp_path, entry, marker=str(T - 3600), deals=(), keys=
     ev = buyer.Evidence("kestrel")
     ev.card = card()
     (tmp_path / "c.json").write_text(json.dumps({"records": [{"key_id": k} for k in keys]}))  # what the page names the holder by
-    ev.read = flow.CardRead(ev.card, "anchor", AS_OF, SAMPLE_KEY, "VALID", "pass", tmp_path / "c.json",
-                            one_key=len(set(keys)) == 1)
+    ev.read = flow.CardRead(ev.card, "anchor", AS_OF, SAMPLE_KEY, "VALID", "pass", tmp_path / "c.json")
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(buyer, "gather", lambda home, m, e, deals=(): ev)
     monkeypatch.setattr(buyer, "agreed_deals", lambda maya, deals: list(deals))  # the deals given are ones the seller agreed
@@ -190,14 +189,20 @@ def test_marys_chat_shows_no_total_of_a_hosted_card_that_still_holds_the_samples
     import link
     monkeypatch.delenv(dnsaid.ENV_DOMAIN, raising=False)
     monkeypatch.setattr(link, "hosted", lambda me, seller: True)
-    monkeypatch.setitem(globals(), "card", lambda base=card: {**base(), "window": {"all": True}})
+    monkeypatch.setitem(globals(), "card", lambda base=card: {**base(), "window": {"all": True}})  # the card still holds them
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print", "hosted": True}, sellers="hosted")
     assert "History card: Outcome counts not shown: this history includes the operator's 10 sample deals." in out, out
     assert "11 deals" not in out and "guests' deals" not in out and "Not final yet" not in out
 
 
-@pytest.mark.parametrize("window, hidden", [({"all": True}, True), ({}, False)], ids=["holds the samples", "does not"])
-def test_the_terminal_run_prints_a_hosted_card_as_the_chat_does(monkeypatch, capsys, tmp_path, window, hidden):
+AGED = {"as_of": {"first_checkpoint_time": "2026-12-03T06:52:00Z", "anchor_time": "2027-03-03T06:52:01Z"},
+        "card": {"window": {"months": 3}, "since": "2026-12"}}  # the window starts a second after the first checkpoint
+HOLDS = {"as_of": {}, "card": {"window": {"all": True}}}
+UNSURE = {"as_of": {}, "card": {"window": {}}}  # a card the demo cannot read: fail closed
+
+
+@pytest.mark.parametrize("case, hidden", [(HOLDS, True), (UNSURE, True), (AGED, False)], ids=["holds the samples", "unreadable", "aged out"])
+def test_the_terminal_run_prints_a_hosted_card_as_the_chat_does(monkeypatch, capsys, tmp_path, case, hidden):
     import demo
     import dnsaid
     import link
@@ -205,8 +210,8 @@ def test_the_terminal_run_prints_a_hosted_card_as_the_chat_does(monkeypatch, cap
     monkeypatch.delenv(dnsaid.ENV_DOMAIN, raising=False)
     monkeypatch.setattr(link, "hosted", lambda me, seller: True)
     ev = buyer.Evidence("kestrel")
-    ev.card = {**card(), "window": window}
-    ev.read = flow.CardRead(ev.card, "anchor", AS_OF, SAMPLE_KEY, "VALID", "pass", tmp_path / "c.json", one_key=True)
+    ev.card = {**card(), **case["card"]}
+    ev.read = flow.CardRead(ev.card, "anchor", AS_OF, SAMPLE_KEY, "VALID", "pass", tmp_path / "c.json", case["as_of"])
     monkeypatch.setattr(buyer, "gather", lambda *a, **k: ev)
     monkeypatch.setattr(buyer, "agreed_deals", lambda maya, deals: [])
     monkeypatch.setattr(buyer, "deals_from_notes", lambda maya: [])
@@ -220,6 +225,7 @@ def test_the_terminal_run_prints_a_hosted_card_as_the_chat_does(monkeypatch, cap
     out = capsys.readouterr().out
     assert ("Outcome counts not shown" in out) is hidden, out
     assert ("11 deals" in out) is not hidden and ("guests' deals" in out) is not hidden, out
+    assert ("sample deals are older than the card's window" in out) is not hidden, out
 
 
 def test_marys_chat_names_the_holder_when_her_deal_ties_the_name_to_the_signing_key(monkeypatch, tmp_path):
@@ -330,9 +336,10 @@ def test_marys_card_says_its_sample_deals_once(monkeypatch, tmp_path):
     assert "These are the seller's own counts." in out
 
 
-def test_a_hosted_sellers_card_keeps_its_sample_note(monkeypatch, tmp_path):
+def test_a_hosted_card_of_another_deployment_claims_no_sample_deals(monkeypatch, tmp_path):
+    """The sellers here are not this demo's own hosted ones (a local run), so this demo made no samples for the card."""
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print", "hosted": True})
-    assert "Its first 10 deals are sample history the operator made before this run." in out
+    assert "sample" not in out and "These counts are guests' deals with this demo seller" in out, out
 
 
 @pytest.mark.parametrize("made, want", [

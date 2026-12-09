@@ -948,13 +948,13 @@ def ard_show_history() -> None:
         if ev.card:
             # counted as her received card page counts it (#816): the operator's sample deals apart, for a seeded seller
             # whose card fetch_card verified as signed by the key its commitment names; a hosted seller's cannot be split (#1056)
-            samples = (pages.hosted_chat_samples(ev.read, e["id"]) if e.get("hosted")
-                       else None if pages.single_signer(ev.read) is None
-                       else _card_samples(e["id"], ev.card, ev.read.anchor_time))
+            samples, state = (pages.hosted_chat_samples(ev.read, e["id"]) if e.get("hosted")
+                              else (None, "") if pages.single_signer(ev.read) is None
+                              else (_card_samples(e["id"], ev.card, ev.read.anchor_time), ""))
             holder = pages.chat_holder_name(ev.read, e["id"], deals)  # the page's rule for the holder's name (#829)
             print(f"  History card: {screens.card_line(ev.card, samples=samples, holder=holder)}")
             own = bool(e.get("hosted")) and "commitment" in e and buyer.has_deal_with(s.maya, e["id"], e["commitment"]["key_id"])
-            print(f"  {screens.signed_line(e['name'], e['id'], ev.read is not None and ev.read.witness_status == 'pass', bool(e.get('hosted')), own, counted=samples is not None, listed=not ev.dealt)}")
+            print(f"  {screens.signed_line(e['name'], e['id'], ev.read is not None and ev.read.witness_status == 'pass', bool(e.get('hosted')), own, counted=samples is not None, listed=not ev.dealt, samples=state)}")
     if limits.sealed(s.maya):  # her agent said both prices fit her limit at this step (#457 F13)
         print(f"\n{CARDS_NO_LIMIT}")
 
