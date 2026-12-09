@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-# Redeploy the hosted ARD sellers (evidencebook-skills#526, demo/ard/hosted/DESIGN.md "Redeploy workflow"). Started by hand
-# only: no schedule, no push trigger. A run waits for approval in the `hosted-sellers` environment; what the image must contain
+# Redeploy the hosted ARD sellers (evidencebook-skills#526, demo/ard/hosted/DESIGN.md "Redeploy workflow"). Started by hand or
+# by hosted-skew.yml's dispatch when the sellers lag the capsulectl release (#1115): no schedule, no push trigger. A run waits for approval in the `hosted-sellers` environment; what the image must contain
 # (the commit and the latest published releases) is resolved and shown before it. It builds the image from the chosen ref (no
 # layer cache), pushes it to Artifact Registry, checks the image's build record against the approved one and redeploys
 # services that already exist; the first deploy, the seed jobs and the domain mappings are demo/ard/hosted/DEPLOY.md's, after
 # Steven's go. This file existing is not a go to deploy. Nothing here is a secret: the identity is keyless (Workload Identity
 # Federation) and its two settings are repository variables.
 name: hosted sellers deploy
-run-name: redeploy hosted sellers (${{ inputs.sellers }}) from ${{ inputs.ref }}
+run-name: redeploy hosted sellers (${{ inputs.sellers }}) from ${{ inputs.ref }}${{ inputs.trigger && format(' [{0}]', inputs.trigger) || '' }}
 on:
   workflow_dispatch:
     inputs:
@@ -22,6 +22,13 @@ on:
         required: true
         type: choice
         options: [both, alder, kestrel]
+      # Set only by hosted-skew.yml's automatic dispatch ("skew vX.Y.Z"): it names the release the dispatch answers, so a failed
+      # automatic run is not retried for that release every hour but a newer release still starts a run.
+      trigger:
+        description: Set by the hosted sellers version check, leave empty
+        default: ""
+        required: false
+        type: string
 permissions: {}
 # One deploy at a time; a started deploy is never cancelled by a later one.
 concurrency:
