@@ -284,6 +284,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later, when its page runtime is behind
+      - name: node-gyp builds against the headers in the Node install (evidencebook-skills#1078)
+        run: bash .github/scripts/use-node-headers.sh
       # The four scripts each take their own mktemp folder, HOME and virtualenv, so the guide runs beside the other three
       # (evidencebook-skills#1072): one after another they were the slowest job. Every exit status is kept, and the guide's
       # log is printed after the others'.
@@ -383,6 +385,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: node-gyp builds against the headers in the Node install (evidencebook-skills#1078)
+        run: bash .github/scripts/use-node-headers.sh
       - uses: actions/setup-go@v5
         with:
           go-version-file: .deps/evidencebook/capsulectl/go.mod
@@ -412,6 +416,11 @@ jobs:
           cd .deps/capsule-viewer/ts
           npm ci --no-audit --no-fund  # its prepare script runs the build
           test -f dist/index.js
+          # the build used the headers in the Node install: a fresh runner has no node-gyp cache unless it downloaded headers
+          if [[ -e "$HOME/.cache/node-gyp/$(node -p 'process.versions.node')" ]]; then
+            echo "::error::node-gyp downloaded Node headers despite npm_config_nodedir=$npm_config_nodedir" >&2
+            exit 1
+          fi
       - name: the Studio page drawn by that build, a skip failing the job
         run: CAPSULE_VIEWER="$GITHUB_WORKSPACE/.deps/capsule-viewer/ts" python tests/run_no_skip.py tests.test_terms_studio_page.Page
 
