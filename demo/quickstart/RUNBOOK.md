@@ -13,9 +13,8 @@ benchmark; the guide imports its published results file.
 
 You need macOS on Apple silicon or Linux (amd64 or arm64), with `git`, `curl`, `jq`,
 `python3` 3.10 or later (with its `venv` module), `shasum`, `tar` and `gh` signed in to GitHub
-(`gh auth login`). On a Mac with [Homebrew](https://brew.sh), `brew install gh python@3.12 jq`
-installs the ones it does not ship; a stock Mac's `python3` is 3.9, too old, and step 1 then
-stops and says how to put the Homebrew Python first. Do the steps in order; each is one command or block to
+(`gh auth login`). On a Mac with [Homebrew](https://brew.sh), `brew install gh python@3.12 jq` installs the tools macOS does not
+ship; the `python3` macOS ships is often 3.9, too old, and step 1 then stops and says how to put the Homebrew Python first. Do the steps in order; each is one command or block to
 paste and what to expect. Where a step shows output, it shows the lines to
 check; a command may print a JSON summary before them, which the step names
 without repeating it. If a line a step shows differs, or a command prints an
@@ -201,16 +200,7 @@ input tokens in all. Jev's
 price per token is not published (OpenRouter lists `typesafe/jev-router` with a
 variable price), so no dollar figure is stated here, and `run_case_set.py`
 does not record what each call cost: read the spend from your Jev or OpenRouter
-account. For scale, on an Apple M1 Max with capsulectl v0.1.6 and the mock judge, each run from a fresh `HOME`
-and checkout, the airline month took 73 seconds, and the EU month 4 minutes 9 seconds and 4 minutes 19 seconds in two
-runs. In the 4 minutes 9 seconds run, timing each `capsulectl` call showed about 3 of those minutes in the 1,800
-`book case publish` calls that seal the judgments (185 seconds) and about 20 seconds in the 79 `book record append`
-calls that write the month's calendar records one at a time. Another Mac reported 78 seconds for the
-airline month and about 40 minutes for the EU month, about 25 of them judging and about 15 writing those
-records one at a time ([#1075](https://github.com/action-state-group/evidencebook-skills/issues/1075)),
-so count on minutes to tens of minutes for the EU month, not 2 to 4. Writing the records in one call is tracked in
-[#1096](https://github.com/action-state-group/evidencebook-skills/issues/1096). Do not start a real run before you have
-accepted its cost.
+account. For scale, with the mock judge: the airline month took 73 to 78 seconds on two Macs. The EU month took about 4 minutes on an Apple M1 Max and about 40 minutes on another Mac ([#1075](https://github.com/action-state-group/evidencebook-skills/issues/1075)), most of it sealing the judgments and writing the month's records one at a time; writing them in one call is tracked in [#1096](https://github.com/action-state-group/evidencebook-skills/issues/1096). Plan on minutes to tens of minutes for the EU month. Do not start a real run before you have accepted its cost.
 
 ## 6. Set up a book
 
