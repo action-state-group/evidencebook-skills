@@ -45,8 +45,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -p 'test_*.py'
+      - run: pip install -r requirements.txt pytest pytest-xdist
+      # The unittest suite on four processes (evidencebook-skills#1072): pytest collects, runs and skips the same tests
+      # `unittest discover` does, compared test by test. loadscope keeps a class's tests on one worker.
+      - run: python -m pytest -q -rs -n 4 --dist loadscope tests
       - run: python demo/backfill/test_provenance_builder.py
 
   hosted-unit:
