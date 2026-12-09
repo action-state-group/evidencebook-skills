@@ -12,6 +12,7 @@ repeat over unchanged books with the same selection is reused and writes nothing
 The day a case belongs to is the UTC day of its first source row (evidencebook's report.CaseSourceStart,
 the rule `--from/--to` selects by); the days its book committed records on are what a daily Close covers.
 """
+import concurrent.futures
 import contextlib
 import datetime
 import fcntl
@@ -55,17 +56,23 @@ class NotJudgeable(EvidenceUnavailable):
 REPORT_ACTION = "urn:evidencebook-skills:evaluation-report:"
 
 
+# How many `get` processes read one case's records at once.
+READ_WORKERS = 8
+
+
 def read_case(ctl, profile, book_case, bundle):
     """(conversation capsule id, conversation body, [(capsule id, body)...], day) of one case. The bundle
     (sealed without text, so it always fits) lists the book's records; the payloads of the conversation and of
     our own reports are read one by one with `get --capsule-id`, which has no size limit. The conversation is
     the one record whose payload names a `case` block."""
     bodies, conversations = [], []
-    for record in bundle.get("records") or []:
+    records = [r for r in bundle.get("records") or [] if "/case/" not in (r.get("action_id") or "")]  # not the book's own root, import and index records
+    # One `capsulectl get` process per record, about 0.1 s each and 40 or more a case: read together, in the records' order
+    # (#1080, #817, #830). A `get` only reads, so concurrent reads change nothing, and a failure is raised as before.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
+        payloads = list(pool.map(lambda r: payload(ctl, profile, r["capsule_id"]), records))
+    for record, body in zip(records, payloads):
         action_id = record.get("action_id") or ""
-        if "/case/" in action_id:
-            continue  # the book's own root, import and index records
-        body = payload(ctl, profile, record["capsule_id"])
         if not isinstance(body, dict):
             continue
         if action_id.startswith(REPORT_ACTION):
