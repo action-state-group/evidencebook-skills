@@ -196,6 +196,32 @@ def test_marys_chat_shows_no_total_of_a_hosted_card_that_still_holds_the_samples
     assert "11 deals" not in out and "guests' deals" not in out and "Not final yet" not in out
 
 
+@pytest.mark.parametrize("window, hidden", [({"all": True}, True), ({}, False)], ids=["holds the samples", "does not"])
+def test_the_terminal_run_prints_a_hosted_card_as_the_chat_does(monkeypatch, capsys, tmp_path, window, hidden):
+    import demo
+    import dnsaid
+    import link
+    monkeypatch.setenv(dnsaid.ENV_SELLERS, "hosted")
+    monkeypatch.delenv(dnsaid.ENV_DOMAIN, raising=False)
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
+    ev = buyer.Evidence("kestrel")
+    ev.card = {**card(), "window": window}
+    ev.read = flow.CardRead(ev.card, "anchor", AS_OF, SAMPLE_KEY, "VALID", "pass", tmp_path / "c.json", one_key=True)
+    monkeypatch.setattr(buyer, "gather", lambda *a, **k: ev)
+    monkeypatch.setattr(buyer, "agreed_deals", lambda maya, deals: [])
+    monkeypatch.setattr(buyer, "deals_from_notes", lambda maya: [])
+    monkeypatch.setattr(buyer, "assess", lambda *a: types.SimpleNamespace(tier=None))
+    monkeypatch.setattr(screens, "check_lines", lambda e: [])
+    monkeypatch.setattr(screens, "decision_line", lambda *a: "GO")
+    run = demo.Script.__new__(demo.Script)
+    run.home, run.maya, run.pack, run.keys = tmp_path, object(), None, {"kestrel": SAMPLE_KEY}
+    run.entries = [{"id": "kestrel", "name": "Kestrel Print", "hosted": True, "offer": {"price_msat": 1}}]
+    run.assess("step")
+    out = capsys.readouterr().out
+    assert ("Outcome counts not shown" in out) is hidden, out
+    assert ("11 deals" in out) is not hidden and ("guests' deals" in out) is not hidden, out
+
+
 def test_marys_chat_names_the_holder_when_her_deal_ties_the_name_to_the_signing_key(monkeypatch, tmp_path):
     deal = types.SimpleNamespace(seller="kestrel", seller_key=SAMPLE_KEY)  # pages.received_holder_name's rule (#829)
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print"}, deals=[deal])

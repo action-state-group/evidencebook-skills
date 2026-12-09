@@ -296,13 +296,14 @@ def test_a_hosted_sellers_opened_page_says_it_includes_sample_deals_and_shows_no
 
 # -- #1056: the chat shows no outcome total of a hosted card exactly when its page shows none --------------
 
-def hosted_read(**kw):
+def hosted_read(tmp_path, *, second_key=False, **kw):
+    """The same bundle the page is built from, read the way Maya's chat reads it (flow.fetch_card)."""
     import flow
     doc = hosted_input(**kw)
-    sh = doc["extensions"]["x-standard-history/v0"]
-    card = doc["disclosures"][doc["records"][0]["capsule_id"]]["agent_input"]
-    return flow.CardRead(card, "a", sh["as_of"]["anchor_time"], SAMPLE_KEY, "VALID", "pass", CARD.parent / "no-such-file",
-                         sh["as_of"], True)
+    if second_key:
+        doc["records"].append({**doc["records"][0], "key_id": "another key"})
+    reader = types.SimpleNamespace(tmp=lambda name: str(tmp_path / name), verify=lambda f, report_on_fail: verified(doc))
+    return flow.fetch_card(tmp_path, reader, "kestrel", SAMPLE_KEY, remote=lambda: json.dumps(doc).encode())
 
 
 def own_zone(monkeypatch):
@@ -321,25 +322,26 @@ def own_zone(monkeypatch):
 ], ids=["the real card", "the window's first instant", "a second past the window", "no window"])
 def test_the_chat_and_the_page_agree_on_a_hosted_cards_samples(monkeypatch, tmp_path, kw, held):
     own_zone(monkeypatch)
-    assert pages.hosted_chat_samples(hosted_read(**kw), "kestrel") == ((10, None) if held else None)
+    assert pages.hosted_chat_samples(hosted_read(tmp_path, **kw), "kestrel") == ((10, None) if held else None)
     assert ("sample" in hosted_view(tmp_path, **kw)) is held
 
 
-@pytest.mark.parametrize("change", [{"verdict": "INVALID"}, {"one_key": False}], ids=["not valid", "two signing keys"])
-def test_the_chat_counts_no_samples_of_a_hosted_card_the_page_would_not(monkeypatch, change):
+def test_the_chat_counts_no_samples_of_a_hosted_card_the_page_would_not(monkeypatch, tmp_path):
     own_zone(monkeypatch)
-    assert pages.hosted_chat_samples(dataclasses.replace(hosted_read(), **change), "kestrel") is None
+    assert pages.hosted_chat_samples(hosted_read(tmp_path, second_key=True), "kestrel") is None
+    invalid = dataclasses.replace(hosted_read(tmp_path), verdict="INVALID")
+    assert pages.hosted_chat_samples(invalid, "kestrel") is None
 
 
-def test_another_deployments_seller_has_no_sample_count(monkeypatch):
+def test_another_deployments_seller_has_no_sample_count(monkeypatch, tmp_path):
     import dnsaid
     own_zone(monkeypatch)
     monkeypatch.setenv(dnsaid.ENV_DOMAIN, "example.org")
-    assert pages.hosted_chat_samples(hosted_read(), "kestrel") is None
+    assert pages.hosted_chat_samples(hosted_read(tmp_path), "kestrel") is None
 
 
-def test_a_hosted_card_line_with_samples_says_no_total_and_no_note_on_other_deals():
-    line = screens.card_line(hosted_read().card, samples=(10, None))
+def test_a_hosted_card_line_with_samples_says_no_total_and_no_note_on_other_deals(tmp_path):
+    line = screens.card_line(hosted_read(tmp_path).card, samples=(10, None))
     assert line.startswith("Outcome counts not shown: this history includes the operator's 10 sample deals.")
     assert "11 deals" not in line
     signed = screens.signed_line("Kestrel Print", "kestrel", True, hosted=True, own_deal=True, counted=True)
