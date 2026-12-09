@@ -103,7 +103,7 @@ def received_disputes(card: dict, name: str | None, *, unsplit: bool = False) ->
 
 
 def own_counts(o: dict) -> str:
-    """The owner's own card, in words, after the deal count: ``you fell short on none · 2 can still be disputed``.
+    """The owner's own card, in words, after the deal count: ``none decided yet · 2 can still be disputed``.
 
     ``o`` is the card's ``outcomes``: ``of`` (deals counted), ``did_not_hold`` and ``undecided``. AAC SH §11.3 counts
     whether the holder came through, so the third-party "not final yet" never appears here (#455, #462, #715 item 3).

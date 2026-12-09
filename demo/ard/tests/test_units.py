@@ -65,7 +65,7 @@ def test_the_card_line_says_the_tally_in_words():
 
 
 def test_a_partys_own_card_says_its_own_side():
-    # Sherlock2's ruling on #455: "2 deals · you fell short on none · 2 can still be disputed"; the counts stay
+    # Sherlock2's ruling on #455 (the case with no decided deal is #1084's below): the counts stay
     # AAC SH §11.3's, and an own card never says "not final yet"
     open_ = screens.card_line(card(of=2, held=0, undecided=2), own=True)
     # #1084 (Sherlock2): with no deal decided the card gives no shortfall count, which would sit beside a delivery
