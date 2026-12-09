@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""evidencebook-skills#331 (carrying #335): the buyer's first turn shows her own card and the spending limit she set,
+"""evidencebook-skills#331 (carrying #335): the buyer's first turn says the spending limit she set,
 and the assessment shows that limit and whether each price fits it, or says none is set and names the pack's limits.
 evidencebook-skills#361: that limit is the amount she confirmed when her agent proposed it, sealed with her answer in
 her own records (u550); every tool reads the sealed one. The words are general: the non-demo tests use a buyer,
@@ -13,7 +13,6 @@ import pytest
 
 import limits
 import screens
-import wording
 
 
 def test_a_set_limit_is_shown_as_the_person_set_it():
@@ -135,10 +134,10 @@ def _open_windows():
     return mod
 
 
-def test_the_buyers_first_turn_asks_for_her_card_and_limit_and_her_recipe_names_no_amount():
+def test_the_buyers_first_turn_asks_for_her_limit_only_and_her_recipe_names_no_amount():
     ow = _open_windows()
     maya = ow.PARTIES["maya"]
-    assert "ard_show_card" in maya["prompt"] and "spending limit" in maya["prompt"]
+    assert "ard_show_limit" in maya["prompt"] and "spending limit" in maya["prompt"] and "card" not in maya["prompt"].split(". Do not search")[0]
     assert "msat" not in maya["facts"]  # what she will pay, and so her limit, comes in her own words (#361)
 
 
@@ -197,35 +196,20 @@ def test_a_go_seller_with_an_open_dispute_gets_the_line_under_it(monkeypatch):
 @pytest.mark.parametrize("limit,want", [(limits.Limits(2000, 4500), "Your spending limits: 2,000 msat for any one order; 4,500 msat in total over 7 days"),
                                         (limits.Limits(per_order=2000), "Your spending limit: 2,000 msat for any one order. You haven't set a 7-day limit"),
                                         (limits.Limits(), "No spending limit is set yet, so only this pack's limits apply")])
-def test_the_buyers_card_shows_her_limit_even_when_the_witness_takes_no_stamp(monkeypatch, limit, want):
-    """Codex's round 1: through the tool itself, with a buyer named outside the demo cast and a stamp that fails."""
+def test_the_limit_tool_says_her_limit_and_opens_no_page(monkeypatch, limit, want):
+    """The buyer's first turn (#1011): the limit alone, from the sealed record, for a buyer outside the demo cast."""
     import desktop_server as ds
-    import flow
     import pack as packs
-    import party as pt
-    logged = []
-
-    class Buyer(Book):
-        def wait_checkpoint(self, seconds=0, say=None):
-            raise pt.WitnessSlow("slow")
-
-        def card_bundle(self, shared):
-            return "card.json"
-
-        def log(self, line):
-            logged.append(line)
+    import pages
     s = type("S", (), {"deals": [], "pack": packs.starting()})()
-    rin = Buyer()
+    s.maya = rin = Book()
     for period in limits.PERIODS:
         if limit.get(period) is not None:
             limits.seal(rin, limit.get(period), f"Set your {period} limit to {limit.get(period):,} msat?\nAnswer: Set limit", period)
-    monkeypatch.setattr(ds, "_own", lambda: (rin, "Rin"))
     monkeypatch.setattr(ds, "session", lambda: s)
-    monkeypatch.setattr(flow, "read_card", lambda f: ({"outcomes": {"of": 0, "held": 0, "did_not_hold": 0}},
-                                                      {"anchor_time": "2026-11-25T22:00:00Z"}, "k"))
-    out = ds.ard_show_card()
-    assert out.startswith("Your own History card, as of your checkpoint at") and "Rin" not in out.splitlines()[0] and want in out and "REFUSED" not in out
-    assert "slow" in logged[0]
+    monkeypatch.setattr(pages, "open_page", lambda path: pytest.fail("the limit tool opens no page"))
+    out = ds.ard_show_limit()
+    assert want in out and len(out.splitlines()) == 1 and "History card" not in out and "REFUSED" not in out, out
 
 
 def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order_question(monkeypatch):
@@ -252,6 +236,7 @@ def test_the_limit_the_person_confirms_drives_her_card_assessment_and_held_order
     monkeypatch.setattr(ds, "_session", None)
     monkeypatch.setattr(ds, "_real", lambda: False)
     monkeypatch.setattr(ds, "gate_off", lambda: False)
+    monkeypatch.setattr(ds, "_window_running", lambda e: True)  # the sellers' windows are open
     a = types.SimpleNamespace(verdict="GO", tier=None, price_msat=5000, reasons=[], cap_msat=None, rulings=[])
     monkeypatch.setattr(buyer, "assess", lambda *args: a)
     monkeypatch.setattr(ds.screens, "decision_line", lambda a, ev, ceiling=None: "GO: line")
@@ -458,21 +443,35 @@ def test_buy_anyway_on_a_held_order_has_maya_tell_every_reason_too(monkeypatch):
     assert "REFUSED" not in out.split("Tell the person, before")[0]
 
 
+@pytest.mark.parametrize("how", ["no", "no_answer", "not_shown"])
+def test_a_held_order_not_approved_shows_each_reason_once(monkeypatch, how):
+    """#1081: the result showed every reason twice, inside the hold's sentence and again one per line. Don't buy, no
+    reply and a question that could not be shown all list each reason once, as its own line, then the closing sentence."""
+    import desktop_server as ds
+
+    out, held = _held_pay(monkeypatch, getattr(ds, how.upper()))
+    assert len(held.reasons) == 3
+    for reason in held.reasons:
+        assert out.lower().count(reason.lower()) == 1, (reason, out)
+    assert "; " not in out.split("The reasons the Everyday Rules gave")[0]  # no inline list in the hold's sentence
+    assert "\n".join(screens.reason_lines(held.reasons)) in out and out.rstrip().endswith('again, or choose the other seller."')
+
+
 def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch):
     """evidencebook-skills#412: Don't buy on an order over the limit reached Maya as "this step was refused (the reason
     is in agent.log)", since the refusal ran past the raw-output guard's 400 characters (#327). She
-    reads the hold's own sentence whole: the rule, nothing paid, every reason with the limit; then what to offer
-    next, never a limit change (#414)."""
+    reads the hold's own sentence whole: the rule and that nothing was paid; then every reason with the limit, once, one per
+    line (#1081); then what to offer next, never a limit change (#414)."""
     import desktop_server as ds
 
     out, held = _held_pay(monkeypatch, ds.NO)
     assert "agent.log" not in out
     # #932: her own Don't buy is an answer, not a refusal: the reply starts with the hold's sentence, no status word
-    assert out.startswith(screens.rules_held(held.reasons) + " You chose Don't buy, so nothing was "
+    assert out.startswith(screens.HELD_NOT_APPROVED + " You chose Don't buy, so nothing was "
                           "sent to Alder Print Co. The reasons") and "REFUSED" not in out  # one period after "Co." (the hand run of #415)
-    assert "over your 2,000 msat 7-day limit: 3,000 msat in 7 days with this order" in out
+    assert "over your 2,000 msat 7-day limit: 3,000 msat in 7 days with this order" in out.lower()  # on its own line, capitalised
     # #591: the refusal has Maya say each reason on its own line, as the dialog listed it, then the sentence on its own line
-    lines = "\n".join(screens.reason_lines(held.reasons))
+    lines = "\n".join([ds.HELD_REASONS] + screens.reason_lines(held.reasons))
     assert ("The reasons the Everyday Rules gave, each on its own line:\n"
             + lines + '\nThe closing sentence on its own line: "Say if you want to order from Alder Print Co. '
             'again, or choose the other seller."') in out
@@ -489,7 +488,7 @@ def test_dont_buy_on_a_held_order_tells_maya_the_holds_own_sentence(monkeypatch)
     # the dialog is the one confirmation; before it the next call refused and had the agent ask her)
     again = ds.ard_pay("alder")
     assert ds.session().asked == [screens.HELD_TITLE, screens.HELD_TITLE]
-    assert again.startswith(screens.rules_held(held.reasons)) and "REFUSED" not in again
+    assert again.startswith(screens.HELD_NOT_APPROVED) and "REFUSED" not in again
 
 
 def test_a_declined_payment_no_rule_held_is_told_as_a_statement_and_the_next_call_opens_the_dialog(monkeypatch):
@@ -522,8 +521,8 @@ def test_a_held_order_nobody_answered_is_never_called_a_decline(monkeypatch):
     import desktop_server as ds
 
     out, held = _held_pay(monkeypatch, ds.NO_ANSWER)
-    assert screens.rules_held(held.reasons) in out and "You didn't answer in time" in out
-    assert out.startswith(screens.rules_held(held.reasons)) and "REFUSED" not in out  # #932: a timeout is no refusal either
+    assert screens.HELD_NOT_APPROVED in out and "You didn't answer in time" in out
+    assert out.startswith(screens.HELD_NOT_APPROVED) and "REFUSED" not in out  # #932: a timeout is no refusal either
     assert "\n".join(screens.reason_lines(held.reasons)) in out  # #591: the reasons too, none of it a decline
     assert "Never say she declined it." not in out and "order again" not in out
 
@@ -535,7 +534,7 @@ def test_only_dont_buy_and_a_timeout_on_a_held_order_drop_the_status_word(monkey
     out, _ = _held_pay(monkeypatch, ds.NO, hold=False)  # ordinary Cancel
     assert out.startswith("REFUSED: You chose Cancel, so the order was not placed"), out
     out, held = _held_pay(monkeypatch, ds.NOT_SHOWN)  # a held order whose question never reached her
-    assert out.startswith("REFUSED: " + screens.rules_held(held.reasons) + " the question could not be shown"), out
+    assert out.startswith("REFUSED: " + screens.HELD_NOT_APPROVED + " The question could not be shown"), out
     out, _ = _held_pay(monkeypatch, ds.NO_ANSWER, hold=False)  # ordinary timeout, no hold
     assert out.startswith("REFUSED: no answer in time"), out
     # a real error (here the pick refusing an unknown seller) is still a refusal, and the agent's text is the same Said text
@@ -560,103 +559,6 @@ def test_the_limit_tool_never_offers_a_limit_on_its_own():
 
     doc = " ".join(ds.ard_set_limit.__doc__.split())
     assert "Never propose a new or higher limit yourself, after a held order included" in doc
-
-
-def test_maya_s_receipt_page_answer_says_the_ruling_the_page_shows(tmp_path, monkeypatch):
-    """#411's hand run: after "Open your receipt as a page." on her ruled Kestrel deal, Maya said the update did not say
-    how the adjudicator ruled. The answer now carries the ruling, as her card does (screens.ruled_for_buyer)."""
-    import types
-
-    import buyer
-    import desktop_server as ds
-    import flow
-    import pages
-    import receipt
-
-    deal = buyer.Deal("deal-0123456789abcdef", "kestrel", "k", 1000, "o", "fake", "maya")
-    ruled = {"rows": [{"id": "delivered", "status": "ruled", "ruling": {"value": "not_met", "against": "seller"}}]}
-    seen = [{"type": flow.DELIVERED_SEEN, "statement": {"deal_id": deal.deal_id, "observed": "partial:badges_150_of_200"}}]
-    p = types.SimpleNamespace(report=lambda deal_id: {"report": ruled}, log=lambda line: None, dir=tmp_path,
-                              notes=lambda kind="": [n for n in seen if n["type"] == kind])
-    monkeypatch.setattr(ds, "ROLE", "maya")
-    monkeypatch.setattr(ds, "_own_deal", lambda: (p, "Maya", deal.deal_id))
-    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(latest=lambda: deal, deals=[], log=[]))
-    monkeypatch.setattr(ds, "_session", None)
-    monkeypatch.setattr(receipt, "receipt_page", lambda *a, **k: tmp_path / "page.html")
-    monkeypatch.setattr(pages, "open_page", lambda path: True)
-    out = ds.ard_open_receipt_page()
-    assert out.endswith("deal 01234567: The adjudicator ruled for you on Kestrel Print's own signed delivery record (150 "
-                        "of 200 badges delivered). No refund: this deal was agreed as not refundable."), out
-
-
-def test_a_report_that_fails_after_the_page_opened_says_no_ruling_and_no_error(tmp_path, monkeypatch):
-    """Codex on #415: the page opened, then the report for the ruling line failed. The answer still says the page
-    opened, names no ruling and no raw error, and the error goes to the party log."""
-    import types
-
-    import buyer
-    import desktop_server as ds
-    import pages
-    import party as pt
-    import receipt
-
-    deal = buyer.Deal("deal-0123456789abcdef", "kestrel", "k", 1000, "o", "fake", "maya")
-    logged = []
-
-    def report(deal_id):
-        raise pt.Refused("capsulectl: {\"error\": \"busy\"}")
-    p = types.SimpleNamespace(report=report, log=logged.append)
-    monkeypatch.setattr(ds, "ROLE", "maya")
-    monkeypatch.setattr(ds, "_own_deal", lambda: (p, "Maya", deal.deal_id))
-    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(latest=lambda: deal, deals=[], log=[]))
-    monkeypatch.setattr(ds, "_session", None)
-    monkeypatch.setattr(receipt, "receipt_page", lambda *a, **k: tmp_path / "page.html")
-    monkeypatch.setattr(pages, "open_page", lambda path: True)
-    out = ds.ard_open_receipt_page()
-    assert "Your receipt page opened in the browser" in out and "Maya" not in out and "REFUSED" not in out
-    assert "Ruled" not in out and "busy" not in out and any("busy" in line for line in logged)
-
-
-def test_the_buyers_own_card_beside_a_ruling_never_says_not_final_yet(monkeypatch, tmp_path):
-    """evidencebook-skills#455, Sherlock2's ruling: her own card's counts in her side's words, the ruled line kept under
-    it, and no "not final yet" beside a final ruling. Two deals, both still open (her payment rows wait),
-    one ruled against the seller; a buyer named outside the demo cast."""
-    import types
-
-    import desktop_server as ds
-    import flow
-    import pack as packs
-    import party as pt
-
-    class Buyer(Book):
-        dir = tmp_path / "rin"  # her own folder, holding no seller's delivery record (flow.delivery_record: None)
-
-        def wait_checkpoint(self, seconds=0, say=None):
-            pass
-
-        def card_bundle(self, shared):
-            return "card.json"
-
-        def report(self, deal_id):
-            ruled = {"id": pt.DELIVERED, "status": "ruled", "ruling": {"against": "seller", "value": "not_met"}}
-            paid = {"id": pt.PAID, "status": "waiting"}  # her own row, which keeps the deal open (SH §11.3)
-            return {"report": {"rows": [paid, ruled] if deal_id == "deal-1111111111111111" else []}}
-
-        def log(self, line):
-            raise AssertionError(line)
-    deals = [types.SimpleNamespace(deal_id="deal-1111111111111111", seller="kestrel"),
-             types.SimpleNamespace(deal_id="deal-2222222222222222", seller="alder")]
-    monkeypatch.setattr(ds, "_own", lambda: (Buyer(), "Rin"))
-    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(deals=deals, pack=packs.starting()))
-    monkeypatch.setattr(flow, "read_card", lambda f: ({"outcomes": {"of": 2, "held": 0, "did_not_hold": 0, "undecided": 2}},
-                                                      {"anchor_time": "2026-11-25T22:00:00Z"}, "k"))
-    out = ds.ard_show_card()
-    lines = out.splitlines()
-    assert lines[1] == (f"  2 deals · you fell short on none · 2 {wording.CAN_STILL_BE_DISPUTED}.")
-    assert lines[-1].startswith("  deal 11111111 with Kestrel Print: The adjudicator ruled for you: delivery not met, "
-                              "against Kestrel")
-    assert lines[-1].endswith(f"The payment term is {wording.DEAL_STILL_OPEN}.")  # Sherlock2 on #462, #674
-    assert f"{wording.NOT_FINAL_YET}" not in out and f"{wording.DIDNT_GO_AS_AGREED}" not in out
 
 
 def test_a_second_limit_that_cannot_be_saved_still_says_what_stands(monkeypatch):

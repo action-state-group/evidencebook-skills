@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import buyer
+from cast import SELLERS
 import desktop_server as ds
 import discovery
 import finder
@@ -61,6 +62,7 @@ def test_one_unshowable_listing_name_refuses_that_seller_and_lists_the_others(tm
     monkeypatch.setattr(ds, "session", lambda: sess)
     monkeypatch.setattr(ds, "_home", lambda: tmp_path)
     monkeypatch.setattr(finder.ard, "lookup", lambda *a: _found(bad))
+    monkeypatch.setattr(ds, "_window_running", lambda e: True)  # the sellers' windows are open
     said = ds.ard_find_sellers("200 badges")
     assert f"listing refused: {screens.UNSHOWABLE_NAME}" in said and "found: alder" in said, said
     assert "found: Kestrel Print" in said and "listing checks out" in said, said
@@ -123,7 +125,7 @@ def _sellers_agreement(seller, offer):
 @pytest.mark.parametrize("answer", ["agreement", "changed agreement", "decline"])
 def test_after_a_reopen_only_an_agreement_her_book_accepted_counts(books, monkeypatch, answer):
     home, maya, seller, named = books
-    offer = maya.offer(seller.key_id, "200 badges", 1000, "1" * 64, named)
+    offer = maya.offer(seller.key_id, "200 badges", 1000, "1" * 64, named, SELLERS["kestrel"]["terms_pack"])
     deal = buyer.Deal(offer["deal_id"], "kestrel", seller.key_id, 1000, offer["offer"], "simulated",
                       offer_file=offer["file"])
     deal.intent = maya.intent(deal.deal_id, "200 badges", "purchase", ["pay"], None, "Kestrel Print")
@@ -208,7 +210,7 @@ def test_a_seller_taking_an_offer_seals_an_admit_under_the_demo_seller_pack(book
     digest = hashlib.sha256(flow.SELLER_PACK.read_bytes()).hexdigest()
     assert flow.seller_decision(price)["pack"] == {"id": "demo/ard_seller_admission/1.0.0", "digest": digest}
     agent, handed = _seller_agent(seller, monkeypatch)
-    offer = maya.offer(seller.key_id, "200 badges", price, "1" * 64, named)
+    offer = maya.offer(seller.key_id, "200 badges", price, "1" * 64, named, SELLERS["kestrel"]["terms_pack"])
     agent._take_offer(offer["deal_id"], Path(offer["file"]), seller, price)
     book = sqlite3.connect(seller.dir / "deal" / "deal.db")  # no verb prints an admit record
     try:
@@ -231,7 +233,7 @@ def test_an_offer_above_the_seller_packs_tier_is_not_admitted():
 def test_a_seller_offered_more_than_its_pack_admits_seals_no_admit_and_sends_no_agreement(books, monkeypatch):
     _, maya, seller, named = books
     agent, handed = _seller_agent(seller, monkeypatch)
-    offer = maya.offer(seller.key_id, "200 badges", 10_000_000, "1" * 64, named)
+    offer = maya.offer(seller.key_id, "200 badges", 10_000_000, "1" * 64, named, SELLERS["kestrel"]["terms_pack"])
     with pytest.raises(pt.Refused):
         agent._take_offer(offer["deal_id"], Path(offer["file"]), seller, 10_000_000)
     book = sqlite3.connect(seller.dir / "deal" / "deal.db")

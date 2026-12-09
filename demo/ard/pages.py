@@ -3,9 +3,9 @@
 §3.6 item 11).
 
 The page is capsule-viewer's History view (``history-view/v0``, capsule-viewer
-``docs/design/history-view.md``), drawn by the released script itself: ``vendor/capsule-viewer-0.32.0/
+``docs/design/history-view.md``), drawn by the released script itself: ``vendor/capsule-viewer-0.33.1/
 history-view.iife.js`` is ``dist/history-view.iife.js`` of the npm package
-``@action-state-group/capsule-viewer@0.32.0``, copied unchanged with the package's own ``.sha256`` and
+``@action-state-group/capsule-viewer@0.33.1``, copied unchanged with the package's own ``.sha256`` and
 licences, and :data:`VIEWER_SHA256` pins it. The view draws and never verifies: the party builds the
 view model from its own ``standard_history/3`` card (``capsulectl deal standard-history card``, its own copy, which
 lists the deal entries the card counts), and the page inlines the script and the model, so it opens offline and
@@ -45,7 +45,7 @@ import party as pt
 from cast import BUYER, HELD_FROM, SAMPLE_DEALS, label as seller_label
 
 HERE = Path(__file__).resolve().parent
-VIEWER = "capsule-viewer-0.32.0"
+VIEWER = "capsule-viewer-0.33.1"
 VIEWER_DIR = HERE / "vendor" / VIEWER
 VIEWER_SCRIPT = VIEWER_DIR / "history-view.iife.js"
 #: The package's own digest of the script (``dist/history-view.iife.js.sha256``).
@@ -279,7 +279,7 @@ def countersign_slot(stamp: dict | None) -> dict:
     ``countersign``), the same stamp the receipt line says: passed only for the rung ``countersigned`` or
     ``countersigned_in_part``, with its signer, time and how far into the party's records it reaches. Any other finding
     (not countersigned, self-countersigned, unresolved signer, unchecked, unverified) is ``none``: the finding ``unverified``
-    also covers a type capsulectl does not check, so it is never drawn as failed from here."""
+    also covers a type that is not checked, so it is never drawn as failed from here."""
     if not isinstance(stamp, dict) or stamp.get("rung") not in ("countersigned", "countersigned_in_part"):
         return {"state": "none"}
     if not (stamp.get("signer") and stamp.get("recomputed_at")):  # a countersigned slot names who and when, never a bare pass
@@ -529,7 +529,7 @@ def _countersigns(p: pt.Party, entries: list[dict], listing: list[dict], sample_
 def _deal_reports(p: pt.Party, entries: list[dict], listing: list[dict], sample_before: float | None,
                   joined: dict[str, dict] | None = None) -> dict[str, bool]:
     """capsulectl's ``deal verify`` of the party's own copy of each card entry that joins one book deal (:func:`_joined`), the
-    pair the receipt runs (receipt.py ``_proof``): True when the verdict is VALID, False for any other verdict (verify's report
+    pair a copy of a deal is checked with: True when the verdict is VALID, False for any other verdict (verify's report
     is kept, so an INVALID copy is a failed check, not an unread one). A sample deal is skipped, as in :func:`_countersigns`,
     and a copy that cannot be made or read is left out and logged, never guessed (evidencebook-skills#713)."""
     out = {}
@@ -547,7 +547,7 @@ def _deal_reports(p: pt.Party, entries: list[dict], listing: list[dict], sample_
 def _sealed_details(p: pt.Party, entries: list[dict], listing: list[dict], sample_before: float | None,
                     joined: dict[str, dict] | None = None) -> dict[str, dict]:
     """What the party's own book says of each card entry that joins one book deal (:func:`_joined`), read where the receipt reads
-    it: ``msat``, the payment row's ``owed`` in capsulectl's report (receipt.py ``receipt_text``); and, on a buyer's deal, ``name``,
+    it: ``msat``, the payment row's ``owed`` in capsulectl's report (capsulectl ``deal report``); and, on a buyer's deal, ``name``,
     the seller's name its own verified copy carries (receipt.py ``sealed_seller``, only from a copy ``verify`` found VALID). A
     seller's book holds no buyer name, so it has none. A sample deal is skipped, and anything unreadable is left out and logged,
     never guessed (evidencebook-skills#674: ``deal list --json`` says "not recorded" and no amount for a live deal)."""

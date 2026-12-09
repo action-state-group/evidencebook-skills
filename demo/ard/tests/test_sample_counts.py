@@ -23,6 +23,7 @@ import flow
 import pages
 import screens
 import wording
+import wording
 from cast import HELD_FROM
 
 from test_received_card_page import CARD, SAMPLE_KEY, verified
@@ -244,6 +245,14 @@ def test_marys_chat_says_no_count_for_a_card_older_than_the_seeds_held_from_time
     assert "History card: Outcome counts not shown: this history includes the operator's 10 sample deals" in out and "11 deals" not in out
 
 
+def test_a_sellers_one_undecided_deal_beside_its_samples_says_none_decided_yet():
+    # #1084: Kestrel shipped 150 of 200, no dispute yet: the sample deals are not decided deals of its own
+    c = card(of=11, held=10, dnh=0, against=0, undecided=1)
+    assert screens.card_line(c, own=True, samples=(10, pages.real_counts(c, AS_OF, 10, T))) == (
+        f"1 deal · {wording.NONE_DECIDED_YET} · 1 {wording.CAN_STILL_BE_DISPUTED} "
+        "(plus the operator's 10 sample deals, not counted).")
+
+
 def test_a_hosted_sellers_card_keeps_todays_count(monkeypatch, tmp_path):
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print", "hosted": True})
     assert "History card: 11 deals, 1 didn't go as agreed." in out and "plus 10 sample deals" not in out
@@ -251,25 +260,8 @@ def test_a_hosted_sellers_card_keeps_todays_count(monkeypatch, tmp_path):
 
 # -- a seller's own card (#814) ---------------------------------------------------------------------------
 
-def test_a_sellers_own_card_line_names_its_sample_deals(monkeypatch, tmp_path):
-    import dnsaid
-    monkeypatch.setenv("ARD_HOME", str(tmp_path))
-    monkeypatch.setenv(dnsaid.ENV_SELLERS, "local")
-    (tmp_path / HELD_FROM).write_text(str(T - 3600))
-    p = types.SimpleNamespace(wait_checkpoint=lambda seconds=0, say=None: {}, card_bundle=lambda shared: "card.json",
-                              log=lambda line: None, dir=tmp_path, notes=lambda kind="": [])
-    monkeypatch.setattr(ds, "ROLE", "alder")
-    monkeypatch.setattr(ds, "_own", lambda: (p, "Alder Print Co."))
-    monkeypatch.setattr(flow, "read_card", lambda b: (card(of=15, held=15, dnh=0, against=0), {"anchor_time": AS_OF}, None))
-    monkeypatch.setattr(flow, "deals_made", lambda party: 0)
-    out = ds.ard_show_card()
-    assert out.splitlines()[1].strip() == (
-        "No deals yet (plus the operator's 15 sample deals, not counted), and no disputes."), out
-    assert "REFUSED" not in out, out  # a seller's card also reads its own kept disputes (#826)
-
-
 def test_a_sellers_activity_card_line_names_its_sample_deals(monkeypatch, tmp_path):
-    """The activity tool's own card line (the first answer's), not only ard_show_card's."""
+    """The activity tool's own card line (the first answer's), before any request for the card."""
     import dnsaid
     from test_seller_voice import _Agent
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
@@ -289,20 +281,46 @@ def test_a_sellers_activity_card_line_names_its_sample_deals(monkeypatch, tmp_pa
 # -- #818: opening a card as a page ------------------------------------------------------------------------
 
 def test_opening_a_sellers_card_as_a_page_names_the_history_step_and_no_assessment(monkeypatch):
-    doc = ds.ard_open_card_page.__doc__
-    assert "ard_show_history" in doc and "ard_assess" not in doc and "run no assessment and repeat none" in doc
-    assert "answer with this tool's line only" in doc
+    doc = " ".join(ds.ard_open_card_page.__doc__.split())
+    assert "ard_show_history" in doc and "ard_assess" not in doc and "assess only when the person's message asks for it" in doc
+    assert "Answer with this tool's line only" in doc and "Showing a card again opens the one already checked" in doc
     monkeypatch.setattr(ds, "ROLE", "maya")
-    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(evidence={}, deals=[]))
+    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(evidence={}, entries=[{"id": "kestrel"}], deals=[]))
     out = ds.ard_open_card_page("kestrel")
     assert out.startswith("REFUSED") and "call ard_show_history first" in out and "ard_assess" not in out
+
+
+def test_a_request_to_show_the_cards_and_then_assess_opens_each_page_between_fetch_and_assessment():
+    """#1095: Run 13's "Order 200 more badges. Show me each seller's History card again, then assess both." put the cards'
+    text in chat (ard_show_history, ard_assess) and opened no page. The fetch says it is not the answer, and the order
+    after it is fetch once, a page for each seller, then the assessment, with no pick or payment."""
+    fetch = " ".join(ds.ard_show_history.__doc__.split())
+    assert "a person sees a card then only as its page (ard_open_card_page)" in fetch
+    assert "call this once, then ard_open_card_page once for each seller, then ard_assess" in fetch
+    assert "call no pick or payment tool in that answer" in fetch and "and show it" not in fetch
+    page = " ".join(ds.ard_open_card_page.__doc__.split())
+    assert "right after that fetch open each card's page: the fetch's lines are not the answer" in page
+    assert "no fetch or retry for it" in page and "any assessment the message asked for still follows" in page
+    assess = " ".join(ds.ard_assess.__doc__.split())
+    assert "their pages open before this runs: say the verdicts and their reasons, not the cards' counts" in assess
+    skill = " ".join((pathlib.Path(__file__).resolve().parents[3] / "skills/buy-with-evidence/SKILL.md").read_text().split())
+    assert ("call `ard_show_history` once, then `ard_open_card_page` once for each seller, then `ard_assess`, in that order; "
+            "the fetch's lines are not the answer") in skill
+    assert "You call no `ard_pick` or `ard_pay` in that answer" in skill
+    assert "A card whose page is refused after the fetch is not fetched or retried again: open the other, then assess." in skill
+    assert "the card's counts and the rulings under it stay on the pages" in skill
+    root = pathlib.Path(__file__).resolve().parents[3]
+    windows = (root / "demo/ard/goose/open-windows.py").read_text().replace('"\n                  "', "")
+    assert ("when I also ask you to assess or order again, say the assessment's verdicts and reasons after the page lines, with no card counts; "
+            "the rule below to say every count as printed never brings a card's counts into the chat") in " ".join(windows.split())
+    assert "a card's text in chat is a defect" in (root / "demo/ard/RUNBOOK.md").read_text()
 
 
 def test_a_card_refused_when_last_fetched_can_be_opened_once_a_later_fetch_checks_it(monkeypatch, tmp_path):
     """Codex round 2: a seller that had published no card when Maya looked leaves ev.read None; once it publishes, a
     later request still reaches its page through one ard_show_history, which the refusal names (once per answer)."""
     ev = types.SimpleNamespace(read=None, listing=None)
-    s = types.SimpleNamespace(home=tmp_path, maya=object(), evidence={"kestrel": ev}, deals=[])
+    s = types.SimpleNamespace(home=tmp_path, maya=object(), evidence={"kestrel": ev}, entries=[{"id": "kestrel"}], deals=[])
     monkeypatch.setenv("ARD_HOME", str(tmp_path))
     monkeypatch.setattr(ds, "ROLE", "maya")
     monkeypatch.setattr(ds, "session", lambda: s)
@@ -313,8 +331,10 @@ def test_a_card_refused_when_last_fetched_can_be_opened_once_a_later_fetch_check
     ev.read = types.SimpleNamespace(signer=SAMPLE_KEY, file=tmp_path / "c.json")  # the later ard_show_history checked it
     assert ds.ard_open_card_page("kestrel") == "Kestrel Print's History card page opened in the browser."
     doc = " ".join(ds.ard_open_card_page.__doc__.split())
-    assert "once more" in doc and "make no further call in that answer" in doc
+    assert "once more" in doc and "at most once in one answer" in doc and "make no further call for that card" in doc and "other card they asked for is still opened" in doc
     assert "say only \"That card's page can't be opened right now.\"" in doc  # Codex round 3, Sherlock2's words
+    assert "If this tool still says the card has not been fetched and checked, make no further call for that card" in doc  # a write failure is read as the tool gives it
+    assert "still call this tool and say its line" in doc
 
 
 def test_a_fetched_card_opens_with_the_page_line_alone(monkeypatch, tmp_path):
@@ -353,17 +373,22 @@ def test_a_sellers_note_under_a_count_that_names_the_samples_says_only_this_runs
     assert screens.own_sample_note("kestrel", made, False).startswith("Your first 10 deals are sample history")  # as before
 
 
-def test_a_sellers_card_says_its_sample_deals_once(monkeypatch, tmp_path):
-    import dnsaid
-    monkeypatch.setenv("ARD_HOME", str(tmp_path))
-    monkeypatch.setenv(dnsaid.ENV_SELLERS, "local")
-    (tmp_path / HELD_FROM).write_text(str(T - 3600))
-    p = types.SimpleNamespace(wait_checkpoint=lambda seconds=0, say=None: {}, card_bundle=lambda shared: "card.json",
-                              log=lambda line: None, dir=tmp_path, notes=lambda kind="": [])
-    monkeypatch.setattr(ds, "ROLE", "alder")
-    monkeypatch.setattr(ds, "_own", lambda: (p, "Alder Print Co."))
-    monkeypatch.setattr(flow, "read_card", lambda b: (card(of=15, held=15, dnh=0, against=0), {"anchor_time": AS_OF}, None))
-    monkeypatch.setattr(flow, "deals_made", lambda party: 0)
-    out = ds.ard_show_card()
-    assert out.splitlines()[2].strip() == "No deal has been made in this run yet." and "Your first 15" not in out, out
-    assert "REFUSED" not in out, out  # a seller's card also reads its own kept disputes (#826)
+def test_one_sellers_card_refused_does_not_keep_the_others_page_from_opening(monkeypatch):
+    import pages
+    s = types.SimpleNamespace(maya=object(), deals=[], entries=[{"id": "alder"}, {"id": "kestrel"}], evidence={
+        "alder": types.SimpleNamespace(read=object(), listing=None), "kestrel": types.SimpleNamespace(read=None, listing=None)})
+    monkeypatch.setattr(ds, "ROLE", "maya")
+    monkeypatch.setattr(ds, "session", lambda: s)
+    monkeypatch.setattr(ds, "_samples", lambda key: None)
+    monkeypatch.setattr(ds.buyer, "agreed_deals", lambda *a: [])
+    monkeypatch.setattr(pages, "received_card_page", lambda *a, **kw: "page.html")
+    monkeypatch.setattr(pages, "open_page", lambda path: True)
+    assert ds.ard_open_card_page("kestrel").startswith("REFUSED")
+    assert ds.ard_open_card_page("alder") == "Alder Print Co.'s History card page opened in the browser."
+
+
+def test_a_window_with_no_search_answers_a_card_page_request_with_the_next_step(monkeypatch):
+    """#1055: a window opened again has no search, so ard_show_history cannot fetch the card either."""
+    monkeypatch.setattr(ds, "ROLE", "maya")
+    monkeypatch.setattr(ds, "session", lambda: types.SimpleNamespace(evidence={}, entries=[], deals=[]))
+    assert ds.ard_open_card_page("alder") == screens.REOPENED  # no "REFUSED:" for Maya to read out

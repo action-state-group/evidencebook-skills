@@ -20,7 +20,7 @@ import pages
 import screens
 import wording
 
-RECEIVED = "Disputes received from other parties, across all counted deals: "  # the page's line (vendored capsule-viewer 0.32.0)
+RECEIVED = "Disputes received from other parties, across all counted deals: "  # the page's line (vendored capsule-viewer 0.33.1)
 
 
 def card(of=12, held=12, dnh=0, undecided=0, against=0, open_=0, for_=0, split=0, no_finding=0, withdrawn=0):
@@ -65,10 +65,13 @@ def test_the_card_line_says_the_tally_in_words():
 
 
 def test_a_partys_own_card_says_its_own_side():
-    # Sherlock2's ruling on #455: "2 deals · you fell short on none · 2 can still be disputed"; the counts stay
+    # Sherlock2's ruling on #455 (the case with no decided deal is #1084's below): the counts stay
     # AAC SH §11.3's, and an own card never says "not final yet"
     open_ = screens.card_line(card(of=2, held=0, undecided=2), own=True)
-    assert open_ == f"2 deals · you fell short on none · 2 {wording.CAN_STILL_BE_DISPUTED}."
+    # #1084 (Sherlock2): with no deal decided the card gives no shortfall count, which would sit beside a delivery
+    # record that says the delivery was not met
+    assert open_ == f"2 deals · {wording.NONE_DECIDED_YET} · 2 {wording.CAN_STILL_BE_DISPUTED}."
+    assert "fell short" not in open_
     # #715 item 3: the deal count never says "open" (the page uses it for an open deal and an open dispute); the
     # disputes sentence after it counts an open dispute as "still open"
     assert "open" not in open_.split(". Disputes")[0]
@@ -99,7 +102,7 @@ def test_a_partys_own_card_says_its_own_side():
     # none counted, and deals waiting for a time-stamp: the same sentences, the tally about "you"
     assert screens.card_line(card(of=0, held=0), own=True) == "No deals yet, and no disputes."
     assert screens.card_line(card3(1, of=1, held=0, undecided=1), own=True) == (
-        f"1 deal · you fell short on none · 1 {wording.CAN_STILL_BE_DISPUTED}. 1 more deal not counted yet: waiting for a "
+        f"1 deal · {wording.NONE_DECIDED_YET} · 1 {wording.CAN_STILL_BE_DISPUTED}. 1 more deal not counted yet: waiting for a "
         "time-stamp.")
     assert screens.card_line(card3(2, of=0, held=0, open_=1), own=True) == (
         f"No deals counted yet: 2 deals waiting for a time-stamp. {RECEIVED}1 (1 still open).")
@@ -184,7 +187,8 @@ def test_deal_2_reads_no_from_her_own_ruling_and_the_card_is_not_a_second_strike
     line = screens.decision_line(assessment("NO", ["adverse-adjudication", "disputes-against"], [ruled]), ev)
     assert line.startswith("NO: you hold a ruling against this seller (deal 01234567, delivery not met, ruled 2026-11-25).")
     assert "Your rules block a seller you hold a ruling against for 180 days." in line
-    assert line.endswith(f"Its card also says: {RECEIVED}1 (1 ruled against them). The card does not say which deal.")  # #829
+    assert line.endswith("for 180 days.")  # #1095: the card's dispute counts are on its page, not in the NO line
+    assert "Its card also says" not in line and RECEIVED not in line and "does not say which deal" not in line
     assert "decided against it, of" not in line
     # no dispute received: nothing of the card's disputes is said beside the ruling
     none = screens.decision_line(assessment("NO", ["adverse-adjudication"], [ruled]), buyer.Evidence("kestrel", card=card(of=13)))
@@ -673,27 +677,48 @@ class Book_:
         return [n for n in self.records if not record_type or n["type"] == record_type]
 
 
+class _MayaOffering:
+    name = "maya"
+
+    def __init__(self, tmp_path):
+        self.tmp_path = tmp_path
+
+    def offer(self, *a, **k):
+        f = self.tmp_path / "offer.json"
+        f.write_text("{}")
+        return {"deal_id": "deal-0123456789abcdef", "offer": "o" * 64, "file": str(f)}
+
+    def note(self, *a, **k):
+        return {"record_id": "r"}
+
+    def intent(self, *a, **k):
+        return "i" * 64
+
+
 def test_an_offer_the_seller_did_not_answer_is_withdrawn(monkeypatch, tmp_path):
     # a seller window opened later must not agree to a deal nobody pays (its card would count it undecided)
     import wire
     monkeypatch.setattr(flow, "WAIT_S", 0)
-
-    class Maya:
-        name = "maya"
-
-        def offer(self, *a, **k):
-            f = tmp_path / "offer.json"
-            f.write_text("{}")
-            return {"deal_id": "deal-0123456789abcdef", "offer": "o" * 64, "file": str(f)}
-
-        def note(self, *a, **k):
-            return {"record_id": "r"}
-
-        def intent(self, *a, **k):
-            return "i" * 64
-    with pytest.raises(buyer.pt.Refused, match="the offer is withdrawn, nothing was paid"):
-        buyer.open_deal(tmp_path, Maya(), "alder", "k", assessment("GO"), {}, lambda *_: None, me="maya")
+    with pytest.raises(buyer.NoAgreement) as exc:
+        buyer.open_deal(tmp_path, _MayaOffering(tmp_path), "alder", "k", assessment("GO"), {}, lambda *_: None, me="maya")
+    # #1064: a seller that refused the offer sends nothing, so the buyer names no cause (not "did not answer", not "window closed")
+    assert str(exc.value) == (f"No agreement from {buyer.label('alder')} arrived in 0 s: the offer is withdrawn, "
+                              "nothing was paid")
     assert wire.pending(tmp_path, "alder", "offer") == [] and wire.pending(tmp_path, "alder", "from") == []
+
+
+@pytest.mark.parametrize("outcome, tail", [
+    ("already_accepted", ", and the offer could not be withdrawn because {seller} had already picked it up: it may still "
+                         "be agreed. Nothing was paid"),
+    ("uncertain", ", and the withdrawal of the offer could not be confirmed: the offer may stand. Nothing was paid")])
+def test_an_offer_that_may_stand_names_no_cause_either(monkeypatch, tmp_path, outcome, tail):
+    monkeypatch.setattr(flow, "WAIT_S", 0)
+    monkeypatch.setattr(buyer.link, "withdraw", lambda *a, **k: outcome)
+    with pytest.raises(buyer.pt.Refused) as exc:
+        buyer.open_deal(tmp_path, _MayaOffering(tmp_path), "alder", "k", assessment("GO"), {}, lambda *_: None, me="maya")
+    seller = buyer.label("alder")
+    assert isinstance(exc.value, buyer.NoAgreement)
+    assert str(exc.value) == f"No agreement from {seller} arrived in 0 s" + tail.format(seller=seller)
 
 
 # -- stamps on demand (#297) -------------------------------------------------------------------------------------------
@@ -1042,31 +1067,6 @@ def test_times_show_in_local_time_with_the_zone(monkeypatch):
             assert screens.local_time("not a time") == "not a time"
     finally:
         time.tzset()  # after the context put TZ back, so later tests see the restored zone
-
-
-@pytest.mark.parametrize("role,noted", [("kestrel", True), ("maya", False)])
-def test_a_sellers_card_in_words_says_its_first_deals_are_sample_history(monkeypatch, role, noted):
-    # the stand-in on #305: screens.sample_note(seller) is said wherever a seller's card is shown, in words as on its page
-    import desktop_server as ds
-
-    class P:
-        def wait_checkpoint(self, seconds=0, say=None):
-            pass
-
-        def card_bundle(self, shared):
-            return None
-    monkeypatch.setattr(ds, "ROLE", role)
-    monkeypatch.setattr(ds, "_own", lambda: (P(), "Kestrel Print" if role == "kestrel" else "Maya"))
-    monkeypatch.setattr(ds.flow, "read_card", lambda b: (card(of=13), {"anchor_time": "2026-11-25T18:16:32Z"}, None))
-    monkeypatch.setattr(ds.flow, "deals_made", lambda p: 3)  # from the seller's own records, not the card (#456)
-    # the buyer's card reads this run's deals (#352); no seeded home is assumed, as on CI (#353)
-    monkeypatch.setattr(ds, "session", lambda: type("S", (), {"deals": []})())
-    out = ds.ard_show_card()
-    if noted:
-        assert screens.own_sample_note("kestrel", 3, False) in out, out  # this seller's own count, not the other's
-        assert out.startswith("Your own History card"), out  # no shop name in the header (u263)
-    else:
-        assert "sample history" not in out, out
 
 
 def test_the_tool_timeout_covers_the_longest_call():
@@ -1432,7 +1432,7 @@ def test_the_viewer_drift_check_fails_only_when_the_vendored_copy_is_behind():
     assert viewer_drift.behind("0.27.10", tags) is None
     assert viewer_drift.behind("0.25.0", ["refs/tags/ts/v0.25.0"]) is None
     assert viewer_drift.behind("0.25.0", []) is None
-    assert viewer_drift.vendored_version() == pages.VIEWER.removeprefix("capsule-viewer-") == "0.32.0"
+    assert viewer_drift.vendored_version() == pages.VIEWER.removeprefix("capsule-viewer-") == "0.33.1"
 
 
 @pytest.mark.parametrize("result,want,said", [
@@ -1691,3 +1691,11 @@ def test_a_received_tally_the_page_refuses_is_not_counted_in_the_chat_829():
     zero = card(of=0, held=0)
     zero["disputes"]["received"] = [1]  # no deals counted and a received member of another shape: no crash, no count
     assert screens.card_line(zero) == "No deals yet, and no disputes."
+
+
+def test_the_limit_line_names_the_seller_as_the_card_line_does_where_she_dealt_with_it_and_the_no_line_has_no_counts():
+    ruled = {"deal_id": "deal-0123456789abcdef", "adverse": True, "at": "2026-11-29T09:00:00Z"}
+    ev = buyer.Evidence("kestrel", card=card(against=1), dealt=True)
+    assert "(1 ruled against Kestrel Print)" in screens.decision_line(assessment("LIMIT", ["disputes-against"], cap=10), ev)
+    assert "ruled against Kestrel Print" not in screens.decision_line(
+        assessment("NO", ["adverse-adjudication", "disputes-against"], [ruled]), ev)  # #1095: the counts are on the card page

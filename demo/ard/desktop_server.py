@@ -23,8 +23,8 @@ starting ``REFUSED:`` and changes nothing.
                           (it rules without a person: evidencebook-skills#416)
     ard_ruling        ->  what the adjudicator ruled and why, under the line that it is not independent (#446)
     ard_case_activity ->  whether each party entered the ruling in its own book
-Every party's window also has ard_show_card, ard_open_card_page, ard_show_receipt and ard_open_receipt_page: its own
-History card and its own receipt (the adjudicator holds no deal of its own, so not those).
+Every party's window also has ard_open_card_page and ard_open_receipt_page: its own History card and its own receipt,
+each as a page (the adjudicator holds no deal of its own, so not those). Maya's also has ard_show_limit.
 
 Environment (``demo.py --help`` lists it): ``CAPSULECTL_DEAL``, ``CAPSULE_ENGINE``, ``ARD_EVIDENCEBOOK``,
 ``ARD_HOME``, ``ARD_RAIL`` (``fake``, ``lightning`` or ``local``; default ``fake``). Seed the
@@ -62,6 +62,7 @@ import limits  # noqa: E402
 import pack as packs  # noqa: E402
 import party as pt  # noqa: E402
 import pay  # noqa: E402
+import reset  # noqa: E402
 import screens  # noqa: E402
 import stage  # noqa: E402
 import wire  # noqa: E402
@@ -377,6 +378,8 @@ def reply_matches(reply: str, yes: str) -> bool:
 _typed_one = threading.Lock()
 #: Set to end every wait for a typed reply at once (tests; a window closing).
 _shutdown = threading.Event()
+#: How many typed questions this window has asked: a reply after a newer one is never read as late for an older one.
+_typed_asked = 0
 
 
 def _typed_answer(title: str, text: str, yes: str, no: str) -> str:
@@ -391,7 +394,9 @@ def _typed_answer(title: str, text: str, yes: str, no: str) -> str:
     if not _typed_one.acquire(blocking=False):
         _log(f"dialog {title!r}: another question already waits for a typed reply")
         return NOT_SHOWN
+    global _typed_asked
     try:
+        _typed_asked += 1  # under _typed_one
         after = last_record_id()  # before the question goes out: an earlier message never answers it
         job.pause(title, text, yes, no)
         chat = None  # Goose records the call's own request only once the call has returned the question
@@ -414,10 +419,28 @@ def _typed_answer(title: str, text: str, yes: str, no: str) -> str:
             _shutdown.wait(REPLY_POLL_S)
         if chat is None:
             _log(f"dialog {title!r}: its chat was not found in Goose's record ({goose_db()})")
+        else:
+            job.unanswered = (chat, after, yes, no, _typed_asked)
         return NO_ANSWER
     finally:
         _typed_one.release()
         job.dialog_ended()
+
+
+def answered_late(unanswered: tuple) -> bool:
+    """Whether the person typed one of the two answers after the wait for that question ended (``_Job.unanswered``): the
+    wait read the record until its time ran out, so an answer it did not read came too late. False once a newer question
+    was asked, whose answer it may be, and when the record cannot be read, so the outcome already written stands."""
+    import sqlite3
+    chat, after, yes, no, asked = unanswered
+    try:
+        while (got := typed_reply(chat, after)) is not None:
+            after, reply = got
+            if reply_matches(reply, yes) or reply_matches(reply, no):
+                return asked == _typed_asked  # checked after the read: a question asked during it counts
+    except sqlite3.Error as exc:
+        _log(f"a late answer could not be looked for: {exc}")
+    return False
 
 
 def not_yes(how: str, table: dict) -> str:
@@ -627,6 +650,8 @@ class _Job:
         self.form: tuple[str, dict] | None = None
         self.replied = threading.Event()
         self.reply = None  # the form round's answer, from the client's retry of the call
+        self.unanswered: tuple | None = None  # a typed question whose time ran out (answered_late)
+        self.late: tuple[str, str] | None = None  # the output before the outcome, and the outcome if answered late
 
     def _published(self) -> None:  # the caller holds the lock
         self.pub += 1
@@ -723,8 +748,9 @@ def _run_job(job: _Job, fn, args, kwargs, ctx, token) -> None:
             _session.log.clear()
         fn(*args, **kwargs)
     except (SystemExit, Exception) as exc:
-        # a held order the person declined or let time out is her own answer, not a refusal: no status word first (#932)
-        print(f"\n{'' if isinstance(exc, Declined) else 'REFUSED: '}{_refusal(exc)}")
+        # a held order the person declined or let time out is her own answer, not a refusal: no status word first (#932);
+        # nor is an offer no agreement came back for: the seller may not have refused it (#1064)
+        print(f"\n{'' if isinstance(exc, (Declined, buyer.NoAgreement)) else 'REFUSED: '}{_refusal(exc)}")
     finally:
         _call.ctx = _call.job = _call.out = _call.loop = None
         _rounds.pop(job.id, None)  # a form round the client never retried
@@ -853,6 +879,7 @@ def ard_find_sellers(ask: str, per_order_msat: int | None = None, weekly_msat: i
             _log(f"keeping the search's checks: {exc!r}")
             raise RuntimeError("The search could not be saved to your records, so its results are not used. The reason "
                                "is in agent.log.") from None
+        found = [e for e in found if _window_running(e)]  # after the checks are kept: a closed window's listing is still checked
         # her ask and the sellers found replace the last search's only once this one is kept; a pick, an assessment and
         # a card belong to the search they came from, so a new search clears them (Codex on #361: a pick never pays
         # under another search's ask; #929: nor on another search's assessment)
@@ -865,7 +892,9 @@ def ard_find_sellers(ask: str, per_order_msat: int | None = None, weekly_msat: i
         # the search's own checks are not shown in her chat (#332, Sherlock2)
         if e.get("hosted"):  # what a hosted seller is, once, beside its listing (the twin's wording; it never reached her chat before)
             print(f"  {screens.hosted_demo_note(str(e.get('id', '')))}")
-    if len(found) < len(SELLERS):
+    if not found:
+        print(screens.NO_SELLER_ANSWERED)
+    elif len(found) < len(SELLERS):
         print("only " + ", ".join(e["name"] for e in found) + " answered: the other seller's window is not running")
     unset = {p: a for p, a in proposed.items() if limits.sealed(s.maya).get(p) is None}
     if unset:
@@ -875,6 +904,26 @@ def ard_find_sellers(ask: str, per_order_msat: int | None = None, weekly_msat: i
         _ask_limit(s, unset, after_search=True)
     elif not limits.sealed(s.maya):
         print(f"\n{no_limit_yet(s)}")
+
+
+def _window_running(entry: dict) -> bool:
+    """Whether the seller behind ``entry`` can answer: a local seller answers only while its window runs, but the stage
+    keeps serving its listing after the window is closed (#1094). A window holds ``<home>/.desktop-<seller>.lock`` open
+    (:func:`_lock`); looked at with lsof, as ``reset`` does, never locked, so a window starting at that moment is not
+    disturbed. A window still starting (it takes the lock after loading its packs, a few seconds) reads as not running; the
+    search line tells the person to search again. Hosted sellers, and anything not a local seller, have no window here;
+    when lsof cannot say, the seller stays."""
+    name = entry.get("id")
+    if entry.get("hosted") or name not in SELLERS:
+        return True
+    lock = _home() / f".desktop-{name}.lock"
+    if not lock.is_file():
+        return False
+    try:
+        return bool({pid for pid, _, _ in reset._lsof(str(lock))} - {os.getpid()})
+    except reset.ResetRefused as exc:
+        _log(f"could not tell whether the {name} window runs: {exc}")
+        return True
 
 
 def _proposed(per_order_msat: int | None, weekly_msat: int | None) -> dict[str, int]:
@@ -926,7 +975,11 @@ def ard_show_listing(seller: str) -> None:
 @_tool("maya")
 def ard_show_history() -> None:
     """Step 3: fetch each seller's History card and check it (its signature, the key its commitment names, its witness
-    receipt), and show it. Call after ard_find_sellers, and again before a second order: a card changes.
+    receipt). Call after ard_find_sellers, and again before a second order: a card changes. To a request to see a card
+    these lines are no answer: a person sees a card then only as its page (ard_open_card_page), so say neither these lines
+    nor the card's counts in your reply (a direct question about one count is answered from them). When one message asks to
+    show the cards and then assess or order again, call this once, then ard_open_card_page once for each seller, then
+    ard_assess; say only the page tools' lines and the assessment, and call no pick or payment tool in that answer.
     Never add up prices or payments against the limit yourself: say only what the tool's lines and the payment check say."""
     import pages
 
@@ -962,13 +1015,14 @@ def ard_show_history() -> None:
 @_tool("maya")
 def ard_assess() -> None:
     """Step 4: assess each seller under Maya's admission pack (its thresholds are placeholders), from the card she
-    checked and her own records of deals with that seller. Call after ard_show_history.
+    checked and her own records of deals with that seller. Call after ard_show_history. When the same message first
+    asked to see the cards, their pages open before this runs: say the verdicts and their reasons, not the cards' counts.
     Never add up prices or payments against the limit yourself: say only what the tool's lines and the payment check say."""
     s = session()
     with _state_lock:
         gen, entries, evidence, before = _generation, list(s.entries), dict(s.evidence), dict(s.assessed)
     if not evidence:
-        raise RuntimeError(screens.REOPENED)
+        raise RuntimeError(screens.NO_CARDS if entries else screens.REOPENED)
     s.pack = s.pack or packs.starting()
     p = s.pack
     limit = limits.sealed(s.maya)  # the limits she confirmed (ard_set_limit), or none
@@ -1086,6 +1140,15 @@ def _ceilings(p: packs.Pack) -> list[int]:
 
 
 @_tool("maya")
+def ard_show_limit() -> None:
+    """The spending limit the person confirmed (ard_set_limit), or that none is set: nothing about their History card
+    or receipt, which the page tools open. The buyer's first turn calls it."""
+    s = session()
+    s.pack = s.pack or packs.starting()
+    print(screens.limit_line(limits.sealed(s.maya), _ceilings(s.pack)))
+
+
+@_tool("maya")
 def ard_pick(seller: str, said: str = "") -> None:
     """Step 5: seal the pick of ``seller`` ("alder" or "kestrel"), citing every assessment. When Maya named the seller
     herself, pass her words that named it as ``said``, word for word ("Pick Kestrel Print, the cheaper one."): the pick
@@ -1139,7 +1202,13 @@ def ard_pick(seller: str, said: str = "") -> None:
 
 #: How a held order's question ended other than Buy anyway, in Maya's terms (evidencebook-skills#412).
 HELD_NOT_YES = {NO: "You chose Don't buy", NO_ANSWER: "You didn't answer in time",
-                NOT_SHOWN: "the question could not be shown"}
+                NOT_SHOWN: "The question could not be shown"}
+#: What a held order's outcome says instead when an answer was typed, but after the question's time (Sherlock2 on
+#: evidencebook-skills#1058).
+HELD_LATE = f"Your answer came after the {DIALOG_GIVE_UP_S // 60} minutes, so it was not used. Nothing was paid."
+#: The line Maya reads before the reasons of a held order that was not approved, on every path (Sherlock2 on
+#: evidencebook-skills#1068 and #1100): HELD_LATE and the hold's not-approved sentence name no reason themselves.
+HELD_REASONS = "The Everyday Rules held this order for these reasons:"
 
 
 def usable_other(s, key: str) -> bool:
@@ -1157,13 +1226,15 @@ def declined_next(name: str, reasons: list[str] | None = None, other: bool = Tru
     Steven's "Want me to order again?" of #414 to an offer that still lets her order again or choose another seller);
     never a higher limit. The other seller is offered only when ``other`` (:func:`usable_other`): a seller she cannot
     pick is not a choice (#926, Sherlock2's wording). After a held order (``reasons``, the hold's own) the hold's own
-    sentence already says nothing was paid, so the statement starts at "Say if you want"; the agent first says each
+    sentence already says nothing was paid, so the statement starts at "Say if you want"; that sentence names no
+    reason, so each reason is in the result once (#1081). The agent first says each
     reason on its own line, in the hold's own words with a capital (the dialog's reasons layout lists the same lines),
-    and the skill asks the same (evidencebook-skills#591: one statement alone left the reasons out)."""
+    and the skill asks the same (evidencebook-skills#591: one statement alone left the reasons out). HELD_REASONS is the line before
+    the reasons, listed with them so the agent says it too."""
     start = "" if reasons else "Nothing was paid. "
     choice = ", or choose the other seller" if other else ""
     statement = f'"{start}Say if you want to order from {name} again{choice}."'
-    said = (("The reasons the Everyday Rules gave, each on its own line:\n" + "\n".join(screens.reason_lines(reasons))
+    said = (("The reasons the Everyday Rules gave, each on its own line:\n" + "\n".join([HELD_REASONS] + screens.reason_lines(reasons))
              + "\nThe closing sentence on its own line: ") if reasons else "The statement: ")
     return said + statement
 
@@ -1184,8 +1255,9 @@ _PAY = ("Step 6: pay the picked seller on the {rail}. A dialog appears in this w
         "the other seller.\" instead (a seller that was not GO cannot be picked), no question; if she asks for the same "
         "seller again, call ard_pay again: its dialog asks her; if she chooses the other seller, call ard_pick for it first. "
         "If it ends instead with the held order's answer (the hold's sentence, then that she chose Don't buy or did not answer in "
-        "time) or in an error saying the order was not placed or was held, nothing was paid: do not retry on your "
-        "own. Tell Maya, with no question, first every reason it lists, each on its own line, then its closing "
+        f"time) or that her answer came after the {DIALOG_GIVE_UP_S // 60} minutes, or in an error saying the order was not placed or was held, "
+        "nothing was paid: do not retry on your "
+        "own. When it says her answer came too late, say that sentence to her word for word first. Tell Maya, with no question, first every line it lists before the closing sentence (the line that introduces the reasons, then each reason), each on its own line, then its closing "
         "sentence or statement word for word; if she asks for the same seller again, call ard_pay again: its dialog asks "
         "her; if she chooses the other seller, call ard_pick for it first. Never "
         "offer to change her spending limit: change it only when she asks for that in her own words. When the error says "
@@ -1229,9 +1301,12 @@ def ard_pay(seller: str) -> None:
         held = getattr(answer.get("q"), "held", None)
         if made is None:
             how = answer.get("how", NOT_SHOWN)
-            if held is not None:  # the hold's own sentence first, whole, for Maya to read (#412)
+            if held is not None:  # the hold's own sentence first for Maya to read (#412); the reasons follow once, in declined_next (#1081)
                 cls = Declined if how in (NO, NO_ANSWER) else Said  # her answer, or none: no status word; not shown: a failure
-                raise cls(screens.rules_held(held.reasons) + f" {not_yes(how, HELD_NOT_YES)}, so nothing was sent to {screens.stop(name)} "
+                job = getattr(_call, "job", None)
+                if how == NO_ANSWER and job is not None and job.unanswered:  # ard_confirm says this if she answered late
+                    job.late = (job.buf.getvalue(), f"{HELD_LATE} {declined_next(name, held.reasons, usable_other(s, key))}")
+                raise cls(screens.HELD_NOT_APPROVED + f" {not_yes(how, HELD_NOT_YES)}, so nothing was sent to {screens.stop(name)} "
                            + declined_next(name, held.reasons, usable_other(s, key)))
             raise Said(f"{not_yes(how, NOT_YES)}, so the order was not placed: nothing was sent to the seller and nothing "
                                "was paid. " + declined_next(name, other=usable_other(s, key)))
@@ -1310,7 +1385,7 @@ def ard_confirm_received(seller: str, deal: str = "") -> None:
 def _deal_state(p: pt.Party, deal_id: str) -> None:
     """The deal's rows as her receipt says them now, so the deal's state is the receipt's, never the agent's own word
     ("complete" for a deal still open to dispute, evidencebook-skills#457). A report rests on a checkpoint and her
-    statement was sealed after the last one, so a checkpoint is taken first (as ard_show_card does); a report still
+    statement was sealed after the last one, so a checkpoint is taken first (as the card page does); a report still
     unread says why."""
     import receipt
 
@@ -1326,7 +1401,8 @@ def _deal_state(p: pt.Party, deal_id: str) -> None:
               f"{receipt.unreadable(exc, receipt.whose(receipt.YOU))}.")
         return
     guest = _guest(deal_id)
-    rows = "; ".join(receipt.row_lines(rep.get("report", rep), record=flow.delivery_record(p, deal_id), guest=guest))
+    rows = "; ".join(receipt.row_lines(rep.get("report", rep), record=flow.delivery_record(p, deal_id), real=_real(),
+                                      guest=guest))
     print(f"Your receipt for deal {deal_id[5:13]} now says: {rows}." + (f" {wording.HOSTED_CANNOT_DISPUTE}" if guest else ""))
 
 
@@ -1385,11 +1461,16 @@ def ard_confirm() -> None:
         if not _waiting:
             raise RuntimeError("no step is waiting for a typed reply")
         job = _waiting[0]
+        shown = job.shown
         if not job.wait_event(CONFIRM_WAIT_S):
             print("No reply from the person yet. Show them the question exactly as the step gave it, then end your "
                   "turn.")
             return
-        print(_until_paused_or_done(job))
+        out = _until_paused_or_done(job)
+        if job.done.is_set() and job.late and answered_late(job.unanswered):
+            before, outcome = job.late
+            out = f"{before[shown:]}\n{outcome}".strip()
+        print(out)
     finally:
         _collect.release()
 
@@ -1709,64 +1790,6 @@ def _own() -> tuple[pt.Party, str]:
     return session().maya, "Maya"
 
 
-@_tool("maya", "alder", "kestrel", plain=ROLE in SELLERS)  # a seller's answers are the tool's lines alone (#456)
-def ard_show_card() -> None:
-    """Show THIS window's own History card as of a checkpoint taken now (or its last one, if the witness does not take a
-    new one): deals counted, held, did not hold, and the disputes it received from other parties; in the buyer's window also the
-    spending limit the person confirmed (ard_set_limit), or that none is set. The buyer's first turn calls it."""
-    p, name = _own()
-    limit = limits.Limits() if ROLE in SELLERS else limits.sealed(p)
-    try:
-        p.wait_checkpoint(pt.STAMP_WAIT_S)  # the witness takes it before the card is read, so no one asks again
-    except pt.Refused as exc:  # the card as of its last checkpoint still shows, and the time says which (#331)
-        p.log(f"stamp for the card: {exc!r}")
-    card, as_of, _ = flow.read_card(p.card_bundle(shared=True))
-    when = screens.local_time(as_of["anchor_time"], date=True)
-    # the person types in its window (Sherlock2 on #456, #659), so its lines say "your" and name no one (u263)
-    print(f"Your own History card, as of your checkpoint at {when}")
-    # a seller's count names its sample deals itself, so an answer that repeats it says so too (#814)
-    samples = _card_samples(ROLE, card, as_of["anchor_time"]) if ROLE in SELLERS else None
-    print("  " + screens.card_line(card, own=True, samples=samples))
-    if ROLE in SELLERS:
-        print("  " + screens.own_sample_note(ROLE, flow.deals_made(p), _real(), counted=samples is not None))
-        latest = _latest_dispute(p)
-        if latest:
-            print("  " + latest)
-        return
-    s = session()
-    s.pack = s.pack or packs.starting()
-    print("  " + screens.limit_line(limit, _ceilings(s.pack)))
-    for d in s.deals:  # a deal ruled for her says what that means, under her own card's counts (#455)
-        try:
-            rep = p.report(d.deal_id)
-        except pt.Refused as exc:
-            p.log(f"report of {d.deal_id} for the card: {exc!r}")
-            continue
-        for line in screens.ruled_for_buyer(rep.get("report", rep), SELLERS[d.seller]["label"],
-                                            flow.delivery_record(p, d.deal_id)):
-            print(f"  deal {d.deal_id[5:13]} with {SELLERS[d.seller]['label']}: {line}")
-
-
-def _latest_dispute(p: pt.Party) -> str | None:
-    """The latest dispute this seller kept, as its activity line dates it (flow.SellerAgent._replay: its
-    ``handled/<deal>.dispute`` mark, one it rejected left out), printed under its own card beside the card's as-of time:
-    a fact to compare, never a claim about whether the card counts it (#826, Sherlock2 on PR 831). None when it kept none."""
-    handled = getattr(p, "dir", None)
-    if handled is None or not (handled / "handled").is_dir():
-        return None
-    kept = []
-    for f in (handled / "handled").glob("*.dispute"):
-        try:
-            if f.read_text() != "rejected":  # flow.SellerAgent._guard's mark for a dispute file it would not take
-                kept.append((f.stat().st_mtime, f.name.removesuffix(".dispute")))
-        except OSError:  # a mark gone since the listing
-            continue
-    if not kept:
-        return None
-    at, deal_id = max(kept)
-    return f"{flow._clock(at)}  {flow.dispute_line(deal_id)}"
-
-
 def _labelled(name: str, line: str) -> str:
     """A seller's line starts with its own label; Maya's never names her, since the person types in her window (#671)."""
     if ROLE in SELLERS:
@@ -1785,32 +1808,8 @@ def _own_deal() -> tuple[pt.Party, str, str | None]:
     return p, name, (d.deal_id if d else None)
 
 
-@_tool("maya", "alder", "kestrel", plain=ROLE in SELLERS)  # a seller's answers are the tool's lines alone (#456)
-def ard_show_receipt(deal: str = "") -> None:
-    """Show THIS window's own receipt for a deal of this run: capsulectl's report of the deal, each row's status, read
-    from its own records. With no `deal` it is the latest deal; `deal` is the deal number the receipt prints (for
-    example 71ccc09d), to read an earlier deal's receipt fresh. A number that matches none of this window's deals, or
-    more than one, shows no receipt and names the deals it has; pass only a number the person gave or a tool printed, never
-    a guess. This prints the receipt as text: a request that names a page goes to ard_open_receipt_page, with the number."""
-    import receipt
-
-    p, name, deal_id = _own_deal()
-    if deal.strip():
-        deal_id, other = _deal_numbered(deal, name)
-        if deal_id is None:
-            return
-    elif deal_id is None:
-        print(_labelled(name, "no deal yet, so no receipt"))
-        return
-    else:
-        other = "" if ROLE in SELLERS else SELLERS[session().latest().seller]["label"]
-    print(receipt.receipt_text(p, name, deal_id, real=_real(), seller=ROLE in SELLERS, counterparty=other,
-                               guest=_guest(deal_id)))
-
-
-def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
-    """The deal (its id, and the seller's label for a buyer) whose id, after ``deal-``, starts with ``number`` (the 8
-    characters a receipt prints, or more). Prints the refusal and gives no id when there is none or more than one."""
+def _my_deals() -> list[tuple[str, str]]:
+    """This window's deals: each one's id, and the seller's label for a buyer."""
     if ROLE in SELLERS:
         p, _ = _own()
         ids = [d["deal_id"] for d in p.deals() if d.get("version") == "x-deal-v1"
@@ -1818,41 +1817,57 @@ def _deal_numbered(number: str, name: str) -> tuple[str | None, str]:
         mine = [(i, "") for i in ids]
     else:
         mine = [(d.deal_id, SELLERS[d.seller]["label"]) for d in session().deals]
+    return mine
+
+
+def _listed(mine: list[tuple[str, str]]) -> str:
+    return ", ".join(i[5:13] + (f" ({who})" if who else "") for i, who in mine)  # a buyer's deals say whose they are
+
+
+def _deal_numbered(number: str, name: str) -> str | None:
+    """The id of the deal whose id, after ``deal-``, starts with ``number`` (the 8
+    characters a receipt prints, or more). Prints the refusal and gives no id when there is none or more than one."""
+    mine = _my_deals()
     want = number.strip().lower().removeprefix("deal-")
     # the deal id's first characters (the sibling tools' wording, stricter here); an empty string or other words name no deal
     found = [m for m in mine if re.fullmatch(r"[0-9a-f]+", want) and m[0][5:].lower().startswith(want)]
     if len(found) == 1:
-        return found[0]
+        return found[0][0]
     if not mine:
         print(_labelled(name, "no deal yet, so no receipt"))
-        return None, ""
-    have = ", ".join(i[5:13] + (f" ({who})" if who else "") for i, who in mine)  # a buyer's deals say whose they are
+        return None
+    have = _listed(mine)
     said = number.strip()
     said = said if len(said) <= 24 else said[:24] + "..."
     why = f"no deal is numbered {said}" if not found else f"more than one deal's number starts with {said}"
     print(_labelled(name, f"{why}, so no receipt is shown; your deals are {have}."))
-    return None, ""
+    return None
 
 
-@_tool("maya", "alder", "kestrel", plain=ROLE in SELLERS)  # a seller's answers are the tool's lines alone (#456)
-def ard_open_receipt_page(deal: str = "") -> None:
-    """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
-    page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
-    tool for every request that names a page, with or without a deal number (never ard_show_receipt, which prints text).
-    With no `deal` it is the latest deal; `deal` is the deal number the receipt prints (for example 71ccc09d). A number
-    that matches none of this window's deals, or more than one, opens no page and names the deals it has; pass only a
-    number the person gave or a tool printed, never a guess. Its witness line is the same as ard_show_receipt's: it says
-    a time only when capsulectl verify reported one. The page opens in the browser, so say that and nothing more about
-    it: never copy or link the file, and give its path only when the tool says it was written, not opened."""
+def _open_receipt_page(deal: str, seller: str = "", earlier: bool = False) -> None:
     import pages
     import receipt
 
     p, name, deal_id = _own_deal()
-    other = None  # the seller's label when the person named a deal; None: the latest deal's seller is looked up below
+    if earlier and not deal.strip():  # which earlier deal is the person's to say: never guessed (hand run of 58c1361)
+        mine = _my_deals()
+        if seller.strip():
+            label = SELLERS[_seller_key(seller)]["label"]
+            mine = [m for m in mine if m[1] == label]
+        print(_labelled(name, f"say which deal by its number; your deals are {_listed(mine)}." if len(mine) > 1
+                        else "there is no earlier deal, so no receipt page"))
+        return
     if deal.strip():
-        deal_id, other = _deal_numbered(deal, name)
+        deal_id = _deal_numbered(deal, name)
         if deal_id is None:
             return
+    elif seller.strip():  # only Maya's window takes a seller: her latest deal with that one, never another's
+        key = _seller_key(seller)
+        d = session().latest(key)
+        if d is None:
+            print(_labelled(name, f"no deal with {SELLERS[key]['label']} yet, so no receipt page"))
+            return
+        deal_id = d.deal_id
     elif deal_id is None:
         print(_labelled(name, "no deal yet, so no receipt page"))
         return
@@ -1865,16 +1880,28 @@ def ard_open_receipt_page(deal: str = "") -> None:
     opened = pages.open_page(path)
     head = f"{name}: your" if ROLE in SELLERS else "Your"  # Maya is spoken to, never named or called "its" (#659)
     print(f"{head} receipt page " + ("opened in the browser." if opened else f"was written (not opened): {path}"))
-    if ROLE not in SELLERS:  # what a ruled deal's page shows at its top, said here too (#411's hand run)
-        label = other if other is not None else SELLERS[session().latest().seller]["label"]
-        try:
-            rep = p.report(deal_id)
-        except pt.Refused as exc:
-            p.log(f"report of {deal_id} for the receipt page: {exc!r}")
-        else:
-            for line in screens.ruled_for_buyer(rep.get("report", rep), label,
-                                                flow.delivery_record(p, deal_id)):
-                print(f"deal {deal_id[5:13]}: {line}")
+
+
+@_tool("alder", "kestrel", plain=True)  # a seller's answers are the tool's lines alone (#456)
+def ard_open_receipt_page(deal: str = "", earlier: bool = False) -> None:
+    """Open your receipt for a deal as a page in the browser. Call it at once for every request for a receipt, in any
+    words, writing nothing first. Leave both inputs empty for the latest deal. `deal`: a deal number your owner gave or a
+    tool printed, never a guess. `earlier`: true when they ask for an earlier deal and there is no such number; the answer
+    then lists the numbers to choose from. Afterwards say only this tool's line."""
+    _open_receipt_page(deal, earlier=earlier)
+
+
+@_tool("maya")
+def ard_open_receipt_page(deal: str = "", seller: str = "", earlier: bool = False) -> None:  # noqa: F811 -- one tool per window
+    """Open THIS window's own receipt for a deal as a page in the browser: capsulectl's own
+    page of its copy of the deal (deal report --html), with capsulectl's verify report, with nothing added. This is the
+    tool for every request for a receipt, in any words, whether or not they say "page" or "browser", and however they
+    name the deal: never ask for a number before calling for a request that names no deal, or only who it was with. With no input it is the latest deal; `deal` is the deal number
+    the receipt prints (for example 71ccc09d). When they ask for an earlier deal ("my earlier deal", "the first one") and no number was given or printed for it, set `earlier`: the tool answers with the numbers to choose from. Never pick one yourself. When they name a shop and gave no number, pass `seller` ("alder" or "kestrel"): the latest deal with that shop, never another one. A number that matches none of this window's deals, or more than
+    one, opens no page and names the deals it has; pass only a number the person gave or a tool printed, never a guess.
+    The page opens in the browser, so say that and nothing more about it: never copy or link the file, and give its path
+    only when the tool says it was written, not opened."""
+    _open_receipt_page(deal, seller, earlier)
 
 
 def _samples(key: str) -> tuple[int, float] | None:
@@ -1913,6 +1940,9 @@ def _open_card_page(seller: str) -> None:
         key = _seller_key(seller)
         ev = s.evidence.get(key)
         if ev is None or ev.read is None:  # never looked at, or refused when last looked at (it may be published since)
+            if not s.entries:  # no sellers, so ard_show_history cannot fetch it either: the reason and the next step (#1055)
+                print(screens.REOPENED)  # said as is: a refusal's "REFUSED:" is read out with it (#1060's hand run)
+                return
             raise RuntimeError(f"{SELLERS[key]['label']}'s card has not been fetched and checked yet: call ard_show_history first")
         got, hosted = _samples(key), pages.own_hosted_samples(key)  # seeded here, or one of the demo's hosted sellers
         path = pages.received_card_page(s.maya, ev.read, key, buyer.agreed_deals(s.maya, s.deals),
@@ -1928,9 +1958,9 @@ def _open_card_page(seller: str) -> None:
 
 @_tool("alder", "kestrel", plain=True)  # a seller's answers are the tool's lines alone (#456)
 def ard_open_card_page() -> None:
-    """Open THIS window's own History card as a page in the browser. The page opens in the browser, so say that and
-    nothing more about it: never copy or link the file, and give its path only when the tool says it was written, not
-    opened."""
+    """Open your own History card as a page in the browser. Call it at once for every request for your History card, in
+    any words, writing nothing first. Afterwards say only this tool's line: no summary and no counts of the card, not even
+    ones an earlier tool printed."""
     _open_card_page("")
 
 
@@ -1939,12 +1969,17 @@ def ard_open_card_page(seller: str = "") -> None:  # noqa: F811 -- one tool per 
     """Open a History card as a page in the browser. With no ``seller``, Maya's own card. With ``seller`` ("alder" or
     "kestrel"), that seller's published card, the one ard_show_history last fetched and checked, headed with the
     seller's name when Maya's own deal with that seller, agreed by it, names the same key, and before that with the name from its ARD
-    listing, said to be not checked, when the card is signed by the key that listing's commitment names. Call it when the person asks to see a
-    History card as a page, and answer with this tool's line only: run no assessment and repeat none. Only when this
-    tool says the card has not been fetched and checked yet, call ard_show_history once, then this tool once more. If it
-    refuses again, make no further call in that answer and say only "That card's page can't be opened right now."
-    (Sherlock2's words), naming no tool; any other refusal is said as the tool gives it. The page opens in the browser,
-    so say that and nothing more about it: never copy or link the file, and give its path only when the tool says it
+    listing, said to be not checked, when the card is signed by the key that listing's commitment names. Call it for every
+    request to see a History card, in any words, whether or not they say "page" or "browser": once for each card they
+    ask for (both sellers' cards: once with "alder", once with "kestrel"). Answer with this tool's line only: assess
+    only when the person's message asks for it, and repeat no assessment. Showing a card again opens the one already
+    checked: call ard_show_history first only when no card has been fetched yet, when they ask for the cards fresh, or
+    when the same message goes on to assess or order again (a fetch clears the assessment and the pick); do not repeat
+    its lines in your reply, and right after that fetch open each card's page: the fetch's lines are not the answer. Also call it when this tool says the card has not been fetched and checked yet, then this tool once more.
+    Call ard_show_history at most once in one answer. If this tool still says the card has not been fetched and checked, make no further call for that card in
+    that answer, no fetch or retry for it, and say only "That card's page can't be opened right now." (Sherlock2's words),
+    naming no tool; the other card they asked for is still opened, and any assessment the message asked for still follows. Any other refusal is said as the tool gives it. When ard_show_history refuses because there are no sellers to work from,
+    still call this tool and say its line. The page opens in the browser, so say that and nothing more about it: never copy or link the file, and give its path only when the tool says it
     was written, not opened."""
     _open_card_page(seller)
 
