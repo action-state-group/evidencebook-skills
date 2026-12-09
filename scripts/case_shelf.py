@@ -22,6 +22,7 @@ import os
 import pathlib
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from capsulectl_calls import EvidenceUnavailable, case_books, payload, run  # noqa: E402
@@ -70,11 +71,22 @@ def read_case(ctl, profile, book_case, bundle):
     # One `capsulectl get` process per record, about 0.1 s each and 40 or more a case: read together, in the records' order
     # (#1080, #817, #830). A `get` only reads, so concurrent reads change nothing, and a failure is raised as before.
     # A few records at a time, so the payloads of records this function drops are not all held at once.
+    stop = threading.Event()  # set by the first failed read, at once: results come back in order, so the caller sees it later
+
+    def read(record):
+        if stop.is_set():
+            return None
+        try:
+            return payload(ctl, profile, record["capsule_id"])
+        except BaseException:
+            stop.set()
+            raise
+
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=READ_WORKERS)
     try:
         for start in range(0, len(records), READ_WORKERS * 2):
             chunk = records[start:start + READ_WORKERS * 2]
-            for record, body in zip(chunk, pool.map(lambda r: payload(ctl, profile, r["capsule_id"]), chunk)):
+            for record, body in zip(chunk, pool.map(read, chunk)):
                 action_id = record.get("action_id") or ""
                 if not isinstance(body, dict):
                     continue

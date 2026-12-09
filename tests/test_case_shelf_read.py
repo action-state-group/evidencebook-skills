@@ -68,20 +68,27 @@ class ReadCase(unittest.TestCase):
                 read_case("ctl", "p", "c1", bundle(6))
 
     def test_a_failure_starts_no_read_that_has_not_begun(self):
+        # Two workers: "conv" is slow and r0 fails at once, while "conv" is still out. The reads queued behind r0 must not start,
+        # though the caller only sees r0's failure after "conv" returns (results come back in the records' order).
         asked, lock = [], threading.Lock()
+        failed = threading.Event()
 
         def fake_payload(ctl, profile, capsule_id):
             with lock:
                 asked.append(capsule_id)
             if capsule_id == "conv":
+                failed.wait(5)
+                time.sleep(0.3)  # r1 and r2 would have started by now, had they not seen the stop
+                return CONV
+            if capsule_id == "r0":
+                failed.set()
                 raise case_shelf.EvidenceUnavailable("get failed")
-            time.sleep(0.2)
             return {"clause_id": capsule_id}
 
         with mock.patch.object(case_shelf, "payload", fake_payload), mock.patch.object(case_shelf, "READ_WORKERS", 2, create=True):
             with self.assertRaises(case_shelf.EvidenceUnavailable):
-                read_case("ctl", "p", "c1", bundle(30))
-        self.assertLessEqual(len(asked), 4, asked)  # the first chunk only (twice the workers), and not all of that
+                read_case("ctl", "p", "c1", bundle(6))
+        self.assertEqual(sorted(asked), ["conv", "r0"], asked)
 
     def test_a_book_with_no_conversation_is_not_judgeable(self):
         with mock.patch.object(case_shelf, "payload", lambda ctl, profile, cid: {"clause_id": "x"}):
