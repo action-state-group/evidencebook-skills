@@ -10,6 +10,7 @@ whose downloaded capsulectl and plugin are scripts that answer --version and `pl
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import stat
 import subprocess
