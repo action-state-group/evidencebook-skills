@@ -101,10 +101,11 @@ def _dispatch(tmp_path, runs, release="v0.1.8", lookup_fails=False, recheck=1):
                   + 'if [ "$1" = api ]; then while [ "$1" != --jq ]; do shift; done; jq -r "$2" "$GH_RUNS"; fi\n')
     gh.chmod(0o755)
     py = tmp_path / "python3"  # the second probe, right before the dispatch: its exit code is the case
-    py.write_text(f"#!/usr/bin/env bash\nexit {recheck}\n")
+    py.write_text(f'#!/usr/bin/env bash\necho "$0 probe" >> "$GH_LOG"\n'
+                  f'echo "https://a: image v0.1.7, latest release {release}: DIFFERENT"\nexit {recheck}\n')
     py.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "GH_LOG": str(log), "GH_RUNS": str(tmp_path / "runs.json"),
-           "GITHUB_REPOSITORY": "o/r", "RELEASE": release, "GH_TOKEN": "x"}
+           "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "x"}
     log.write_text("")
     run = subprocess.run(["bash", "-c", REDEPLOY["steps"][-1]["run"]], env=env, capture_output=True, text=True)
     return run, log.read_text()
@@ -117,6 +118,11 @@ def _run(status="completed", title="redeploy hosted sellers (both) from main"):
 def test_it_dispatches_once_per_release_and_never_over_an_active_or_failed_automatic_run(tmp_path):
     run, log = _dispatch(tmp_path, [_run()])
     assert run.returncode == 0 and "workflow run hosted-sellers-deploy.yml --repo o/r --ref main -f trigger=skew v0.1.8" in log
+    lines = log.splitlines()  # the second probe comes before any run lookup, so a deploy started during it is seen
+    assert lines[0].endswith("python3 probe") and lines[1].startswith("api ") and lines[-1].startswith("workflow run")
+    # the release is the second probe's: a newer one shipped since the first probe is the one dispatched for
+    run, log = _dispatch(tmp_path, [_run()], release="v0.1.9")
+    assert "-f trigger=skew v0.1.9" in log and "v0.1.8" not in log
     for status in ("queued", "waiting", "requested", "pending", "in_progress"):  # a manual run waiting for approval included
         run, log = _dispatch(tmp_path, [_run(status), _run()])
         assert run.returncode == 0 and "workflow run" not in log, status

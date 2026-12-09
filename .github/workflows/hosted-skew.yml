@@ -19,7 +19,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.probe.outputs.code }}
-      release: ${{ steps.probe.outputs.release }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +30,6 @@ jobs:
           out=$(timeout 120 python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io) || code=$?
           printf '%s\n' "$out"
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "release=$(sed -n 's/.*latest release \(v[0-9][0-9.]*\): .*/\1/p' <<<"$out" | head -1)" >> "$GITHUB_OUTPUT"
           exit "$code"
 
   # Only a confirmed difference (exit 1) dispatches; a probe that could not run, hung (124) or crashed (2) only goes red.
@@ -51,9 +49,16 @@ jobs:
       - name: dispatch the redeploy unless one is active or was already started for this release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE: ${{ needs.hosted-skew.outputs.release }}
         run: |
           set -euo pipefail
+          # Probe again first: a manual deploy may have fixed the lag since the first probe (approving another run would take both
+          # sellers off for minutes) and a newer release may have shipped. The release is this probe's, and the run lookups come
+          # after it so that the time between them and the dispatch stays short.
+          code=0
+          out=$(timeout 120 python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io) || code=$?
+          printf '%s\n' "$out"
+          if [ "$code" != 1 ]; then echo "the sellers no longer lag the release (check exit $code); nothing dispatched"; exit 0; fi
+          RELEASE=$(sed -n 's/.*latest release \(v[0-9][0-9.]*\): .*/\1/p' <<<"$out" | head -1)
           [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no release version in the probe output; nothing dispatched"; exit 1; }
           url="repos/$GITHUB_REPOSITORY/actions/workflows/hosted-sellers-deploy.yml/runs?per_page=100"
           active=$(gh api "$url" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
@@ -61,10 +66,6 @@ jobs:
           export TRIGGER="skew $RELEASE"
           started=$(gh api "$url" --jq '[.workflow_runs[] | select(.display_title | contains("[" + env.TRIGGER + "]"))] | length')
           if [ "$started" != 0 ]; then echo "a deploy run was already dispatched for $RELEASE; a person decides the next one"; exit 0; fi
-          # A manual deploy may have fixed the lag since the probe: approving another run would take both sellers off for minutes
-          code=0
-          timeout 120 python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io > /dev/null || code=$?
-          if [ "$code" != 1 ]; then echo "the sellers no longer lag the release (check exit $code); nothing dispatched"; exit 0; fi
           gh workflow run hosted-sellers-deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f "trigger=$TRIGGER"
           echo "dispatched hosted sellers deploy for $RELEASE; it waits for approval in the hosted-sellers environment"
 
