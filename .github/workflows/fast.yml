@@ -283,16 +283,21 @@ jobs:
           ref: main
           path: .deps/capsule-viewer
           persist-credentials: false
-      # The guide's set-up builds with this job's Go caches, so they are restored for it (#817); the sibling mains are
-      # still resolved and printed by the set-up itself.
       - uses: actions/setup-go@v5
         with:
           go-version-file: .deps/evidencebook/capsulectl/go.mod
-          cache: ${{ matrix.part == 'obligations-guide' }}
-          cache-dependency-path: |
-            .deps/evidencebook/capsulectl/go.sum
-            .deps/capsule-cli/go.sum
-            .deps/capsule-viewer/go/go.sum
+          cache: false
+      # The guide's set-up builds with this job's Go caches, so they are restored for it (#817); the sibling mains are
+      # still resolved and printed by the set-up itself. restore-keys: when a sibling's go.sum moves, the last cache
+      # still holds what did not change (setup-go restores an exact key only).
+      - uses: actions/cache@v4
+        if: matrix.part == 'obligations-guide'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: guide-go-${{ runner.os }}-${{ hashFiles('.deps/evidencebook/capsulectl/go.sum', '.deps/capsule-cli/go.sum', '.deps/capsule-viewer/go/go.sum') }}
+          restore-keys: guide-go-${{ runner.os }}-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
