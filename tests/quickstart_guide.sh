@@ -68,9 +68,6 @@ if [[ "$MAIN" == 1 ]]; then
   GOMODCACHE=$(go env GOMODCACHE) GOCACHE=$(go env GOCACHE)
   export GOMODCACHE GOCACHE
 fi
-# run_case_set.py judges and seals four cases at once here: the runbook's commands are unchanged, and the job's time is mostly one
-# `capsulectl book case publish` process per clause report (#1080, #817, #830)
-export RUN_CASE_SET_JOBS=${RUN_CASE_SET_JOBS:-4}
 umask 022  # capsulectl refuses a plugin installed under a folder the group can write, this run's HOME included
 export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config
 mkdir -p "$XDG_CONFIG_HOME"
@@ -148,7 +145,10 @@ done
 run_pack() {
   local name=$1 spec=$2 from=$3 to=$4 count=$5 payloads=$6
   step "$name: run_case_set.py over $count cases ($from to $to), mock judge, sealed page"
-  python3 "$REPO/scripts/run_case_set.py" --profile tau2 --spec "$spec" \
+  # the two 50-case months judge and seal four cases at once, the two weeks as the runbook's commands do (one at a time): the job's time is
+  # mostly one `capsulectl book case publish` process per clause report (#1080, #817, #830)
+  local jobs=1; [[ "$count" -gt 20 ]] && jobs=4
+  RUN_CASE_SET_JOBS=$jobs python3 "$REPO/scripts/run_case_set.py" --profile tau2 --spec "$spec" \
     --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
     --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" --from "$from" --to "$to" --payloads "$payloads" --seal --capsulectl "$CTL" --out "./$name" \
     >"$work/$name.out" || { tail -n 20 "$work/$name.out"; fail "$name: run_case_set.py did not build the report"; }

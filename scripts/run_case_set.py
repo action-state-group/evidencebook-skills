@@ -160,6 +160,12 @@ def _reference_snapshot_locked(memo, files, work):
     return _SNAPSHOTS[memo]
 
 
+def _request_name(conv_id, clause_id):
+    """A request file name of fixed length, one per conversation and clause: cases judged together never share
+    a request file, and a long clause id cannot overrun the file system's name limit."""
+    return hashlib.sha256(f"{conv_id}\n{clause_id}".encode()).hexdigest()[:32]
+
+
 def judge_case(ctl, profile, book_case, conv_id, conv, bodies, spec, switches, pin, pin_input, judge_cmd,
                judge_model_id, day, operator, work, root, timeout, developer=DEVELOPER):
     """Judge the clauses of one case no current report covers and publish each into its case book.
@@ -187,7 +193,7 @@ def judge_case(ctl, profile, book_case, conv_id, conv, bodies, spec, switches, p
         capsule_id = publish_into_case(
             ctl, profile, book_case,
             seal_request(f"urn:evidencebook-skills:evaluation-report:{report_case_id}:{clause['id']}", operator,
-                         developer, stamp, report), work, f"report-{conv_id}-{clause['id']}")  # the whole id: cases judged together never share a request file
+                         developer, stamp, report), work, f"report-{_request_name(conv_id, clause['id'])}")
         new.append((capsule_id, report))
     return new
 

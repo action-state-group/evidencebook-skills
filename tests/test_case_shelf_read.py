@@ -35,7 +35,7 @@ class ReadCase(unittest.TestCase):
         bodies = bodies_of(6)
 
         def fake_payload(ctl, profile, capsule_id):
-            if capsule_id != "conv":
+            if capsule_id in ("r0", "r1"):  # the first two must be in flight together
                 barrier.wait()
             return bodies[capsule_id]
 

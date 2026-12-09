@@ -69,16 +69,18 @@ def read_case(ctl, profile, book_case, bundle):
     records = [r for r in bundle.get("records") or [] if "/case/" not in (r.get("action_id") or "")]  # not the book's own root, import and index records
     # One `capsulectl get` process per record, about 0.1 s each and 40 or more a case: read together, in the records' order
     # (#1080, #817, #830). A `get` only reads, so concurrent reads change nothing, and a failure is raised as before.
+    # A few records at a time, so the payloads of records this function drops are not all held at once.
     with concurrent.futures.ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
-        payloads = list(pool.map(lambda r: payload(ctl, profile, r["capsule_id"]), records))
-    for record, body in zip(records, payloads):
-        action_id = record.get("action_id") or ""
-        if not isinstance(body, dict):
-            continue
-        if action_id.startswith(REPORT_ACTION):
-            bodies.append((record["capsule_id"], body))
-        elif isinstance(body.get("case"), dict):
-            conversations.append((record["capsule_id"], body))
+        for start in range(0, len(records), READ_WORKERS * 2):
+            chunk = records[start:start + READ_WORKERS * 2]
+            for record, body in zip(chunk, pool.map(lambda r: payload(ctl, profile, r["capsule_id"]), chunk)):
+                action_id = record.get("action_id") or ""
+                if not isinstance(body, dict):
+                    continue
+                if action_id.startswith(REPORT_ACTION):
+                    bodies.append((record["capsule_id"], body))
+                elif isinstance(body.get("case"), dict):
+                    conversations.append((record["capsule_id"], body))
     if len(conversations) != 1:
         raise NotJudgeable(f"case {book_case}: its book holds {len(conversations)} conversation Capsules, "
                                   "not one; it cannot be judged")

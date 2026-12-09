@@ -96,10 +96,10 @@ class Together(unittest.TestCase):
     def test_cases_judged_together_never_share_a_request_file_or_a_reference_snapshot(self):
         # Two conversations whose ids share their first 16 characters: each publishes its own request file.
         names = []
-        spec = {"contract": "c", "clauses": [{"id": "k1"}]}
+        spec = {"contract": "c", "clauses": [{"id": "k" * 300}]}  # a long clause id must not overrun a file name
         with mock.patch.object(run_case_set, "current_reports", return_value={}), \
                 mock.patch.object(run_case_set, "reference_snapshot", return_value=({}, {})), \
-                mock.patch.object(run_case_set, "case_answers", return_value=({"k1": {}}, set())), \
+                mock.patch.object(run_case_set, "case_answers", return_value=({"k" * 300: {}}, set())), \
                 mock.patch.object(run_case_set, "build_report", return_value={}), \
                 mock.patch.object(run_case_set, "seal_request", return_value={}), \
                 mock.patch.object(run_case_set, "judge_reference_files", return_value={}), \
@@ -109,6 +109,7 @@ class Together(unittest.TestCase):
                 run_case_set.judge_case("ctl", "p", "book", conv, {"case": {}}, [], spec, {}, "pin", {}, "j", "m",
                                         "2025-11-03", "op", "work", ROOT, 1)
         self.assertEqual(len(set(names)), 2, names)
+        self.assertTrue(all(len(n) < 100 for n in names), names)
 
     def test_one_snapshot_of_the_reference_files_is_taken_by_all(self):
         real = run_case_set.hashlib.sha256
