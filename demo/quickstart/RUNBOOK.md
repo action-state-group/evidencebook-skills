@@ -14,7 +14,7 @@ benchmark; the guide imports its published results file.
 You need macOS on Apple silicon or Linux (amd64 or arm64), with `git`, `curl`, `jq`,
 `python3` 3.10 or later (with its `venv` module), `shasum`, `tar` and `gh` signed in to GitHub
 (`gh auth login`). On a Mac with [Homebrew](https://brew.sh), `brew install gh python@3.12 jq` installs the tools macOS does not
-ship; the `python3` macOS ships is often 3.9, too old, and step 1 then stops and says how to put the Homebrew Python first. Do the steps in order; each is one command or block to
+ship (it may ask you to confirm with `y`, and upgrades `gh` if you have an older one); the `python3` macOS ships is often 3.9, too old, and step 1 then stops and says how to put the Homebrew Python first. Do the steps in order; each is one command or block to
 paste and what to expect. Where a step shows output, it shows the lines to
 check; a command may print a JSON summary before them, which the step names
 without repeating it. If a line a step shows differs, or a command prints an
@@ -200,7 +200,7 @@ input tokens in all. Jev's
 price per token is not published (OpenRouter lists `typesafe/jev-router` with a
 variable price), so no dollar figure is stated here, and `run_case_set.py`
 does not record what each call cost: read the spend from your Jev or OpenRouter
-account. For scale, with the mock judge: the airline month took 73 to 78 seconds on two Macs. The EU month took about 4 minutes on an Apple M1 Max and about 40 minutes on another Mac ([#1075](https://github.com/action-state-group/evidencebook-skills/issues/1075)), most of it sealing the judgments and writing the month's records one at a time; writing them in one call is tracked in [#1096](https://github.com/action-state-group/evidencebook-skills/issues/1096). Plan on minutes to tens of minutes for the EU month. Do not start a real run before you have accepted its cost.
+account. For scale, with the mock judge: the airline month took 73 to 109 seconds in three runs on two Macs. The EU month took about 4 minutes on two Macs and about 40 minutes on another Mac ([#1075](https://github.com/action-state-group/evidencebook-skills/issues/1075)), most of it sealing the judgments and writing the month's records one at a time; writing them in one call is tracked in [#1096](https://github.com/action-state-group/evidencebook-skills/issues/1096). Plan on minutes to tens of minutes for the EU month. Do not start a real run before you have accepted its cost.
 
 ## 6. Set up a book
 

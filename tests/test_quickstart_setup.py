@@ -253,6 +253,13 @@ class SetUp(unittest.TestCase):
         self.assertIn('PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH" /bin/bash ' + str(script).replace(" ", "\\ ") + " --continue\n", run.stderr)  # bash's %q writes a space as backslash space
         self.assertFalse(self.checkout.exists())
 
+    def test_the_older_python_retry_line_keeps_the_variables_set_for_this_run(self):
+        # a QUICKSTART_REF given to this run is not in the script's own arguments, so the line names it (#1075)
+        (self.t / "old-python").write_text("")
+        run = self.run_setup(QUICKSTART_REF="a branch", QUICKSTART_DIR=str(self.t / "my dir"))
+        self.assert_stopped(run, "older than 3.10")
+        self.assertIn(f"/libexec/bin:$PATH\" QUICKSTART_REF=a\\ branch QUICKSTART_DIR={str(self.t / 'my dir').replace(' ', chr(92) + ' ')} /bin/bash ", run.stderr)
+
     def test_the_retry_the_python_message_gives_makes_the_environment_with_the_newer_python(self):
         (self.t / "old-python").write_text("")
         script = self.t / "a folder" / "setup.sh"
