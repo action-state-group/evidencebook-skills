@@ -68,6 +68,9 @@ if [[ "$MAIN" == 1 ]]; then
   GOMODCACHE=$(go env GOMODCACHE) GOCACHE=$(go env GOCACHE)
   export GOMODCACHE GOCACHE
 fi
+# run_case_set.py judges and seals four cases at once here: the runbook's commands are unchanged, and the job's time is mostly one
+# `capsulectl book case publish` process per clause report (#1080, #817, #830)
+export RUN_CASE_SET_JOBS=${RUN_CASE_SET_JOBS:-4}
 umask 022  # capsulectl refuses a plugin installed under a folder the group can write, this run's HOME included
 export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config
 mkdir -p "$XDG_CONFIG_HOME"

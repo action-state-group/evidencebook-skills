@@ -65,10 +65,12 @@ the conversation, and the sealed model id says so); live needs the coordinator's
 
 import argparse
 import atexit
+import concurrent.futures
 import copy
 import datetime
 import hashlib
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -371,11 +373,23 @@ def collect(ctl, args, spec, work):
                 raise EvidenceUnavailable(
                     f"case {case.book_case} (day {case.day}) has no current report for {', '.join(missing)}: "
                     f"--reuse-only judges nothing; run scripts/run_daily.py --date {case.day} first")
-        # Each report says the day its case belongs to (its first source row), never the run's --date, so the
-        # daily run and this script seal the same report for a case (#833).
-        new = judge_case(ctl, args.profile, case.book_case, case.conv_id, case.conv, case.bodies, spec, switches,
-                         pin, pin_input, args.judge_cmd, judge_model_id, case.day, operator, work, REPO_ROOT,
-                         args.judge_timeout)
+
+    # Each report says the day its case belongs to (its first source row), never the run's --date, so the
+    # daily run and this script seal the same report for a case (#833).
+    def judge(case):
+        return judge_case(ctl, args.profile, case.book_case, case.conv_id, case.conv, case.bodies, spec, switches,
+                          pin, pin_input, args.judge_cmd, judge_model_id, case.day, operator, work, REPO_ROOT,
+                          args.judge_timeout)
+
+    # A case writes only into its own book, so --jobs cases are judged and sealed together (#1080, #817, #830: one
+    # `capsulectl book case publish` process per clause report was most of the obligations-report job); the results
+    # are taken in the shelf's order, and a failure is raised as the serial run raised it, the first case's first.
+    if args.jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            judged = list(pool.map(judge, shelf))
+    else:
+        judged = map(judge, shelf)
+    for case, new in zip(shelf, judged):
         all_bodies.extend(case.bodies)
         all_bodies.extend(new)
         sealed += len(new)
@@ -932,6 +946,8 @@ def main(argv):
     ap.add_argument("--judge-cmd", default=DEFAULT_JUDGE_CMD)
     ap.add_argument("--judge-model-id", default=None, help="default: the contract's own judge.model_id")
     ap.add_argument("--judge-timeout", type=int, default=DEFAULT_JUDGE_TIMEOUT)
+    ap.add_argument("--jobs", type=int, default=int(os.environ.get("RUN_CASE_SET_JOBS", "1")), metavar="N",
+                    help="judge and seal N cases at once (default 1, or $RUN_CASE_SET_JOBS); each case writes only into its own book")
     ap.add_argument("--card", default=None, help="default: the card the pack's presentation selects, else outcome")
     ap.add_argument("--title", default=None)
     ap.add_argument("--period-label", default=None,
@@ -977,7 +993,6 @@ def main(argv):
            "judge_backend": None if no_judge else args.judge_backend,
            "selection": {"cases": args.cases, "period": list(args.period) if args.period else None,
                          "payloads": args.payloads}}
-    import os
     os.environ["JEV_JUDGE_BACKEND"] = "mock" if args.judge_backend == "mock" else "jev"
     contract = None
     try:
