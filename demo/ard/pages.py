@@ -637,7 +637,8 @@ def listed_holder_name(signer: str, listing: tuple | None) -> str | None:
 def single_signer(read) -> str | None:
     """The one key that signed a card the chat read, or None for a card the page treats differently: not VALID
     (``read.verdict``, capsulectl's answer, which carries the producer signatures) or signed by more than one key. The page
-    names no holder and counts no samples of such a card (:func:`received_card_input`), so the chat does neither (#829)."""
+    names no holder and, for a seeded seller, counts no samples of such a card (:func:`received_card_input`), so the chat
+    does neither (#829); a hosted seller's card says it includes samples whatever it checks as (#1056)."""
     if read is None or read.verdict != "VALID":
         return None
     keys = {r.get("key_id") for r in json.loads(Path(read.file).read_text()).get("records", [])}
@@ -726,15 +727,16 @@ def received_card_input(bundle: Path, verify_out: dict, *, seller: str, deals: l
     if sample_deals and sample_deals[0] > 0 and (hosted or (ok and signers == {sample_deals[1]})):
         n, _, held_from = sample_deals
         out["sample"] = n
-        sh = doc.get("extensions", {}).get("x-standard-history/v0", {})
-        rec = doc["records"][0]  # the one record (``ok``); the card is its disclosed agent_input (flow.read_card)
-        card = ((doc.get("disclosures") or {}).get(rec.get("capsule_id")) or {}).get("agent_input") or {}
-        as_of = sh.get("as_of") or {}
         if held_from is None:
-            if not _samples_may_remain(card, as_of, n):
+            if not _hosted_samples_may_remain(doc, n):
                 del out["sample"]
-        elif real_counts(card, as_of.get("anchor_time"), n, held_from) is not None:
-            out["sample_outcomes"] = {"held": n, "did_not_hold": 0, "undecided": 0}
+        else:
+            sh = doc.get("extensions", {}).get("x-standard-history/v0", {})
+            rec = doc["records"][0]  # the one record (``ok``); the card is its disclosed agent_input (flow.read_card)
+            card = ((doc.get("disclosures") or {}).get(rec.get("capsule_id")) or {}).get("agent_input") or {}
+            as_of = sh.get("as_of") or {}
+            if real_counts(card, as_of.get("anchor_time"), n, held_from) is not None:
+                out["sample_outcomes"] = {"held": n, "did_not_hold": 0, "undecided": 0}
     return out
 
 
@@ -745,11 +747,12 @@ def _samples_may_remain(card, as_of: dict, n: int) -> bool:
     while that window starts no later than the history's first checkpoint, and they leave it together. The window starts
     ``months`` calendar months before the anchor's time, on that month's last day when it is shorter
     (standard-history-v0 5.1). The two times are the bundle's own, not signed, so the first checkpoint must fall in the
-    month the signed card gives as ``since``. Anything unreadable, or a card counting fewer than ``n`` deals, is True."""
+    month the signed card gives as ``since``. Anything unreadable is True; the card's own count does not matter, since a
+    card whose window has passed the samples may count fewer than ``n`` deals."""
     card = card if isinstance(card, dict) else {}
-    outcomes, window = card.get("outcomes"), card.get("window")
-    of = outcomes.get("of") if isinstance(outcomes, dict) else None
-    if not isinstance(of, int) or of < n or not isinstance(window, dict):
+    as_of = as_of if isinstance(as_of, dict) else {}
+    window = card.get("window")
+    if not isinstance(window, dict):
         return True
     if window.get("all") is True:
         return True
@@ -762,13 +765,24 @@ def _samples_may_remain(card, as_of: dict, n: int) -> bool:
         began, end = (datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") for t in stamps)
     except ValueError:  # a day or an hour that does not exist
         return True
-    if not isinstance(months, int) or months <= 0 or began > end or card.get("since") != first[:7]:
+    if not isinstance(months, int) or isinstance(months, bool) or months <= 0 or began > end or card.get("since") != first[:7]:
         return True
     year, month = divmod(end.year * 12 + end.month - 1 - months, 12)
     if year < 1:
         return True
     start = end.replace(year=year, month=month + 1, day=min(end.day, calendar.monthrange(year, month + 1)[1]))
     return start <= began
+
+
+def _hosted_samples_may_remain(doc: dict, n: int) -> bool:
+    """:func:`_samples_may_remain` on a bundle that may be malformed (a hosted card is read even when it does not check
+    out): whatever cannot be read says the samples may remain."""
+    try:
+        rec = doc["records"][0]
+        card = ((doc.get("disclosures") or {}).get(rec.get("capsule_id")) or {}).get("agent_input") or {}
+        return _samples_may_remain(card, doc["extensions"]["x-standard-history/v0"]["as_of"], n)
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return True
 
 
 def own_hosted_samples(key: str) -> int | None:

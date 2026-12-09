@@ -141,11 +141,14 @@ HOSTED_FAKE_RAIL_ONLY = "--hosted is the guest run: the hosted sellers take the 
 HOSTED_NOT_FINAL_NOTE = f"\"{NOT_FINAL_YET.capitalize()}\" deals are still inside their {DISPUTE_DAYS}-day dispute window."
 def hosted_card_note(n: int | None, own_deal: bool) -> str:
     """What a hosted seller's card line says of the deals it counts, when its totals are shown: they are guests' deals, and
-    the demo's ``n`` sample deals are older than the card's window (``n`` None: another deployment's seller, whose history
-    this demo did not make; Sherlock2 on #1056). With the totals hidden nothing is said (screens.signed_line)."""
+    the demo's ``n`` sample deals are older than the card's window (Sherlock2 on #1056). ``n`` None: another deployment's
+    seller, whose history this demo did not make and whose deals it cannot describe: only the not-final note. With the
+    totals hidden nothing is said (screens.signed_line)."""
+    if not n:
+        return HOSTED_NOT_FINAL_NOTE
     who = "yours included, each about a minute after the witness stamps it" if own_deal else "yours included once you have made one"
-    gone = f"; the operator's {n} sample deals are older than the card's window" if n else ""
-    return f"These counts are guests' deals with this demo seller, {who}{gone}. {HOSTED_NOT_FINAL_NOTE}"
+    return (f"These counts are guests' deals with this demo seller, {who}; the operator's {n} sample deals are older than "
+            f"the card's window. {HOSTED_NOT_FINAL_NOTE}")
 
 
 #: The one instruction every agent gets, in the buyer's and both sellers' first message (``goose/open-windows.py``) and in

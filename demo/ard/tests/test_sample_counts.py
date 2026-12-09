@@ -339,7 +339,7 @@ def test_marys_card_says_its_sample_deals_once(monkeypatch, tmp_path):
 def test_a_hosted_card_of_another_deployment_claims_no_sample_deals(monkeypatch, tmp_path):
     """The sellers here are not this demo's own hosted ones (a local run), so this demo made no samples for the card."""
     out = _history(monkeypatch, tmp_path, {"id": "kestrel", "name": "Kestrel Print", "hosted": True})
-    assert "sample" not in out and "These counts are guests' deals with this demo seller" in out, out
+    assert "sample" not in out and "guests' deals" not in out and "Not final yet" in out, out
 
 
 @pytest.mark.parametrize("made, want", [

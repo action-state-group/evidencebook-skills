@@ -183,7 +183,8 @@ def test_a_hosted_sellers_signed_line_says_whose_the_counts_are_once_it_shows_th
             "the operator's 15 sample deals are older than the card's window.") in line  # computed from cast.SAMPLE_DEALS
     assert '"Not final yet" deals are still inside their 7-day dispute window.' in line
     other = screens.signed_line("Alder Print Co.", "alder", True, hosted=True, samples="other")
-    assert "sample deals" not in other and "guests' deals" in other  # another deployment's seller: this demo made no samples
+    assert "sample deals" not in other and "guests' deals" not in other  # another deployment's seller: this demo knows neither
+    assert other.endswith('"Not final yet" deals are still inside their 7-day dispute window.')
     assert screens.signed_line("Alder Print Co.", "alder", True) == screens.signed_line("Alder Print Co.", "alder", True, hosted=False)
     assert "guests' deals" not in screens.signed_line("Alder Print Co.", "alder", True)  # the on-your-Mac card keeps its line
 

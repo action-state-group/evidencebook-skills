@@ -238,7 +238,8 @@ def test_a_hosted_card_that_still_counts_the_samples_gets_the_count_and_never_a_
 @pytest.mark.parametrize("kw", [
     times("2026-12-03T06:52:00Z", "2027-03-03T06:52:01Z"),
     times("2027-02-28T11:59:59Z", "2027-05-31T12:00:00Z"),
-], ids=["a second past the window", "just before a shorter month's last day"])
+    {**times("2026-12-03T06:52:00Z", "2027-03-03T06:52:01Z"), "card": {"since": "2026-12", "window": {"months": 3}, "outcomes": {"of": 3}}},
+], ids=["a second past the window", "just before a shorter month's last day", "fewer deals than samples"])
 def test_a_hosted_card_whose_window_has_passed_the_samples_gets_no_count(tmp_path, kw):
     got = hosted_view(tmp_path, **kw)
     assert "sample" not in got and "sample_outcomes" not in got
@@ -248,6 +249,7 @@ def test_a_hosted_card_whose_window_has_passed_the_samples_gets_no_count(tmp_pat
     times("2026-12-31T00:00:00Z", "2027-03-15T00:00:00Z", since="2026-11"),
     {"n": 12},
     {"card": {"window": {}}},
+    {**times("2026-12-03T06:52:00Z", "2027-03-03T06:52:01Z"), "card": {"since": "2026-12", "window": {"months": True}}},
     {"card": {"window": {"months": "3"}}},
     {"card": {"outcomes": None}},
     {"card": {"since": None}},
@@ -258,13 +260,20 @@ def test_a_hosted_card_whose_window_has_passed_the_samples_gets_no_count(tmp_pat
     {"as_of": {"anchor_time": "2027-1-3T6:52:0Z"}},
     {"as_of": {"anchor_time": "2027-02-30T00:00:00Z"}},
 ], ids=["a first checkpoint outside the signed month", "fewer deals than samples", "no window",
-        "a window that is not a number", "no outcomes", "no since", "no first checkpoint", "no anchor time", "a date alone",
+        "a window that is not a number", "a window of True months", "no outcomes", "no since", "no first checkpoint", "no anchor time", "a date alone",
         "a first checkpoint after the anchor", "no leading zeros", "a day that does not exist"])
 def test_a_hosted_card_the_demo_cannot_read_still_says_it_includes_samples(tmp_path, kw):
     """Fail closed (Sherlock2, #1056): only a window shown to have passed the samples brings the totals back."""
     n = kw.get("n", 10)
     got = hosted_view(tmp_path, **kw)
     assert got["sample"] == n and "sample_outcomes" not in got
+
+
+@pytest.mark.parametrize("doc", [{}, {"records": []}, {"records": "x"}, {"records": [{}], "extensions": []},
+                                 {"records": [{"capsule_id": "c"}], "disclosures": {"c": {"agent_input": {"window": {"months": 3}}}},
+                                  "extensions": {"x-standard-history/v0": {"as_of": ["not", "a", "dict"]}}}])
+def test_a_malformed_hosted_bundle_says_the_samples_may_remain_and_never_raises(doc):
+    assert pages._hosted_samples_may_remain(doc, 10) is True
 
 
 def test_a_hosted_card_with_two_signing_keys_still_says_it_includes_samples(tmp_path):
