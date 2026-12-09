@@ -3,6 +3,7 @@
 tied to a key by Maya's own deal record (Sherlock2): a card signed by another key, or with no deal, gets no name."""
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import html
 import json
@@ -291,6 +292,58 @@ def test_a_hosted_sellers_opened_page_says_it_includes_sample_deals_and_shows_no
     assert "Outcome counts not shown: this history includes sample deals." in text, text
     assert re.search(r"10 sample deals", text) and "not counted above" not in text
     assert "Deals counted" not in text and "11 deals" not in text and "Disputes received" not in text
+
+
+# -- #1056: the chat shows no outcome total of a hosted card exactly when its page shows none --------------
+
+def hosted_read(**kw):
+    import flow
+    doc = hosted_input(**kw)
+    sh = doc["extensions"]["x-standard-history/v0"]
+    card = doc["disclosures"][doc["records"][0]["capsule_id"]]["agent_input"]
+    return flow.CardRead(card, "a", sh["as_of"]["anchor_time"], SAMPLE_KEY, "VALID", "pass", CARD.parent / "no-such-file",
+                         sh["as_of"], True)
+
+
+def own_zone(monkeypatch):
+    import dnsaid
+    import link
+    monkeypatch.setenv(dnsaid.ENV_SELLERS, "hosted")
+    monkeypatch.delenv(dnsaid.ENV_DOMAIN, raising=False)
+    monkeypatch.setattr(link, "hosted", lambda me, seller: True)
+
+
+@pytest.mark.parametrize("kw, held", [
+    ({}, True),
+    (times("2026-12-03T06:52:00Z", "2027-03-03T06:52:00Z"), True),
+    (times("2026-12-03T06:52:00Z", "2027-03-03T06:52:01Z"), False),
+    ({"card": {"window": {}}}, False),
+], ids=["the real card", "the window's first instant", "a second past the window", "no window"])
+def test_the_chat_and_the_page_agree_on_a_hosted_cards_samples(monkeypatch, tmp_path, kw, held):
+    own_zone(monkeypatch)
+    assert pages.hosted_chat_samples(hosted_read(**kw), "kestrel") == ((10, None) if held else None)
+    assert ("sample" in hosted_view(tmp_path, **kw)) is held
+
+
+@pytest.mark.parametrize("change", [{"verdict": "INVALID"}, {"one_key": False}], ids=["not valid", "two signing keys"])
+def test_the_chat_counts_no_samples_of_a_hosted_card_the_page_would_not(monkeypatch, change):
+    own_zone(monkeypatch)
+    assert pages.hosted_chat_samples(dataclasses.replace(hosted_read(), **change), "kestrel") is None
+
+
+def test_another_deployments_seller_has_no_sample_count(monkeypatch):
+    import dnsaid
+    own_zone(monkeypatch)
+    monkeypatch.setenv(dnsaid.ENV_DOMAIN, "example.org")
+    assert pages.hosted_chat_samples(hosted_read(), "kestrel") is None
+
+
+def test_a_hosted_card_line_with_samples_says_no_total_and_no_note_on_other_deals():
+    line = screens.card_line(hosted_read().card, samples=(10, None))
+    assert line.startswith("Outcome counts not shown: this history includes the operator's 10 sample deals.")
+    assert "11 deals" not in line
+    signed = screens.signed_line("Kestrel Print", "kestrel", True, hosted=True, own_deal=True, counted=True)
+    assert signed.endswith("These are the seller's own counts.")
 
 
 # -- #813: before any deal, the name from the seller's ARD listing -----------------------------------------

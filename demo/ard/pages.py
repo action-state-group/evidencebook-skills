@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Callable
 
 import party as pt
-from cast import HELD_FROM, SAMPLE_DEALS, label as seller_label
+from cast import BUYER, HELD_FROM, SAMPLE_DEALS, label as seller_label
 
 HERE = Path(__file__).resolve().parent
 VIEWER = "capsule-viewer-0.32.0"
@@ -767,6 +767,27 @@ def _samples_in_window(card, as_of: dict, n: int) -> bool:
         return True
     start = end.replace(year=year, month=month + 1, day=min(end.day, calendar.monthrange(year, month + 1)[1]))
     return start <= began
+
+
+def own_hosted_samples(key: str) -> int | None:
+    """The sample count of one of this demo's own hosted sellers, or None. Their zone is ``dnsaid.DOMAIN``; a zone
+    ``ARD_DNSAID_DOMAIN`` names is another deployment, whose history this demo did not make. Whether a card still counts
+    them is :func:`_samples_in_window`'s answer."""
+    import dnsaid
+    import link
+
+    own = dnsaid.sellers() == "hosted" and dnsaid.domain().lower().rstrip(".") == dnsaid.DOMAIN and link.hosted(BUYER, key)
+    return SAMPLE_DEALS.get(key) if own else None
+
+
+def hosted_chat_samples(read, key: str) -> tuple[int, None] | None:
+    """screens.card_line's ``samples`` for a hosted seller's card the chat read, under the received card page's own tests,
+    so the chat shows no outcome total exactly when the page shows none (Sherlock2, evidencebook-skills#1056). Read from
+    what ``flow.fetch_card`` verified and parsed, never from the file again."""
+    n = own_hosted_samples(key)
+    if not n or read is None or read.verdict != "VALID" or not read.one_key or not _samples_in_window(read.card, read.as_of, n):
+        return None
+    return n, None
 
 
 def real_counts(card: dict, anchor_time, n: int, held_from: float) -> dict | None:

@@ -483,10 +483,11 @@ def signed_line(name: str, seller: str, witness_checked: bool = False, hosted: b
     """Who signed the card, and its time-stamp when its receipt verified (``witness_checked``); a hosted seller's line also says
     whose the other counted deals are (``hosted``), Maya's included once she has a deal with this seller (``own_deal``,
     :func:`buyer.has_deal_with`). ``counted``: the card line above already names the sample deals (card_line's ``samples``),
-    so the sample note is not said again (PR 825's hand run, P3 2). ``listed``: :func:`card_signer`'s, which also says the
+    so neither the sample note (PR 825's hand run, P3 2) nor, for a hosted seller whose totals are not shown, the note on
+    the other deals counted is said (#1056). ``listed``: :func:`card_signer`'s, which also says the
     name is not checked."""
     note = f"{sample_note(seller)} {HOSTED_CARD_NOTE_OWN if own_deal else HOSTED_CARD_NOTE}" if hosted else sample_note(seller)
-    if counted and not hosted:
+    if counted:
         note = ""
     who = card_signer(name, listed)
     signed = f"Signed by {who}{',' if listed else ''} and {WITNESS_LINE}" if witness_checked else f"Signed by {stop(who)}"
