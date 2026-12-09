@@ -66,9 +66,13 @@ jobs:
           set -euo pipefail
           . scripts/latest_release.sh
           resolve_latest_capsulectl
-          resolve_latest_engine
+          # the engine is the linux-amd64 asset of that release (Cloud Run runs amd64): its name and its digest in the release's SHA256SUMS
+          asset="capsule-engine-$CAPSULECTL_VERSION-linux-amd64"
+          digest=$(curl -fsSL "$ORG/evidencebook/releases/download/capsulectl/$CAPSULECTL_VERSION/SHA256SUMS" \
+            | awk -v f="$asset" '$2 == f && $1 ~ /^[0-9a-f]+$/ && length($1) == 64 {print $1}')
+          [ -n "$digest" ] || { echo "the capsulectl $CAPSULECTL_VERSION release lists no $asset: nothing is approved"; exit 1; }
           record=$(printf '%s\n' "evidencebook-skills: $SHA" "capsulectl: $CAPSULECTL_VERSION" "capsule-cli: $CAPSULE_CLI_COMMIT" \
-            "evidencebook: $EVIDENCEBOOK_COMMIT" "capsule-engine: $CAPSULE_ENGINE_TAG $CAPSULE_ENGINE_COMMIT")
+            "evidencebook: $EVIDENCEBOOK_COMMIT" "capsule-engine: $asset $digest")
           printf '%s\n' "record<<END_OF_RECORD" "$record" "END_OF_RECORD" >> "$GITHUB_OUTPUT"
           printf '%s\n' "The image must contain exactly this, or nothing is deployed:" '```' "$record" '```' | tee -a "$GITHUB_STEP_SUMMARY"
   deploy:
