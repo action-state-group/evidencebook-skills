@@ -45,8 +45,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -p 'test_*.py'
+      - run: pip install -r requirements.txt pytest pytest-xdist
+      # The unittest suite on four processes (evidencebook-skills#1072): pytest collects, runs and skips the same tests
+      # `unittest discover` does, compared test by test. loadscope keeps a class's tests on one worker.
+      - run: python -m pytest -q -rs -n 4 --dist loadscope tests
       - run: python demo/backfill/test_provenance_builder.py
 
   hosted-unit:
@@ -241,8 +243,8 @@ jobs:
     # The eu-ai-act-obligations report path end to end (tests/fresh_env_obligations.sh): tau2 conversations
     # spread over the last ended month go into case books, run_case_set.py judges that month's cases with the
     # mock judge into one Result and page, and headless Chrome shows its finding rows; both cron skills and
-    # report.sh's judged path end to end on case books (tests/fresh_env.sh, tests/fresh_env_outcomes.sh, #833); then
-    # demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh --main). capsulectl and capsulectl-book
+    # report.sh's judged path end to end on case books (tests/fresh_env.sh, tests/fresh_env_outcomes.sh, #833); and,
+    # beside those three (#1072), demo/quickstart/RUNBOOK.md as written (tests/quickstart_guide.sh --main). capsulectl and capsulectl-book
     # are built from capsule-cli's and evidencebook's current main (evidencebook-skills#513), so a change to the
     # case-book format shows here first; the guide's own build also takes capsule-viewer's main (#1007).
     runs-on: ubuntu-latest
@@ -279,31 +281,73 @@ jobs:
           chmod 755 "$RUNNER_TEMP/plugins"
           (cd .deps/capsule-cli && go build -o "$RUNNER_TEMP/bin/capsulectl" ./cmd/capsulectl)
           (cd .deps/evidencebook/capsulectl && go build -o "$RUNNER_TEMP/plugins/capsulectl-book" ./cmd/capsulectl-book)
-      - name: the eu-ai-act-obligations report, seeded, closed, built and drawn
-        run: |
-          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
-            bash tests/fresh_env_obligations.sh
-      - name: both cron skills on case books (daily judge and Close, weekly blind sample and calibration)
-        run: |
-          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
-            bash tests/fresh_env.sh
-      - name: rubric v3.2 at 50 cases, the airline pack's paths and report.sh's judged path, on case books
-        run: |
-          CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" \
-            bash tests/fresh_env_outcomes.sh
       - uses: actions/setup-node@v4
         with:
           node-version: "22"  # capsule-viewer's ts/ needs Node 20 or later, when its page runtime is behind
-      # The guide on the runbook's own set-up with --main (evidencebook-skills#1007), which builds capsulectl and the book
+      # The four scripts each take their own mktemp folder, HOME and virtualenv, so the guide runs beside the other three
+      # (evidencebook-skills#1072): one after another they were the slowest job. Every exit status is kept, and the guide's
+      # log is printed after the others'.
+      # The guide is on the runbook's own set-up with --main (evidencebook-skills#1007), which builds capsulectl and the book
       # plugin from current main, capsule-viewer's included, in the guide's own HOME; the commits are in the log. The pages
       # must carry the current design. The set-up takes the commit this job checked out (on a pull request its merge with
       # main, so a branch older than --main is not failed), fetched from GitHub as a person's set-up fetches it.
-      - name: the outcome report guide as written, both packs, on a setup.sh --main set-up
+      # The other three: the eu-ai-act-obligations report, seeded, closed, built and drawn; both cron skills on case books
+      # (daily judge and Close, weekly blind sample and calibration); rubric v3.2 at 50 cases, the airline pack's paths and
+      # report.sh's judged path.
+      - name: the obligations report, the cron skills, rubric v3.2 and the outcome report guide, side by side
         env:
-          GH_TOKEN: ${{ github.token }}
+          GUIDE_GH_TOKEN: ${{ github.token }}
           QUICKSTART_REF: ${{ github.sha }}
           QUICKSTART_REPO_URL: https://github.com/${{ github.repository }}
-        run: bash tests/quickstart_guide.sh --main
+        run: |
+          the_guide() {
+            local token=$GUIDE_GH_TOKEN rc=0
+            unset GUIDE_GH_TOKEN  # nothing the guide starts inherits the token under this name
+            GH_TOKEN=$token bash tests/quickstart_guide.sh --main || rc=$?
+            echo "tests/quickstart_guide.sh --main took $SECONDS s"
+            return "$rc"
+          }
+          the_others() {
+            unset GUIDE_GH_TOKEN
+            export CAPSULECTL="$RUNNER_TEMP/bin/capsulectl" CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins"
+            local script started failed=()
+            for script in fresh_env_obligations fresh_env fresh_env_outcomes; do
+              echo "::group::tests/$script.sh"
+              started=$SECONDS
+              bash "tests/$script.sh" || failed+=("tests/$script.sh")
+              echo "::endgroup::"
+              echo "tests/$script.sh took $((SECONDS - started)) s"
+            done
+            if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; return 1; fi
+          }
+          # Each side gets its own process group and the step only waits, so a cancelled step ends both at once and
+          # each script's own cleanup runs.
+          set -m
+          the_guide >"$RUNNER_TEMP/guide.out" 2>&1 &
+          guide=$!
+          the_others &
+          others=$!
+          set +m
+          stop_both() {  # waits, at most 5 s, for each group's own cleanup: the scripts are grandchildren, which wait misses
+            kill -TERM -- "-$guide" "-$others" 2>/dev/null || true
+            wait
+            for _ in {1..50}; do
+              kill -0 -- "-$guide" 2>/dev/null || kill -0 -- "-$others" 2>/dev/null || break
+              sleep 0.1
+            done
+            kill -KILL -- "-$guide" "-$others" 2>/dev/null || true  # a cleanup past the grace period
+          }
+          trap stop_both EXIT
+          trap 'exit 130' INT TERM
+          rc=0
+          wait "$others" || rc=1
+          wait "$guide" || { rc=1; echo "::error::failed: tests/quickstart_guide.sh --main"; }
+          trap - EXIT
+          echo "::group::tests/quickstart_guide.sh --main"
+          cat "$RUNNER_TEMP/guide.out"
+          echo "::endgroup::"
+          tail -n 1 "$RUNNER_TEMP/guide.out"
+          exit "$rc"
 
   terms-studio-v1:
     # The Terms Pack Studio on a real x-deal-v1 store (#958): evidencebook's studio-replay-v1.sh seeds ten trades, then the
