@@ -242,8 +242,29 @@ class SetUp(unittest.TestCase):
 
     def test_python_older_than_3_10_stops_before_anything_is_done(self):
         (self.t / "old-python").write_text("")
-        self.assert_stopped(self.run_setup(), "older than 3.10")
+        run = self.run_setup()
+        self.assert_stopped(run, "older than 3.10")
+        # the message names the retry (#1075): a newer Python's folder first on PATH, the Homebrew form written out
+        self.assertIn('brew install python@3.12', run.stderr)
+        self.assertIn('PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH" /bin/bash ' + str(SETUP), run.stderr)
         self.assertFalse(self.checkout.exists())
+
+    def test_the_retry_the_python_message_names_makes_the_environment_with_the_newer_python(self):
+        (self.t / "old-python").write_text("")
+        self.assert_stopped(self.run_setup(), "older than 3.10")
+        # what `brew --prefix python@3.12`/libexec/bin holds: a python3 that is 3.10 or later
+        brew = self.t / "brew-python" / "libexec" / "bin"
+        brew.mkdir(parents=True)
+        newer = (self.bin / "python3").read_text().replace(f'[ ! -f "{self.t}/old-python" ]', "true")
+        write_exe(brew / "python3", newer)
+        # `brew --prefix python@3.12` prints the prefix; the retry line is run as the message gives it
+        write_exe(self.bin / "brew", f'[ "$1 $2" = "--prefix python@3.12" ] && echo "{self.t}/brew-python"')
+        run = subprocess.run(
+            ["/bin/bash", "-c", f'PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH" /bin/bash {SETUP}'],
+            env={"PATH": str(self.bin), "HOME": str(self.home), "QUICKSTART_REPO_URL": str(self.origin)},
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertTrue((self.checkout / ".venv" / "bin" / "python").exists())
 
     def test_an_ssh_clone_of_this_repository_is_accepted(self):
         url = "https://github.com/action-state-group/evidencebook-skills"
