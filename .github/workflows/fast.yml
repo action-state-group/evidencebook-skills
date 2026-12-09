@@ -284,6 +284,7 @@ jobs:
           path: .deps/capsule-viewer
           persist-credentials: false
       - uses: actions/setup-go@v5
+        id: go
         with:
           go-version-file: .deps/evidencebook/capsulectl/go.mod
           cache: false
@@ -296,7 +297,7 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: guide-go-${{ runner.os }}-${{ hashFiles('.deps/evidencebook/capsulectl/go.sum', '.deps/capsule-cli/go.sum', '.deps/capsule-viewer/go/go.sum') }}
+          key: guide-go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('.deps/evidencebook/capsulectl/go.sum', '.deps/capsule-cli/go.sum', '.deps/capsule-viewer/go/go.sum') }}
           restore-keys: guide-go-${{ runner.os }}-
       - uses: actions/setup-python@v5
         with:
