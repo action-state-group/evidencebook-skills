@@ -46,6 +46,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest pytest-xdist
+      - name: install the pinned shellcheck
+        run: bash .github/scripts/use-shellcheck.sh
+      - name: the shellcheck the tests call
+        run: bash .github/scripts/use-shellcheck.sh --check
       # The unittest suite on four processes (evidencebook-skills#1072): pytest collects, runs and skips the same tests
       # `unittest discover` does, compared test by test. loadscope keeps a class's tests on one worker.
       - run: python -m pytest -q -rs -n 4 --dist loadscope tests
