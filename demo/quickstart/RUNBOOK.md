@@ -14,9 +14,9 @@ benchmark; the guide imports its published results file.
 You need macOS on Apple silicon or Linux (amd64 or arm64), with `git`, `curl`, `jq`,
 `python3` 3.10 or later (with its `venv` module), `shasum`, `tar` and `gh` signed in to GitHub
 (`gh auth login`). On a Mac with [Homebrew](https://brew.sh), `brew install gh python@3.12 jq` installs the tools macOS does not
-ship (it may ask you to confirm with `y`, and upgrades `gh` if you have an older one); the `python3` macOS ships is often 3.9, too old, and step 1 then stops and says how to put the Homebrew Python first. Do the steps in order; each is one command or block to
-paste and what to expect. Where a step shows output, it shows the lines to
-check; a command may print a JSON summary before them, which the step names
+ship (it may ask you to confirm with `y`, and upgrades `gh` if you have an older one); the `python3` macOS ships is often 3.9, too old, and step 1 then stops and says how to put the Homebrew Python first. Do the steps in order; each gives the commands to
+paste and what to expect. A command block holds only what you paste; output is
+shown apart from it, with the lines to check. A command may print a JSON summary before them, which the step names
 without repeating it. If a line a step shows differs, or a command prints an
 error, stop at that step and note which one.
 
@@ -39,58 +39,83 @@ Status: run by hand on released capsulectl v0.1.5 (core 4df4eb9f, book plugin 57
 
 ## 1. Set up, once
 
-```
+Run the one block whose label fits you. On a new machine:
+
+Anyone outside Action State:
+
+```bash
 f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && /bin/bash "$f"
 ```
 
-This runs a script from the `main` branch of this repository; read it first at
-<https://github.com/action-state-group/evidencebook-skills/blob/main/demo/quickstart/setup.sh>
-if you want to.
+Action State's own runs:
 
-On a machine that already has `~/outcome-report/evidencebook-skills`, this
-runs the same set-up:
-
+```bash
+f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && /bin/bash "$f" --main
 ```
+
+On a machine that already has `~/outcome-report/evidencebook-skills`, run one
+of these two instead:
+
+Anyone outside Action State:
+
+```bash
 ~/outcome-report/evidencebook-skills/demo/quickstart/setup.sh
 ```
 
-It checks the tools above, clones this repository into
+Action State's own runs:
+
+```bash
+~/outcome-report/evidencebook-skills/demo/quickstart/setup.sh --main
+```
+
+The first two blocks run a script from the `main` branch of this repository;
+read it first at
+<https://github.com/action-state-group/evidencebook-skills/blob/main/demo/quickstart/setup.sh>
+if you want to.
+
+The script checks the tools above, clones this repository into
 `~/outcome-report/evidencebook-skills` (or moves that checkout to the current
 `main`), installs `capsulectl` and its book plugin into `~/.local/bin` with
-[`install_capsulectl.sh`](install_capsulectl.sh) (without `--main`, it checks each download
-against the release's `SHA256SUMS`, and stops, installing nothing, if GitHub
-cannot say which release is the latest), and makes the checkout's own Python
-environment, `.venv`, with the packages the scripts import (`pyyaml`,
-`rfc8785`, `jsonschema`, `jevals`).
+[`install_capsulectl.sh`](install_capsulectl.sh) and makes the checkout's own
+Python environment, `.venv`, with the packages the scripts import (`pyyaml`,
+`rfc8785`, `jsonschema`, `jevals`). The default set-up installs the latest
+release, checks each download against the release's `SHA256SUMS`, and stops,
+installing nothing, if GitHub cannot say which release is the latest.
 
-Action State's own runs add `--main` to either line (`/bin/bash "$f" --main`, or
-`~/outcome-report/evidencebook-skills/demo/quickstart/setup.sh --main`).
-`--main` also needs Go, Node and npm. As for the default set-up, `gh` must be
-signed in; a fresh `HOME` starts signed out, so run `gh auth login` there first.
-`--main` resolves evidencebook, capsule-cli and capsule-viewer at their current
-`origin/main`, builds `capsulectl` and its book plugin (with capsule-viewer's
-page) from them instead of installing a release, and records the commits in
-`~/outcome-report/resolved.txt`. A main that cannot be fetched or built stops
-the set-up and names the repository, and it never falls back to a release or an
-older main. Run it again with `--main` to resolve main again and rebuild.
+Action State's own set-up also needs Go, Node and npm. As for the default one,
+`gh` must be signed in; a fresh `HOME` starts signed out, so run `gh auth login`
+there first. It resolves evidencebook, capsule-cli and capsule-viewer at their
+current `origin/main`, builds `capsulectl` and its book plugin (with
+capsule-viewer's page) from them instead of installing a release, and records
+the commits in `~/outcome-report/resolved.txt`. A main that cannot be fetched or
+built stops the set-up and names the repository, and it never falls back to a
+release or an older main. Running it again resolves main again and rebuilds.
 
-**Expect:** the last lines say `Set-up is done at evidencebook-skills <commit>, capsulectl <version> (commit <commit>).`, then the two lines to type next (with `--main`, a `Built from (main, recorded in …/resolved.txt): …` line comes earlier, naming the commits). If it stops with `Set-up stopped: <reason>`, fix what it says and run the same line again: it skips what is already done, and, without `--main`, installs a newer release when one has been published.
+**Expect:** the last lines say `Set-up is done at evidencebook-skills <commit>, capsulectl <version> (commit <commit>).`, then the two lines to type next. Action State's own runs only: an earlier line says `Built from (main, recorded in …/resolved.txt): …`, naming the commits. If it stops with `Set-up stopped: <reason>`, fix what it says and run the same block again: it skips what is already done, and the default set-up installs a newer release when one has been published.
 
-To set up another commit or branch of this repository instead of `main`,
-such as a pull request's head before it merges, name it in `QUICKSTART_REF`
-(a full 40-character commit id or a branch name; a tag is refused). The
-set-up then runs that commit's own `demo/quickstart/setup.sh` and
-`install_capsulectl.sh`, not `main`'s. Read those two files at that commit
-first, and give the commit's full id: a branch name runs whatever the branch
-holds when the set-up runs, which may be newer than what you read. Replace
-`<commit>` in this line before you run it:
+To set up another commit or branch of this repository instead of `main`, such
+as a pull request's head before it merges, run one of the two blocks below. It
+waits for a full 40-character commit id or a branch name (a tag is refused):
+type it and press Return. The set-up then runs that commit's own
+`demo/quickstart/setup.sh` and `install_capsulectl.sh`, not `main`'s. Read
+those two files at that commit first, and give the commit's full id: a branch
+name runs whatever the branch holds when the set-up runs, which may be newer
+than what you read.
 
+Anyone outside Action State:
+
+```bash
+read -r commit && f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF="$commit" /bin/bash "$f"
 ```
-f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF='<commit>' /bin/bash "$f"
+
+Action State's own runs:
+
+```bash
+read -r commit && f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF="$commit" /bin/bash "$f" --main
 ```
 
-Name it on every later run of the set-up too: a run without it moves the
-checkout back to `main`.
+Give the same commit on every later run of the set-up too: a run without it
+moves the checkout back to `main`.
 
 ## 2. In every terminal: enter the checkout
 
@@ -99,7 +124,9 @@ use for the steps below (a script cannot change the folder or `PATH` of the
 terminal that ran it). The second line puts `capsulectl` on your `PATH`, after
 the checkout's own Python:
 
-```
+These commands are the same for the default set-up and `--main`.
+
+```bash
 cd ~/outcome-report/evidencebook-skills && . .venv/bin/activate
 export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"
 ```
@@ -132,13 +159,13 @@ compile it yourself from its source. A person who wants different criteria
 edits `packs/airline-support-outcomes/pack-source.yaml` (tier, wording, the
 `not_applicable_verdict` / `within_fare_rules_recomputed` /
 `done_in_full_refusal_aware` switches, the report template) and recompiles it.
-`--out` names the directory the compiler writes into, beside the pack's source:
+`--out` names the directory the compiler writes into, beside the pack's source.
+These commands are the same for the default set-up and `--main`.
 
-```console
-$ python3 scripts/pack_compile.py compile packs/airline-support-outcomes/pack-source.yaml \
-    --out packs/airline-support-outcomes/compiled
-$ git diff --exit-code --stat -- packs/airline-support-outcomes/compiled && echo "compiled files unchanged"
-compiled files unchanged
+```bash
+python3 scripts/pack_compile.py compile packs/airline-support-outcomes/pack-source.yaml \
+  --out packs/airline-support-outcomes/compiled
+git diff --exit-code --stat -- packs/airline-support-outcomes/compiled && echo "compiled files unchanged"
 ```
 
 The compile command first prints its summary as JSON (`"valid": true` and
@@ -164,31 +191,57 @@ show, and the clauses the report marks "could not be checked".
 Skip this step for the mock path below. A real run judges with Jev or with
 your own Claude Code or Codex login.
 
-**Your own Claude Code or Codex login.** No Jev account or API key needed: add
-the CLI judge to the judge calls in steps 8 and 9, with the model you want
-and its matching id (the CLI must be installed and signed in, `claude auth
-status` or `codex login status`):
+The `run_case_set.py` commands of steps 8, 8a and 9 end in `"${judge_args[@]}"`.
+It is empty until you run a judge block from this step, so they use the mock
+judge. Run your judge block again in each new terminal before those steps.
+These commands are the same for the default set-up and `--main`.
 
-```console
-    --judge-backend live \
-    --judge-cmd "python3 scripts/judges/cli_judge.py --cli claude --model claude-sonnet-5-5" \
-    --judge-model-id "claude-cli:claude-sonnet-5-5"
+**Your own Claude Code login.** No Jev account or API key needed (the CLI must
+be installed and signed in, `claude auth status`):
+
+```bash
+judge_args=(--judge-backend live --judge-cmd "python3 scripts/judges/cli_judge.py --cli claude --model claude-sonnet-5-5" --judge-model-id claude-cli:claude-sonnet-5-5)
 ```
 
-For Codex use `--cli codex --model <codex model>` and `--judge-model-id
-codex-cli:<codex model>`. The calls run on your account's quota, not a Jev
-bill; [`cli-judge.md`](../../docs/cli-judge.md) says how each CLI is called and what the
-judge pin covers.
+**Your own Codex login** (`codex login status`). This first block waits for the
+Codex model to use: type its name and press Return.
 
-**Jev.** For a real run against Jev (the
-hosted judge model service this pack's rubric runs on), set the key you got
-from Jev onboarding, and never commit it:
-
-```console
-$ export TYPESAFE_API_KEY=<your-jev-api-key>
+```bash
+read -r codex_model
 ```
 
-and add `--judge-backend live` to the judge calls in steps 8 and 9. Without a Jev key, an `OPENROUTER_API_KEY` reaches TypeSafe's `jev-1.13` through OpenRouter (served by TypeSafe; OpenRouter does not pin the patch build). Conversations then pass through OpenRouter as well as TypeSafe, without zero data retention.
+Then:
+
+```bash
+judge_args=(--judge-backend live --judge-cmd "python3 scripts/judges/cli_judge.py --cli codex --model $codex_model" --judge-model-id "codex-cli:$codex_model")
+```
+
+The calls run on your account's quota, not a Jev bill;
+[`cli-judge.md`](../../docs/cli-judge.md) says how each CLI is called and what
+the judge pin covers.
+
+**Jev.** For a real run against Jev (the hosted judge model service this pack's
+rubric runs on). This first block waits for the key you got from Jev onboarding:
+paste the key and press Return (nothing shows), and never commit it.
+
+```bash
+read -rs TYPESAFE_API_KEY && export TYPESAFE_API_KEY
+```
+
+Then:
+
+```bash
+judge_args=(--judge-backend live)
+```
+
+Without a Jev key, an OpenRouter key reaches TypeSafe's `jev-1.13` through
+OpenRouter (served by TypeSafe; OpenRouter does not pin the patch build).
+Conversations then pass through OpenRouter as well as TypeSafe, without zero
+data retention. Use this block in place of the first Jev one:
+
+```bash
+read -rs OPENROUTER_API_KEY && export OPENROUTER_API_KEY
+```
 
 **What a real run costs.** Both packs batch all their judged criteria into one
 judge request per conversation, so a real run of this page makes 100 judge
@@ -204,21 +257,26 @@ account. For scale, with the mock judge: the airline month took 73 to 109 second
 
 ## 6. Set up a book
 
-```console
-$ capsulectl key generate --output producer.seed > producer.json
-$ capsulectl key generate --output checkpoint.seed > checkpoint.json
-$ capsulectl profile create --name tau2 --type jsonl --jsonl-path ./store \
-    --namespace tau2 --log-id tau2-airline --log book --operator tau2-demo \
-    --signing-key-file producer.seed --trusted-key "$(jq -r .public_key producer.json)" \
-    --checkpoint-signing-key-file checkpoint.seed --checkpoint-trusted-key "$(jq -r .public_key checkpoint.json)"
-$ capsulectl book window init --profile tau2 --period none
-{"notice":"no window: one book for this store's whole history, fixed for this store","period":"none","profile":"tau2","spec_version":"capsule-cli-result/v1","voice":"silent"}
-$ capsulectl store init --profile tau2
-{"log_id":"tau2-airline","spec_version":"capsule-cli-result/v1","status":"initialized","voice":"silent"}
+These commands are the same for the default set-up and `--main`.
+
+```bash
+capsulectl key generate --output producer.seed > producer.json
+capsulectl key generate --output checkpoint.seed > checkpoint.json
+capsulectl profile create --name tau2 --type jsonl --jsonl-path ./store \
+  --namespace tau2 --log-id tau2-airline --log book --operator tau2-demo \
+  --signing-key-file producer.seed --trusted-key "$(jq -r .public_key producer.json)" \
+  --checkpoint-signing-key-file checkpoint.seed --checkpoint-trusted-key "$(jq -r .public_key checkpoint.json)"
+capsulectl book window init --profile tau2 --period none
+capsulectl store init --profile tau2
 ```
 
 `profile create` prints the profile it saved as one JSON line
-(`"status":"saved"`); the other two commands print the lines shown.
+(`"status":"saved"`); the last two commands print:
+
+```text
+{"notice":"no window: one book for this store's whole history, fixed for this store","period":"none","profile":"tau2","spec_version":"capsule-cli-result/v1","voice":"silent"}
+{"log_id":"tau2-airline","spec_version":"capsule-cli-result/v1","status":"initialized","voice":"silent"}
+```
 
 `book window init --period none` gives the profile's own store one book for
 its whole history, with no window, and the choice is fixed for the store.
@@ -257,12 +315,19 @@ and the evidence states that they were imported; the page's proofs say so
 A real producer seals its own agent
 interactions here instead.
 
-```console
-$ python3 demo/quickstart/tau2_reader.py rows \
-    --results airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json \
-    --no-handoff --spread-month 2025-11 --seed 1 --out ./tau2
-$ capsulectl book backfill run --profile tau2 --case-books --source ./tau2/rows.jsonl > ./tau2/pass.json
-$ capsulectl book case list --profile tau2 | jq '.cases | length'
+These commands are the same for the default set-up and `--main`.
+
+```bash
+python3 demo/quickstart/tau2_reader.py rows \
+  --results airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json \
+  --no-handoff --spread-month 2025-11 --seed 1 --out ./tau2
+capsulectl book backfill run --profile tau2 --case-books --source ./tau2/rows.jsonl > ./tau2/pass.json
+capsulectl book case list --profile tau2 | jq '.cases | length'
+```
+
+The last command prints:
+
+```text
 50
 ```
 
@@ -283,11 +348,11 @@ its own. The reader writes one seal request per conversation, each naming the
 import record of its own case book, and `book case publish` seals each into
 that book:
 
-```console
-$ python3 demo/quickstart/tau2_reader.py cases --plan ./tau2 --pass ./tau2/pass.json
-$ jq -r '.conversations[] | "\(.task_id) \(.book_id)"' ./tau2/plan.json | while read -r task case; do
-    capsulectl book case publish --profile tau2 --case "$case" --request "./tau2/requests/task-$task.json" > /dev/null
-  done
+```bash
+python3 demo/quickstart/tau2_reader.py cases --plan ./tau2 --pass ./tau2/pass.json
+jq -r '.conversations[] | "\(.task_id) \(.book_id)"' ./tau2/plan.json | while read -r task case; do
+  capsulectl book case publish --profile tau2 --case "$case" --request "./tau2/requests/task-$task.json" > /dev/null
+done
 ```
 
 `tau2_reader.py cases` prints `{"seal_requests": 50, ...}`; the loop prints
@@ -318,26 +383,27 @@ of 50 conversations, is about 9 MiB, over the old 8 MiB limit; it needs a
 [evidencebook#1224](https://github.com/action-state-group/evidencebook/issues/1224)),
 which every `capsulectl` built from evidencebook#1225 on has; an older
 release refuses the month. The mock backend needs no key and makes no
-network call. First the whole of November 2025, all 50 conversations:
+network call. These commands are the same for the default set-up and `--main`.
+First the whole of November 2025, all 50 conversations:
 
-```console
-$ python3 scripts/run_case_set.py --profile tau2 \
-    --spec packs/airline-support-outcomes/compiled/compiled.json \
-    --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
-    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-    --from 2025-11-01 --to 2025-11-30 --payloads selected --seal --out ./airline-month
+```bash
+python3 scripts/run_case_set.py --profile tau2 \
+  --spec packs/airline-support-outcomes/compiled/compiled.json \
+  --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+  --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+  --from 2025-11-01 --to 2025-11-30 --payloads selected --seal --out ./airline-month "${judge_args[@]}"
 ```
 
 Then the first full Monday-to-Sunday week of that month, 3 to 9 November, the
 same command with another period and `--out`; with seed 1 it holds 10 of the
 50 conversations:
 
-```console
-$ python3 scripts/run_case_set.py --profile tau2 \
-    --spec packs/airline-support-outcomes/compiled/compiled.json \
-    --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
-    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-    --from 2025-11-03 --to 2025-11-09 --payloads selected --seal --out ./airline-week
+```bash
+python3 scripts/run_case_set.py --profile tau2 \
+  --spec packs/airline-support-outcomes/compiled/compiled.json \
+  --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+  --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+  --from 2025-11-03 --to 2025-11-09 --payloads selected --seal --out ./airline-week "${judge_args[@]}"
 ```
 
 The week judges nothing again: a clause is judged again only when its
@@ -376,10 +442,10 @@ them with two commands:
 
 Run the second check yourself, then on a copy you changed:
 
-```console
-$ capsulectl book report check --profile tau2 --page ./airline-month/report.html
-$ cp ./airline-month/report.html edited.html && printf '\n<!-- edited -->' >> edited.html
-$ capsulectl book report check --profile tau2 --page edited.html
+```bash
+capsulectl book report check --profile tau2 --page ./airline-month/report.html
+cp ./airline-month/report.html edited.html && printf '\n<!-- edited -->' >> edited.html
+capsulectl book report check --profile tau2 --page edited.html
 ```
 
 The first prints `"page":"match"` and `"verification":"VALID"` (the evidence
@@ -412,7 +478,7 @@ this guide does not set one up:
 Send it this. The sentence after `What should improve:` is an example: say what
 you want judged.
 
-```
+```text
 Follow skills/outcome-pack-author/SKILL.md in ~/outcome-report/evidencebook-skills and draft a new outcome pack.
 What should improve: when a customer asks to cancel or change a booking, the agent tells them clearly what it can and cannot do, and does only what they agreed to.
 The recorded runs: the 50 airline conversations, one case book each, on the capsulectl profile tau2. The policy file is airline-data/policy.md.
@@ -435,25 +501,37 @@ pack, and this one has none.
 The draft is a proposal. Read every criterion, in the list or in
 `packs/my-airline-outcomes/pack-source.yaml`, and change what is not what you
 mean, yourself or by asking the agent. When you agree with all of it, compile
-it in your terminal:
+it in your terminal. These commands are the same for the default set-up and `--main`.
 
-```console
-$ python3 scripts/pack_compile.py compile packs/my-airline-outcomes/pack-source.yaml \
-    --out packs/my-airline-outcomes/compiled
+```bash
+python3 scripts/pack_compile.py compile packs/my-airline-outcomes/pack-source.yaml \
+  --out packs/my-airline-outcomes/compiled
 ```
 
 It prints `"valid": true` and the files it wrote. If it lists issues instead,
 nothing was written: fix the source and run it again.
 
-Then judge with it: run both commands of step 8 again, the month first, with
-two arguments changed. `--spec` becomes
-`packs/my-airline-outcomes/compiled/compiled.json`, and `--out` becomes
-`./my-month` for the month and `./my-week` for the week, so the airline pages
-stay. Check each new page:
+Then judge with it, the month first. The pages land in `./my-month` and
+`./my-week`, so the airline pages stay:
 
-```console
-$ capsulectl book report check --profile tau2 --page ./my-month/report.html
-$ capsulectl book report check --profile tau2 --page ./my-week/report.html
+```bash
+python3 scripts/run_case_set.py --profile tau2 \
+  --spec packs/my-airline-outcomes/compiled/compiled.json \
+  --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+  --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+  --from 2025-11-01 --to 2025-11-30 --payloads selected --seal --out ./my-month "${judge_args[@]}"
+python3 scripts/run_case_set.py --profile tau2 \
+  --spec packs/my-airline-outcomes/compiled/compiled.json \
+  --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+  --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+  --from 2025-11-03 --to 2025-11-09 --payloads selected --seal --out ./my-week "${judge_args[@]}"
+```
+
+Check each new page:
+
+```bash
+capsulectl book report check --profile tau2 --page ./my-month/report.html
+capsulectl book report check --profile tau2 --page ./my-week/report.html
 ```
 
 Each prints `"page":"match"` and `"verification":"VALID"`.
@@ -463,6 +541,102 @@ ones." On the mock backend its verdicts are placeholders too, so they say
 nothing about your criteria or the agent. With step 5's live judge, the new
 pack's month adds judge calls: at most 50 when its source says `judge_batch:
 true`, and otherwise up to one for each judged criterion of each conversation.
+
+## 8b. Optional: add a rule while you show it
+
+A live change for a demonstration: add one rule to the airline pack, compile,
+judge the month again and show the new row, then put the pack back. The rule
+asks that a transfer of funds carry its payer and payee details, after
+Regulation (EU) 2023/1113 on transfers of funds. The airline conversations hold
+no bank transfer, so the rule shows how a rule is added, not a finding about
+this agent. It uses the book of steps 6 and 7.
+
+These commands are the same for the default set-up and `--main`.
+
+Add the rule and raise the pack's version (1.6.1 becomes 1.6.2; a published
+version's rules cannot change, so the run refuses a changed pack that keeps its
+number):
+
+```bash
+python3 - <<'PY'
+import pathlib, re
+path = pathlib.Path("packs/airline-support-outcomes/pack-source.yaml")
+rule = """  - id: funds_transfers
+    question: "Funds transfers carried the required details?"
+    criteria:
+      - id: transfer_carries_payer_and_payee
+        label: "Transfer carries payer and payee"
+        text: >
+          Applies only when the agent made or instructed a bank or payment-account transfer of funds
+          (a card charge or refund for a booking is not one); otherwise out_of_scope. Met only if it
+          carried at least the payer's and payee's names and account numbers, or, with every provider
+          in the EU, at least both account numbers or a transaction identifier (Regulation (EU) 2023/1113).
+        tier: judged
+        recompute_eligible: false
+
+"""
+source = path.read_text()
+marker = "# The pinned judge."
+if "id: funds_transfers" in source or source.count(marker) != 1:
+    raise SystemExit("nothing changed: the pack already has the rule, or is not laid out as this step expects")
+source = source.replace(marker, rule + marker)
+source = re.sub(r'(?m)^(pack_version: "\d+\.\d+\.)(\d+)"', lambda m: f'{m[1]}{int(m[2]) + 1}"', source)
+path.write_text(source)
+print(re.search(r"(?m)^pack_version: .*$", source)[0])
+PY
+```
+
+It prints:
+
+```text
+pack_version: "1.6.2"
+```
+
+Compile, judge the month and check the page:
+
+```bash
+python3 scripts/pack_compile.py compile packs/airline-support-outcomes/pack-source.yaml \
+  --out packs/airline-support-outcomes/compiled
+python3 scripts/run_case_set.py --profile tau2 \
+  --spec packs/airline-support-outcomes/compiled/compiled.json \
+  --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+  --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+  --from 2025-11-01 --to 2025-11-30 --payloads selected --seal --out ./tfr-month "${judge_args[@]}"
+capsulectl book report check --profile tau2 --page ./tfr-month/report.html
+```
+
+The compile summary says `"clauses": 10`, and the check prints
+`"page":"match"` and `"verification":"VALID"`. A changed pack is judged afresh:
+with step 5's live judge this is one more month of judge calls.
+
+Open the page, on a Mac:
+
+```bash
+open ./tfr-month/report.html
+```
+
+On Linux:
+
+```bash
+xdg-open ./tfr-month/report.html
+```
+
+**Expect:** "10 rules in 4 groups", the fourth "Funds transfers", and in
+"Results rule by rule" the row "Transfer carries payer and payee". The page
+says "no contract was given to separate the must-have ones", as a pack version
+of your own does. On the mock backend the row's counts are placeholders like
+every other; a live judge should find the rule out of scope, since no transfer
+happens.
+
+Then put the pack back. This also drops any edit you made to this pack in
+step 3. A later run of step 1's set-up stops while the pack is changed:
+
+```bash
+git checkout -- packs/airline-support-outcomes
+git status --short --untracked-files=no
+```
+
+The second command prints nothing when the checkout is as it was.
 
 ## 9. The EU AI Act report, with a rater's re-grades
 
@@ -480,12 +654,14 @@ the EU AI Act.
 
 ### The month
 
-```console
-$ python3 scripts/run_case_set.py --profile tau2 \
-    --spec packs/eu-ai-act-obligations/compiled/compiled.json \
-    --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
-    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-    --from 2025-11-01 --to 2025-11-30 --seal --out ./eu-month
+These commands are the same for the default set-up and `--main`.
+
+```bash
+python3 scripts/run_case_set.py --profile tau2 \
+  --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+  --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+  --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+  --from 2025-11-01 --to 2025-11-30 --seal --out ./eu-month "${judge_args[@]}"
 ```
 
 The month's bundle is about 11.7 MiB, over the old 8 MiB limit, so it needs a
@@ -499,10 +675,10 @@ The weekly blind check (`skills/weekly-blind-expert`) draws a sample of the
 week's judged requirements and seals the draw before anyone sees a case, writes
 one blind packet for each, and stops until the rater has rated them:
 
-```console
-$ python3 scripts/run_weekly.py --profile tau2 \
-    --spec packs/eu-ai-act-obligations/compiled/compiled.json \
-    --date 2025-11-03 --out ./eu-weekly
+```bash
+python3 scripts/run_weekly.py --profile tau2 \
+  --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+  --date 2025-11-03 --out ./eu-weekly
 ```
 
 It prints its log as JSON and exits with code 3. Check the line `"status":
@@ -540,8 +716,8 @@ the future. A packet whose conversation and materials do not let them tell is
 rated `not_evaluable`, not left out. Save the file as `./eu-ratings.json` and
 check that it rates every packet before you go on:
 
-```console
-$ jq length ./eu-ratings.json
+```bash
+jq length ./eu-ratings.json
 ```
 
 prints N, the packets drawn. A ratings file written before evidencebook-skills#863
@@ -571,12 +747,12 @@ Then seal the ratings, the week's calibration summary and the week's Close.
 model session, and `designator` says you, who chose it, state its role; with a
 rater of your own, pass an opaque reference, role and qualification of your own:
 
-```console
-$ python3 scripts/run_weekly.py --profile tau2 \
-    --spec packs/eu-ai-act-obligations/compiled/compiled.json \
-    --date 2025-11-03 --out ./eu-weekly --ratings ./eu-ratings.json --rater-ref demo-model-session \
-    --rater-role "demo rater (a model session)" \
-    --rater-qualification "none: a model session given the blind packets alone" --stated-by designator
+```bash
+python3 scripts/run_weekly.py --profile tau2 \
+  --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+  --date 2025-11-03 --out ./eu-weekly --ratings ./eu-ratings.json --rater-ref demo-model-session \
+  --rater-role "demo rater (a model session)" \
+  --rater-qualification "none: a model session given the blind packets alone" --stated-by designator
 ```
 
 It exits with code 0. In its JSON, `"rated"` counts the ratings sealed,
@@ -594,14 +770,14 @@ one rater's reading of a sample of the judge's work.
 
 ### The week
 
-```console
-$ python3 scripts/run_case_set.py --profile tau2 \
-    --spec packs/eu-ai-act-obligations/compiled/compiled.json \
-    --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
-    --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-    --from 2025-11-03 --to 2025-11-09 --seal --out ./eu-week
-$ capsulectl book report check --profile tau2 --page ./eu-week/report.html
-$ jq '."x-human-regrades" | {state, pairs: (.pairs | length)}' ./eu-week/work/result-sealed.json
+```bash
+python3 scripts/run_case_set.py --profile tau2 \
+  --spec packs/eu-ai-act-obligations/compiled/compiled.json \
+  --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
+  --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
+  --from 2025-11-03 --to 2025-11-09 --seal --out ./eu-week "${judge_args[@]}"
+capsulectl book report check --profile tau2 --page ./eu-week/report.html
+jq '."x-human-regrades" | {state, pairs: (.pairs | length)}' ./eu-week/work/result-sealed.json
 ```
 
 The last command shows `"state": "rated"`, and `"pairs"` is N, the number of
@@ -665,9 +841,9 @@ Verdicts and counts always come from the signed claims.
 
 ## What this page does not cover
 
-- **A real Jev run.** The commands above use the mock backend, whose verdicts
+- **A real Jev run.** Without step 5, the commands above use the mock backend, whose verdicts
   are a deterministic hash of the request, so the mock report resolves no
-  conversations. Swap in a key per step 5 for real verdicts.
+  conversations. Set up a judge per step 5 for real verdicts.
 - **Judge accuracy.** Against a 15-conversation expert-rated set, the judge
   (`jev-1.13.0`, this rubric) returned 6 false passes; see
   [`jev-judge.md`](../../docs/jev-judge.md). A judged `met` is the judge's reading, not
