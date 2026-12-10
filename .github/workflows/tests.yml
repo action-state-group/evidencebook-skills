@@ -17,7 +17,7 @@ on:
     # Both jobs' inputs: this file, the demos, the repository code and data they
     # read (the skills, the pack compiler and packs, the scripts, their schemas,
     # vocabulary, wording and contracts) and the requirements manifest.
-    paths: [".github/workflows/tests.yml", ".github/scripts/report-failure.sh", ".github/scripts/use-node-headers.sh", "requirements.txt", "demo/ard/**", "demo/tau2-live/**", "airline-data/**", "skills/**", "scripts/**", "packs/**", "schemas/**", "vocab/**", "wording/**", "contracts/**"]
+    paths: [".github/workflows/tests.yml", ".github/scripts/report-failure.sh", ".github/scripts/use-node-headers.sh", ".github/scripts/use-shellcheck.sh", "requirements.txt", "demo/ard/**", "demo/tau2-live/**", "airline-data/**", "skills/**", "scripts/**", "packs/**", "schemas/**", "vocab/**", "wording/**", "contracts/**"]
   workflow_dispatch:
     inputs:
       report-hosted:
@@ -164,9 +164,18 @@ jobs:
           test "$got" = "$CAPSULE_ANCHOR_SHA" || { echo "::error::the countersigner installed capsule-anchor $got, not $CAPSULE_ANCHOR_SHA"; exit 1; }
           echo "ARD_COUNTERSIGN_PYTHON=$RUNNER_TEMP/countersigner/bin/python" >> "$GITHUB_ENV"
           echo "- countersigner (${{ matrix.witness }} leg): capsule-anchor \`$got\`" >> "$GITHUB_STEP_SUMMARY"
+      # !cancelled(): like the demo's tests, whatever the countersigner did; a failed install or check skips them
+      - name: install the pinned shellcheck
+        id: shellcheck-install
+        if: ${{ matrix.witness == 'local' && !cancelled() }}
+        run: bash .github/scripts/use-shellcheck.sh
+      - name: the shellcheck the tests call
+        id: shellcheck
+        if: ${{ matrix.witness == 'local' && !cancelled() && steps.shellcheck-install.outcome == 'success' }}
+        run: bash .github/scripts/use-shellcheck.sh --check
       - name: the demo's tests
-        # the same in both legs: run once; gated on the build alone, as they need no capsule-anchor
-        if: ${{ matrix.witness == 'local' && !cancelled() && steps.build.outcome == 'success' }}
+        # the same in both legs: run once; gated on the build and the pinned shellcheck, as they need no capsule-anchor
+        if: ${{ matrix.witness == 'local' && !cancelled() && steps.build.outcome == 'success' && steps.shellcheck.outcome == 'success' }}
         run: |
           ARD_EVIDENCEBOOK="$GITHUB_WORKSPACE/.deps/evidencebook" CAPSULE_ENGINE="$RUNNER_TEMP/bin/capsule-engine" \
             CAPSULECTL_DEAL="$RUNNER_TEMP/bin/capsulectl-deal" \
@@ -325,9 +334,6 @@ jobs:
     timeout-minutes: 20
     env:
       ARD_EVIDENCEBOOK: ${{ github.workspace }}/.deps/evidencebook
-      # Pinned, because a new shellcheck release adds checks and would turn every pull request red with no change here
-      # (0.12.0 added SC2337, #1129, #1130). To upgrade, change this and SHELLCHECK_SHA256 below in one pull request.
-      SHELLCHECK_VERSION: "0.12.0"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -346,26 +352,13 @@ jobs:
           go-version-file: .deps/evidencebook/capsulectl/go.mod
           cache: false
       - name: install the pinned shellcheck
-        shell: bash  # -eo pipefail: a failed download or checksum fails the step
-        env:
-          # of shellcheck-v$SHELLCHECK_VERSION.darwin.aarch64.tar.gz; shellcheck publishes no checksum file
-          SHELLCHECK_SHA256: c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307
-        run: |
-          archive="shellcheck-v$SHELLCHECK_VERSION.darwin.aarch64.tar.gz"
-          curl -sSfL --retry 3 -o "$RUNNER_TEMP/$archive" \
-            "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/$archive"
-          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
-          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
+        run: bash .github/scripts/use-shellcheck.sh
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt cryptography "mcp==2.3.0" "dns-aid==0.28.1" pytest pytest-xdist
       - name: the shellcheck the tests call
-        run: |
-          shellcheck --version
-          test "$(command -v shellcheck)" = "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION/shellcheck"
-          shellcheck --version | grep -x "version: $SHELLCHECK_VERSION" >/dev/null
+        run: bash .github/scripts/use-shellcheck.sh --check
       - name: the two Bash 3 classes, a skip failing the job
         run: |
           PYTHONPATH=tests python tests/run_no_skip.py tests.test_report_sh.ReportShJudgedPathBash3 \
