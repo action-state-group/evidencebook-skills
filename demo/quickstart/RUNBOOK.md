@@ -319,7 +319,8 @@ A real producer seals its own agent
 interactions here instead.
 
 These commands are the same for the default set-up and `--main`. Paste the
-whole block: it books the cases, then seals each conversation into its own.
+whole block: it books the cases, then seals each conversation into its case
+book.
 
 ```bash
 python3 demo/quickstart/tau2_reader.py rows \
@@ -340,10 +341,10 @@ It prints the reader's two summaries as JSON, `"conversations": 50` and then
 50
 ```
 
-The `50` counts the case books. `capsulectl book backfill run` makes them with
-import records only (which tools were called, as digests); the loop's
-`book case publish` seals each conversation itself, which the judge reads, into
-its book. A real producer seals its own agent interactions there instead.
+The `50` counts the case books, not the seals: a `publish` error prints above
+it. `capsulectl book backfill run` makes the books with import records only
+(which tools were called, as digests); the loop's `book case publish` then seals
+the conversation itself (what the judge reads) into its case book.
 
 The shipped file recorded all 50 conversations on one day. `--spread-month
 2025-11 --seed 1` gives each day of November 2025 (an ended month) a random 0 to
