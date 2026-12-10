@@ -318,25 +318,32 @@ and the evidence states that they were imported; the page's proofs say so
 A real producer seals its own agent
 interactions here instead.
 
-These commands are the same for the default set-up and `--main`.
+These commands are the same for the default set-up and `--main`. Paste the
+whole block: it books the cases, then seals each conversation into its own.
 
 ```bash
 python3 demo/quickstart/tau2_reader.py rows \
   --results airline-data/claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json \
-  --no-handoff --spread-month 2025-11 --seed 1 --out ./tau2
-capsulectl book backfill run --profile tau2 --case-books --source ./tau2/rows.jsonl > ./tau2/pass.json
+  --no-handoff --spread-month 2025-11 --seed 1 --out ./tau2 &&
+capsulectl book backfill run --profile tau2 --case-books --source ./tau2/rows.jsonl > ./tau2/pass.json &&
+python3 demo/quickstart/tau2_reader.py cases --plan ./tau2 --pass ./tau2/pass.json &&
+jq -r '.conversations[] | "\(.task_id) \(.book_id)"' ./tau2/plan.json | while read -r task case; do
+  capsulectl book case publish --profile tau2 --case "$case" --request "./tau2/requests/task-$task.json" > /dev/null
+done &&
 capsulectl book case list --profile tau2 | jq '.cases | length'
 ```
 
-The last command prints:
+It prints the reader's two summaries as JSON, `"conversations": 50` and then
+`"seal_requests": 50`, and ends with:
 
 ```text
 50
 ```
 
-`tau2_reader.py rows` first prints its summary as JSON (`"conversations": 50`
-and the number of rows it wrote); the line to check is the `50` the case list
-counts.
+The `50` counts the case books. `capsulectl book backfill run` makes them with
+import records only (which tools were called, as digests); the loop's
+`book case publish` seals each conversation itself, which the judge reads, into
+its book. A real producer seals its own agent interactions there instead.
 
 The shipped file recorded all 50 conversations on one day. `--spread-month
 2025-11 --seed 1` gives each day of November 2025 (an ended month) a random 0 to
@@ -347,19 +354,7 @@ replay and keeps the original time. The replayed time is the host time the
 backfill records, self-attested.
 
 `--no-handoff` marks no row as a handoff, so the pass retains no Capsule of
-its own. The reader writes one seal request per conversation, each naming the
-import record of its own case book, and `book case publish` seals each into
-that book:
-
-```bash
-python3 demo/quickstart/tau2_reader.py cases --plan ./tau2 --pass ./tau2/pass.json
-jq -r '.conversations[] | "\(.task_id) \(.book_id)"' ./tau2/plan.json | while read -r task case; do
-  capsulectl book case publish --profile tau2 --case "$case" --request "./tau2/requests/task-$task.json" > /dev/null
-done
-```
-
-`tau2_reader.py cases` prints `{"seal_requests": 50, ...}`; the loop prints
-nothing.
+its own.
 
 `book case list` also takes `--person ID`. The listing comes from your own
 copy of the book: the person is stored as a commitment, so a copy given to
