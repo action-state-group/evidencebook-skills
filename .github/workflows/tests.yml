@@ -325,6 +325,9 @@ jobs:
     timeout-minutes: 20
     env:
       ARD_EVIDENCEBOOK: ${{ github.workspace }}/.deps/evidencebook
+      # Pinned, because a new shellcheck release adds checks and would turn every pull request red with no change here
+      # (0.12.0 added SC2337, #1129, #1130). To upgrade, change this and SHELLCHECK_SHA256 below in one pull request.
+      SHELLCHECK_VERSION: "0.12.0"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -342,11 +345,27 @@ jobs:
         with:
           go-version-file: .deps/evidencebook/capsulectl/go.mod
           cache: false
-      - run: command -v shellcheck || brew install shellcheck
+      - name: install the pinned shellcheck
+        shell: bash  # -eo pipefail: a failed download or checksum fails the step
+        env:
+          # of shellcheck-v$SHELLCHECK_VERSION.darwin.aarch64.tar.gz; shellcheck publishes no checksum file
+          SHELLCHECK_SHA256: c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307
+        run: |
+          archive="shellcheck-v$SHELLCHECK_VERSION.darwin.aarch64.tar.gz"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/$archive"
+          echo "$SHELLCHECK_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION" >> "$GITHUB_PATH"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt cryptography "mcp==2.3.0" "dns-aid==0.28.1" pytest pytest-xdist
+      - name: the shellcheck the tests call
+        run: |
+          shellcheck --version
+          test "$(command -v shellcheck)" = "$RUNNER_TEMP/shellcheck-v$SHELLCHECK_VERSION/shellcheck"
+          shellcheck --version | grep -x "version: $SHELLCHECK_VERSION" >/dev/null
       - name: the two Bash 3 classes, a skip failing the job
         run: |
           PYTHONPATH=tests python tests/run_no_skip.py tests.test_report_sh.ReportShJudgedPathBash3 \
