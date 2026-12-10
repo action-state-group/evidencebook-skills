@@ -155,8 +155,10 @@ backend below stands in for it with no key and no network call.
 ## 3. Compile the airline support outcomes pack
 
 The first pack judges what a support conversation achieved: nine criteria in
-three checks (policy compliance, task resolution, grounded communication). You
-compile it yourself from its source. A person who wants different criteria
+three checks (policy compliance, task resolution, grounded communication). Its
+source, `packs/airline-support-outcomes/pack-source.yaml`, is already in the
+checkout, so you do not write it; you compile it. Step 8a shows how to draft a
+new one. A person who wants different criteria
 edits `packs/airline-support-outcomes/pack-source.yaml` (tier, wording, the
 `out_of_scope_verdict` / `within_fare_rules_recomputed` /
 `done_in_full_refusal_aware` switches, the report template) and recompiles it.
