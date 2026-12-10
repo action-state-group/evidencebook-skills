@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import pages
+import wire
 from cast import HELD_FROM
 
 HERE = Path(__file__).resolve().parents[1]
@@ -141,7 +142,8 @@ def test_in_marys_window_a_seller_named_opens_that_sellers_fetched_card_as_a_pag
     out = ds.ard_open_card_page("Alder")
     # the card she fetched and checked, her own deals for the name, and the seed's sample count of a seller seeded here
     # and the listing she fetched it by (#813); not a hosted seller, so its held-from record still splits the counts
-    assert made == [((s.maya, read, "alder", [deal], 15, ("Alder Print Co.", "ab" * 32)), {"hosted": False})]
+    assert [(a, {k: v for k, v in kw.items() if k != "on_drawn"}) for a, kw in made] == [
+        ((s.maya, read, "alder", [deal], 15, ("Alder Print Co.", "ab" * 32)), {"hosted": False})]
     assert out.startswith("Alder Print Co.'s History card page") and out.endswith(f": {page}")
 
 
@@ -155,7 +157,8 @@ def test_a_card_page_on_a_home_whose_seed_did_not_finish_is_given_no_sample_coun
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(pages, "received_card_page", lambda *a, **k: made.append((a, k)) or tmp_path / "p.html")
     ds.ard_open_card_page("alder")
-    assert made == [((s.maya, read, "alder", [], None, None), {"hosted": False})]
+    assert [(a, {k: v for k, v in kw.items() if k != "on_drawn"}) for a, kw in made] == [
+        ((s.maya, read, "alder", [], None, None), {"hosted": False})]
 
 
 @pytest.mark.parametrize("zone, hosted_link, want", [(None, True, 15), ("YZhang.io.", True, 15), ("example.org", True, None),
@@ -179,7 +182,8 @@ def test_only_the_demos_own_hosted_sellers_card_page_is_given_their_sample_count
     monkeypatch.setattr(ds, "session", lambda: s)
     monkeypatch.setattr(pages, "received_card_page", lambda *a, **k: made.append((a, k)) or tmp_path / "p.html")
     ds.ard_open_card_page("alder")
-    assert made == [((maya, read, "alder", [], want, None), {"hosted": want is not None})]
+    assert [(a, {k: v for k, v in kw.items() if k != "on_drawn"}) for a, kw in made] == [
+        ((maya, read, "alder", [], want, None), {"hosted": want is not None})]
 
 
 def test_a_seller_not_yet_fetched_or_not_known_is_refused_with_the_next_step(monkeypatch):
@@ -229,3 +233,31 @@ def test_a_reopened_window_does_not_count_an_offer_withdrawn_unanswered(monkeypa
     monkeypatch.setattr(pages, "received_card_page", lambda *a, **k: made.append(a) or tmp_path / "p.html")
     ds.ard_open_card_page("alder")
     assert made[0][3] == []
+
+
+@pytest.mark.parametrize("seller_deals, opened, says", [
+    ([("alder", "d1")], "2026-12-03T01:46:00Z", True),
+    ([("alder", "d1")], "2026-12-03T01:40:00Z", False),
+    ([("alder", "d2")], "2026-12-03T01:46:00Z", False),
+    ([("kestrel", "d1")], "2026-12-03T01:46:00Z", False)],
+    ids=["older card", "later card", "no agreement file", "a deal with another seller"])
+def test_the_tool_says_when_the_card_was_signed_before_her_deal_with_that_seller(monkeypatch, tmp_path, capsys,
+                                                                                 seller_deals, opened, says):
+    import desktop_server as ds
+    doc = json.loads((Path(__file__).parent / "fixtures" / "kestrel-card-11-deals.json").read_text())
+    key = doc["records"][0]["key_id"]
+    mine = [types.SimpleNamespace(seller=seller, seller_key=key, deal_id=i, me="maya") for seller, i in seller_deals]
+    arrived = wire.path(tmp_path, "maya", "d1", "agree")  # the seller's agreement, at the time it reached her
+    wire.write_atomic(arrived, b"{}")
+    os.utime(arrived, (pages._epoch(opened),) * 2)
+    s = types.SimpleNamespace(home=tmp_path, maya=object(), deals=mine,
+                              evidence={"alder": types.SimpleNamespace(read=object(), listing=None)})
+    monkeypatch.setattr("buyer.agreed_deals", lambda maya, deals: list(deals))
+    monkeypatch.setenv("ARD_HOME", str(tmp_path))
+    monkeypatch.setattr(ds, "ROLE", "maya")
+    monkeypatch.setattr(ds, "session", lambda: s)
+    monkeypatch.setattr(pages, "open_page", lambda p: True)
+    monkeypatch.setattr(pages, "received_card_page", lambda *a, on_drawn, **k: on_drawn(doc) or tmp_path / "p.html")
+    ds._open_card_page("alder")
+    out = capsys.readouterr().out
+    assert ("This page is from before your latest deal with Alder Print Co., so that deal may not be on it yet." in out) is says
