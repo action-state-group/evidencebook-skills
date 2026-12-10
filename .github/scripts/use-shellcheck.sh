@@ -16,10 +16,12 @@ version=0.12.0
 dir="$RUNNER_TEMP/shellcheck-v$version"
 
 if [[ ${1:-} == --check ]]; then
-  shellcheck --version
-  found=$(command -v shellcheck)
+  # the path first: any other binary is refused without being run
+  found=$(command -v shellcheck) || found="not found"
   [[ $found == "$dir/shellcheck" ]] || { echo "::error::shellcheck on PATH is $found, not $dir/shellcheck" >&2; exit 1; }
-  shellcheck --version | grep -x "version: $version" >/dev/null || { echo "::error::$found is not version $version" >&2; exit 1; }
+  printed=$("$found" --version)
+  echo "$printed"
+  grep -Fx "version: $version" <<<"$printed" >/dev/null || { echo "::error::$found is not version $version" >&2; exit 1; }
   exit 0
 fi
 
