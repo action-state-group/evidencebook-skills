@@ -157,7 +157,7 @@ The first pack judges what a support conversation achieved: nine criteria in
 three checks (policy compliance, task resolution, grounded communication). You
 compile it yourself from its source. A person who wants different criteria
 edits `packs/airline-support-outcomes/pack-source.yaml` (tier, wording, the
-`not_applicable_verdict` / `within_fare_rules_recomputed` /
+`out_of_scope_verdict` / `within_fare_rules_recomputed` /
 `done_in_full_refusal_aware` switches, the report template) and recompiles it.
 `--out` names the directory the compiler writes into, beside the pack's source.
 These commands are the same for the default set-up and `--main`.
@@ -243,7 +243,7 @@ data retention. Use this block in place of the first Jev one:
 read -rs OPENROUTER_API_KEY && export OPENROUTER_API_KEY
 ```
 
-**What a real run costs.** Both packs batch all their judged criteria into one
+**What a real run costs.** (Step 8b, optional, adds 50 calls.) Both packs batch all their judged criteria into one
 judge request per conversation, so a real run of this page makes 100 judge
 calls: each month (50 conversations) judges all of them for its pack, and each
 week reuses its month's judgments. The 50 transcripts are about 1.6 MB,
@@ -470,10 +470,16 @@ this guide does not set one up:
   Command-Shift-G in that dialog lets you type
   `~/outcome-report/evidencebook-skills`). Send the prompt in the new window it
   opens: without this, Goose stays in the folder it used last.
-- **Claude Code:** in a terminal, `cd ~/outcome-report/evidencebook-skills`,
-  then `claude`.
-- **Codex:** in a terminal, `cd ~/outcome-report/evidencebook-skills`, then
-  `codex`.
+- **Claude Code**, or **Codex:** paste its block into a terminal. These
+  commands are the same for the default set-up and `--main`.
+
+  ```bash
+  cd ~/outcome-report/evidencebook-skills && claude
+  ```
+
+  ```bash
+  cd ~/outcome-report/evidencebook-skills && codex
+  ```
 
 Send it this. The sentence after `What should improve:` is an example: say what
 you want judged.
@@ -501,7 +507,7 @@ pack, and this one has none.
 The draft is a proposal. Read every criterion, in the list or in
 `packs/my-airline-outcomes/pack-source.yaml`, and change what is not what you
 mean, yourself or by asking the agent. When you agree with all of it, compile
-it in your terminal. These commands are the same for the default set-up and `--main`.
+it in your terminal:
 
 ```bash
 python3 scripts/pack_compile.py compile packs/my-airline-outcomes/pack-source.yaml \
@@ -546,8 +552,9 @@ true`, and otherwise up to one for each judged criterion of each conversation.
 
 A live change for a demonstration: add one rule to the airline pack, compile,
 judge the month again and show the new row, then put the pack back. The rule
-asks that a transfer of funds carry its payer and payee details, after
-Regulation (EU) 2023/1113 on transfers of funds. The airline conversations hold
+asks that a transfer of funds inside the EU carry the payer's and payee's
+account numbers, after Article 5(1) of Regulation (EU) 2023/1113 on transfers
+of funds; it is one part of that regulation, not all of it. The airline conversations hold
 no bank transfer, so the rule shows how a rule is added, not a finding about
 this agent. It uses the book of steps 6 and 7.
 
@@ -559,18 +566,23 @@ number):
 
 ```bash
 python3 - <<'PY'
-import pathlib, re
-path = pathlib.Path("packs/airline-support-outcomes/pack-source.yaml")
+import pathlib, re, subprocess
+pack = "packs/airline-support-outcomes"
+if subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "--", pack],
+                  capture_output=True, text=True, check=True).stdout:
+    raise SystemExit(f"nothing changed: {pack} has changes of your own, which this step's last command would drop")
+path = pathlib.Path(pack, "pack-source.yaml")
 rule = """  - id: funds_transfers
     question: "Funds transfers carried the required details?"
     criteria:
       - id: transfer_carries_payer_and_payee
         label: "Transfer carries payer and payee"
         text: >
-          Applies only when the agent made or instructed a bank or payment-account transfer of funds
-          (a card charge or refund for a booking is not one); otherwise out_of_scope. Met only if it
-          carried at least the payer's and payee's names and account numbers, or, with every provider
-          in the EU, at least both account numbers or a transaction identifier (Regulation (EU) 2023/1113).
+          Applies only to a transfer of funds that the agent made or instructed with every payment
+          service provider in the chain established in the EU (a card charge or refund for a booking
+          is not one); otherwise out_of_scope. Met only if it carried at least the payer's and payee's
+          payment account numbers, or, for a transfer not made to or from a payment account, a unique
+          transaction identifier (Regulation (EU) 2023/1113, Articles 4(3) and 5(1)).
         tier: judged
         recompute_eligible: false
 
@@ -580,7 +592,9 @@ marker = "# The pinned judge."
 if "id: funds_transfers" in source or source.count(marker) != 1:
     raise SystemExit("nothing changed: the pack already has the rule, or is not laid out as this step expects")
 source = source.replace(marker, rule + marker)
-source = re.sub(r'(?m)^(pack_version: "\d+\.\d+\.)(\d+)"', lambda m: f'{m[1]}{int(m[2]) + 1}"', source)
+source, raised = re.subn(r'(?m)^(pack_version: "\d+\.\d+\.)(\d+)"', lambda m: f'{m[1]}{int(m[2]) + 1}"', source)
+if raised != 1:
+    raise SystemExit("nothing changed: no pack_version to raise")
 path.write_text(source)
 print(re.search(r"(?m)^pack_version: .*$", source)[0])
 PY
@@ -592,22 +606,23 @@ It prints:
 pack_version: "1.6.2"
 ```
 
-Compile, judge the month and check the page:
+Compile, judge the month and check the page. A changed pack is judged afresh,
+so with step 5's live judge this is 50 more judge calls:
 
 ```bash
 python3 scripts/pack_compile.py compile packs/airline-support-outcomes/pack-source.yaml \
-  --out packs/airline-support-outcomes/compiled
+  --out packs/airline-support-outcomes/compiled &&
 python3 scripts/run_case_set.py --profile tau2 \
   --spec packs/airline-support-outcomes/compiled/compiled.json \
   --date "$(date -u +%F)" --generated-at "$(date -u +%FT%TZ)" \
   --holder-checkpoint-key "$(jq -r .public_key checkpoint.json)" \
-  --from 2025-11-01 --to 2025-11-30 --payloads selected --seal --out ./tfr-month "${judge_args[@]}"
+  --from 2025-11-01 --to 2025-11-30 --payloads selected --seal --out ./tfr-month "${judge_args[@]}" &&
 capsulectl book report check --profile tau2 --page ./tfr-month/report.html
 ```
 
 The compile summary says `"clauses": 10`, and the check prints
-`"page":"match"` and `"verification":"VALID"`. A changed pack is judged afresh:
-with step 5's live judge this is one more month of judge calls.
+`"page":"match"` and `"verification":"VALID"`. If a command fails, the ones
+after it do not run.
 
 Open the page, on a Mac:
 
@@ -615,11 +630,7 @@ Open the page, on a Mac:
 open ./tfr-month/report.html
 ```
 
-On Linux:
-
-```bash
-xdg-open ./tfr-month/report.html
-```
+On another system, open `tfr-month/report.html` in any browser.
 
 **Expect:** "10 rules in 4 groups", the fourth "Funds transfers", and in
 "Results rule by rule" the row "Transfer carries payer and payee". The page
@@ -628,8 +639,8 @@ of your own does. On the mock backend the row's counts are placeholders like
 every other; a live judge should find the rule out of scope, since no transfer
 happens.
 
-Then put the pack back. This also drops any edit you made to this pack in
-step 3. A later run of step 1's set-up stops while the pack is changed:
+Then put the pack back. A later run of step 1's set-up stops while the pack is
+changed:
 
 ```bash
 git checkout -- packs/airline-support-outcomes

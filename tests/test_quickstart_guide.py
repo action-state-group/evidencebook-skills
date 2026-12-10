@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -42,7 +43,8 @@ MY_PACK = "packs/my-airline-outcomes/compiled/compiled.json"  # step 8a's own pa
 
 def bash_blocks(text=None):
     """The command blocks of the guide: what a reader pastes."""
-    return [b.rstrip("\n") for b in re.findall(r"^```bash\n(.*?)^```$", GUIDE if text is None else text, flags=re.S | re.M)]
+    found = re.findall(r"^([ \t]*)```bash\n(.*?)^\1```$", GUIDE if text is None else text, flags=re.S | re.M)
+    return [textwrap.dedent(b).rstrip("\n") for _, b in found]
 
 
 def guide_runs(spec_is_mine=False):
@@ -243,7 +245,7 @@ class GuideAndScript(unittest.TestCase):
         judged = [c for c in commands if "scripts/run_case_set.py" in c]
         self.assertEqual(len(judged), 7)
         for command in judged:
-            self.assertTrue(command.endswith(' "${judge_args[@]}"'), command)
+            self.assertTrue(command.removesuffix(" &&").endswith(' "${judge_args[@]}"'), command)
         for command in (c for c in commands if "scripts/run_weekly.py" in c):
             self.assertNotIn("judge", command)
 
@@ -275,6 +277,10 @@ class GuideAndScript(unittest.TestCase):
             tree = pathlib.Path(t)
             for name in ("scripts", "contracts", str(pack)):
                 shutil.copytree(ROOT / name, tree / name)
+            for argv in (["init", "-q"], ["add", "."],
+                         ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "t"]):
+                subprocess.run(["git", *argv], cwd=tree, check=True, timeout=60)
+
             def run(*argv):
                 return subprocess.run([sys.executable, *argv], cwd=tree, capture_output=True, text=True, timeout=120)
             before = (tree / pack / "pack-source.yaml").read_text()
@@ -289,8 +295,18 @@ class GuideAndScript(unittest.TestCase):
                           "--snapshot-dir", "snap")
             self.assertEqual(handoff.returncode, 0, handoff.stderr)
             self.assertIsNone(json.loads(handoff.stdout)["sha256"])
-            self.assertNotEqual(run("-c", code).returncode, 0)
+            again = run("-c", code)
+            self.assertNotEqual(again.returncode, 0)
+            self.assertIn("changes of your own", again.stderr)
         self.assertIn("git checkout -- packs/airline-support-outcomes\n", step)
+        # compile, the month and the check, each only if the one before it passed, so a stale page is never checked
+        joined = next(re.sub(r"\\\n\s*", " ", b) for b in bash_blocks(step) if "run_case_set.py" in b)
+        first, month, check = joined.split(" &&\n")
+        self.assertIn(f"pack_compile.py compile {pack}/pack-source.yaml", first)
+        for words in (f"--spec {pack}/compiled/compiled.json", "--from 2025-11-01 --to 2025-11-30",
+                      "--payloads selected --seal --out ./tfr-month"):
+            self.assertIn(words, month)
+        self.assertEqual(check, "capsulectl book report check --profile tau2 --page ./tfr-month/report.html")
 
     def test_the_guide_steps_are_numbered_in_order(self):
         steps = [int(n) for n in re.findall(r"^## (\d+)\. ", GUIDE, flags=re.M)]
