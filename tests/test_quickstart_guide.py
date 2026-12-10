@@ -222,8 +222,8 @@ class GuideAndScript(unittest.TestCase):
             with self.subTest(pair=what):
                 self.assertEqual(main, f"{default} --main")
                 self.assertNotIn("--main", default)
-                self.assertIn(f"Anyone outside Action State:\n\n```bash\n{default}\n```\n\n"
-                              f"Action State's own runs:\n\n```bash\n{main}\n```", step)
+                self.assertIn(f"Latest release (default):\n\n```bash\n{default}\n```\n\n"
+                              f"Built from main (`--main`, needs Go, Node and npm):\n\n```bash\n{main}\n```", step)
         self.assertEqual([b.count("QUICKSTART_REF=") for b in blocks], [0, 0, 0, 0, 1, 1])
 
     def test_a_step_with_one_command_for_both_modes_says_so_before_its_first_block(self):
@@ -254,7 +254,10 @@ class GuideAndScript(unittest.TestCase):
             self.assertNotIn("judge", command)
 
     def test_step_5s_blocks_hand_run_case_set_the_flags_it_reads(self):
-        """Each judge block, then the words a step 8 command receives, in bash and in zsh (a Mac's own shell)."""
+        """Step 2's empty array, each judge block, then every word a step 8 command receives, an empty one included
+        (zsh passes one for an array never set, which run_case_set.py refuses), in bash and in zsh."""
+        start = next(b for b in bash_blocks() if "judge_args=()" in b).splitlines()[-1]
+        self.assertEqual(start, "judge_args=()")
         blocks = [b for b in bash_blocks() if b.startswith("judge_args=")]
         cli = "python3 scripts/judges/cli_judge.py --cli"
         want = [["--judge-backend", "live", "--judge-cmd", f"{cli} claude --model claude-sonnet-5-5",
@@ -266,9 +269,10 @@ class GuideAndScript(unittest.TestCase):
         for shell in filter(None, (shutil.which("bash"), shutil.which("zsh"))):
             for block, words in zip([""] + blocks, [[]] + want):
                 with self.subTest(shell=shell, block=block[:80]):
-                    typed = f'codex_model=m1\n{block}\nprintf "%s\\n" start "${{judge_args[@]}}"\n'
+                    typed = f'codex_model=m1\n{start}\n{block}\ncount() {{ echo $#; printf "%s\\n" "$@"; }}\ncount "${{judge_args[@]}}"\n'
                     run = subprocess.run([shell, "-c", typed], capture_output=True, text=True, check=True, timeout=60)
-                    self.assertEqual([w for w in run.stdout.splitlines()[1:] if w], words)
+                    lines = run.stdout.splitlines()
+                    self.assertEqual((int(lines[0]), [w for w in lines[1:] if w]), (len(words), words))
 
     def test_step_8b_adds_its_rule_to_the_pack_as_it_is_today_and_the_run_accepts_it(self):
         """The rule block, run on a copy of the repository's own pack: it compiles to one more clause under a version
@@ -298,6 +302,8 @@ class GuideAndScript(unittest.TestCase):
                           "--snapshot-dir", "snap")
             self.assertEqual(handoff.returncode, 0, handoff.stderr)
             self.assertIsNone(json.loads(handoff.stdout)["sha256"])
+            # the compile only rewrites files the repository has, so the step's `git checkout` puts all of it back
+            self.assertEqual(git("status", "--porcelain", "--untracked-files=all", "--", str(pack), cwd=tree).count("??"), 0)
             again = run("-c", code)
             self.assertNotEqual(again.returncode, 0)
             self.assertIn("changes of your own", again.stderr)

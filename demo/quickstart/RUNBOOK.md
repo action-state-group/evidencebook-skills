@@ -39,15 +39,15 @@ Status: run by hand on released capsulectl v0.1.5 (core 4df4eb9f, book plugin 57
 
 ## 1. Set up, once
 
-Run the one block whose label fits you. On a new machine:
+Run the one block whose label fits you; Action State's own runs use the `--main` ones. On a new machine:
 
-Anyone outside Action State:
+Latest release (default):
 
 ```bash
 f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && /bin/bash "$f"
 ```
 
-Action State's own runs:
+Built from main (`--main`, needs Go, Node and npm):
 
 ```bash
 f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && /bin/bash "$f" --main
@@ -56,13 +56,13 @@ f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/e
 On a machine that already has `~/outcome-report/evidencebook-skills`, run one
 of these two instead:
 
-Anyone outside Action State:
+Latest release (default):
 
 ```bash
 ~/outcome-report/evidencebook-skills/demo/quickstart/setup.sh
 ```
 
-Action State's own runs:
+Built from main (`--main`, needs Go, Node and npm):
 
 ```bash
 ~/outcome-report/evidencebook-skills/demo/quickstart/setup.sh --main
@@ -82,7 +82,7 @@ Python environment, `.venv`, with the packages the scripts import (`pyyaml`,
 release, checks each download against the release's `SHA256SUMS`, and stops,
 installing nothing, if GitHub cannot say which release is the latest.
 
-Action State's own set-up also needs Go, Node and npm. As for the default one,
+For `--main`, as for the default set-up,
 `gh` must be signed in; a fresh `HOME` starts signed out, so run `gh auth login`
 there first. It resolves evidencebook, capsule-cli and capsule-viewer at their
 current `origin/main`, builds `capsulectl` and its book plugin (with
@@ -91,7 +91,7 @@ the commits in `~/outcome-report/resolved.txt`. A main that cannot be fetched or
 built stops the set-up and names the repository, and it never falls back to a
 release or an older main. Running it again resolves main again and rebuilds.
 
-**Expect:** the last lines say `Set-up is done at evidencebook-skills <commit>, capsulectl <version> (commit <commit>).`, then the two lines to type next. Action State's own runs only: an earlier line says `Built from (main, recorded in …/resolved.txt): …`, naming the commits. If it stops with `Set-up stopped: <reason>`, fix what it says and run the same block again: it skips what is already done, and the default set-up installs a newer release when one has been published.
+**Expect:** the last lines say `Set-up is done at evidencebook-skills <commit>, capsulectl <version> (commit <commit>).`, then the two lines to type next. With `--main` only: an earlier line says `Built from (main, recorded in …/resolved.txt): …`, naming the commits. If it stops with `Set-up stopped: <reason>`, fix what it says and run the same block again: it skips what is already done, and the default set-up installs a newer release when one has been published.
 
 To set up another commit or branch of this repository instead of `main`, such
 as a pull request's head before it merges, run one of the two blocks below. It
@@ -102,16 +102,16 @@ those two files at that commit first, and give the commit's full id: a branch
 name runs whatever the branch holds when the set-up runs, which may be newer
 than what you read.
 
-Anyone outside Action State:
+Latest release (default):
 
 ```bash
-read -r commit && f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF="$commit" /bin/bash "$f"
+printf 'commit: ' && read -r commit && f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF="$commit" /bin/bash "$f"
 ```
 
-Action State's own runs:
+Built from main (`--main`, needs Go, Node and npm):
 
 ```bash
-read -r commit && f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF="$commit" /bin/bash "$f" --main
+printf 'commit: ' && read -r commit && f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/action-state-group/evidencebook-skills/main/demo/quickstart/setup.sh -o "$f" && QUICKSTART_REF="$commit" /bin/bash "$f" --main
 ```
 
 Give the same commit on every later run of the set-up too: a run without it
@@ -119,8 +119,8 @@ moves the checkout back to `main`.
 
 ## 2. In every terminal: enter the checkout
 
-Type the two lines step 1 printed, in this terminal and in every new one you
-use for the steps below (a script cannot change the folder or `PATH` of the
+Paste these into this terminal and into every new one you use for the steps
+below; the first two are the lines step 1 printed (a script cannot change the folder or `PATH` of the
 terminal that ran it). The second line puts `capsulectl` on your `PATH`, after
 the checkout's own Python:
 
@@ -129,6 +129,7 @@ These commands are the same for the default set-up and `--main`.
 ```bash
 cd ~/outcome-report/evidencebook-skills && . .venv/bin/activate
 export PATH="$VIRTUAL_ENV/bin:$HOME/.local/bin:$PATH"
+judge_args=()
 ```
 
 **Expect:** nothing printed. `capsulectl book --help` now lists the book verbs
@@ -192,8 +193,8 @@ Skip this step for the mock path below. A real run judges with Jev or with
 your own Claude Code or Codex login.
 
 The `run_case_set.py` commands of steps 8, 8a and 9 end in `"${judge_args[@]}"`.
-It is empty until you run a judge block from this step, so they use the mock
-judge. Run your judge block again in each new terminal before those steps.
+Step 2 sets it empty, so they use the mock judge until you run a judge block
+from this step. Run your judge block again in each new terminal, after step 2's.
 These commands are the same for the default set-up and `--main`.
 
 **Your own Claude Code login.** No Jev account or API key needed (the CLI must
@@ -207,7 +208,7 @@ judge_args=(--judge-backend live --judge-cmd "python3 scripts/judges/cli_judge.p
 Codex model to use: type its name and press Return.
 
 ```bash
-read -r codex_model
+printf 'Codex model: ' && read -r codex_model
 ```
 
 Then:
@@ -553,8 +554,10 @@ true`, and otherwise up to one for each judged criterion of each conversation.
 A live change for a demonstration: add one rule to the airline pack, compile,
 judge the month again and show the new row, then put the pack back. The rule
 asks that a transfer of funds inside the EU carry the payer's and payee's
-account numbers, after Article 5(1) of Regulation (EU) 2023/1113 on transfers
-of funds; it is one part of that regulation, not all of it. The airline conversations hold
+account numbers. That is what Article 5(1) of Regulation (EU) 2023/1113 on
+transfers of funds requires of the payer's payment service provider (with a
+transaction identifier where there is no payment account), not of an airline or
+its agent; the rule is a demonstration check of one part of it. The airline conversations hold
 no bank transfer, so the rule shows how a rule is added, not a finding about
 this agent. It uses the book of steps 6 and 7.
 
