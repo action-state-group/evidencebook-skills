@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Redeploy the hosted ARD sellers (evidencebook-skills#526, demo/ard/hosted/DESIGN.md "Redeploy workflow"). Started by hand or
-# by hosted-skew.yml's dispatch when the sellers lag the capsulectl release (#1115): no schedule, no push trigger. A run waits for approval in the `hosted-sellers` environment; what the image must contain
-# (the commit and the latest published releases) is resolved and shown before it. It builds the image from the chosen ref (no
+# by hosted-skew.yml's dispatch when the sellers lag the pinned release set (#1115): no schedule, no push trigger. A run waits for approval in the `hosted-sellers` environment; what the image must contain
+# (the commit and the pinned release set) is resolved and shown before it. It builds the image from the chosen ref (no
 # layer cache), pushes it to Artifact Registry, checks the image's build record against the approved one and redeploys
 # services that already exist; the first deploy, the seed jobs and the domain mappings are demo/ard/hosted/DEPLOY.md's, after
 # Steven's go. This file existing is not a go to deploy. Nothing here is a secret: the identity is keyless (Workload Identity
@@ -22,8 +22,8 @@ on:
         required: true
         type: choice
         options: [both, alder, kestrel]
-      # Set only by hosted-skew.yml's automatic dispatch ("skew vX.Y.Z"): it names the release the dispatch answers, so a failed
-      # automatic run is not retried for that release every hour but a newer release still starts a run.
+      # Set only by hosted-skew.yml's automatic dispatch ("skew release-set/vN"): it names the set the dispatch answers, so a failed
+      # automatic run is not retried for that set every hour but a newer pin still starts a run.
       trigger:
         description: Set by the hosted sellers version check, leave empty
         default: ""
@@ -35,9 +35,9 @@ concurrency:
   group: hosted-sellers-deploy
   cancel-in-progress: false
 jobs:
-  # Resolve the ref to one full commit and the releases to their versions and commits BEFORE the approval gate, so the reviewer
+  # Resolve the ref to one full commit and its release set to versions and commits BEFORE the approval gate, so the reviewer
   # approves what this job's summary shows. The deploy job builds exactly that commit even if the branch moves while the run
-  # waits; its build resolves the releases again, and a release published in between fails the run before anything is deployed.
+  # waits; its build reads the same pin from that commit, and an image that differs from the approved record is never deployed.
   resolve:
     if: github.repository == 'action-state-group/evidencebook-skills'
     runs-on: ubuntu-latest
@@ -61,18 +61,22 @@ jobs:
       - id: release
         env:
           SHA: ${{ steps.sha.outputs.sha }}
-        # the five lines of /home/ard/ard-hosted-build, as demo/ard/hosted/install_release.sh writes them
+        # the six lines of /home/ard/ard-hosted-build, as demo/ard/hosted/install_release.sh writes them
         run: |
           set -euo pipefail
-          . scripts/latest_release.sh
-          resolve_latest_capsulectl
-          # the engine is the linux-amd64 asset of that release (Cloud Run runs amd64): its name and its digest in the release's SHA256SUMS
-          asset="capsule-engine-$CAPSULECTL_VERSION-linux-amd64"
-          digest=$(curl -fsSL "$ORG/evidencebook/releases/download/capsulectl/$CAPSULECTL_VERSION/SHA256SUMS" \
-            | awk -v f="$asset" '$2 == f && $1 ~ /^[0-9a-f]+$/ && length($1) == 64 {print $1}')
-          [ -n "$digest" ] || { echo "the capsulectl $CAPSULECTL_VERSION release lists no $asset: nothing is approved"; exit 1; }
-          record=$(printf '%s\n' "evidencebook-skills: $SHA" "capsulectl: $CAPSULECTL_VERSION" "capsule-cli: $CAPSULE_CLI_COMMIT" \
-            "evidencebook: $EVIDENCEBOOK_COMMIT" "capsule-engine: $asset $digest")
+          . demo/ard/release_set.sh
+          rs_pinned "$RUNNER_TEMP/release-set.json"
+          set="$RUNNER_TEMP/release-set.json"
+          tag=$(rs_get "$set" components.capsulectl.tag)
+          v=${tag#capsulectl/}
+          # the engine is the linux-amd64 asset of the set's capsulectl release (Cloud Run runs amd64): its name and its digest
+          asset="capsule-engine-$v-linux-amd64"
+          digest=$(python3 -I -c 'import json,sys
+          print(json.load(open(sys.argv[1]))["components"]["capsulectl"]["assets"][sys.argv[2]])' "$set" "$asset") \
+            || { echo "release set $(rs_pin release_set) lists no $asset: nothing is approved"; exit 1; }
+          record=$(printf '%s\n' "evidencebook-skills: $SHA" "release-set: $(rs_pin release_set) $(rs_pin manifest_sha256)" \
+            "capsulectl: $v" "capsule-cli: $(rs_get "$set" components.capsule-cli.commit)" \
+            "evidencebook: $(rs_get "$set" components.capsulectl.commit)" "capsule-engine: $asset $digest")
           printf '%s\n' "record<<END_OF_RECORD" "$record" "END_OF_RECORD" >> "$GITHUB_OUTPUT"
           printf '%s\n' "The image must contain exactly this, or nothing is deployed:" '```' "$record" '```' | tee -a "$GITHUB_STEP_SUMMARY"
   deploy:
@@ -113,7 +117,7 @@ jobs:
           echo "Deploying $DEMO_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       # Build BEFORE authenticating: the image build must never see the credential file the auth action writes into the
       # workspace (it is also in Dockerfile.dockerignore).
-      - name: "Build the image (no layer cache, it resolves the latest releases)"
+      - name: "Build the image (no layer cache, from the pinned release set)"
         run: |
           set -euo pipefail
           docker build --no-cache --build-arg "DEMO_SHA=$DEMO_SHA" -f demo/ard/hosted/Dockerfile -t "$IMAGE" .

@@ -1,5 +1,5 @@
-# Whether the hosted ARD sellers run the capsulectl release a guest's set-up installs (demo/ard/hosted/DESIGN.md 3c). While they
-# lag it, a guest on the hosted path is refused. On a confirmed difference (check_skew.py exit 1; an unreachable seller or a
+# Whether the hosted ARD sellers run the release set release-set.pin names (demo/ard/hosted/DESIGN.md 3c). While they lag it,
+# a guest on the hosted path may be refused. On a confirmed difference (check_skew.py exit 1; an unreachable seller or a
 # crash exits 2) the `redeploy` job dispatches `hosted sellers deploy` on main (evidencebook-skills#1115), which still waits for
 # the `hosted-sellers` environment approval: that approval is the only manual step (DEPLOY.md section 6).
 # Its own workflow so that its red run has its own ci-red issue (evidencebook-skills#1037: as a job of tests.yml it only added a
@@ -33,7 +33,7 @@ jobs:
           exit "$code"
 
   # Only a confirmed difference (exit 1) dispatches; a probe that could not run, hung (124) or crashed (2) only goes red.
-  # One automatic run per release: a run already titled for it, or any deploy run still active, stops the dispatch.
+  # One automatic run per release set: a run already titled for it, or any deploy run still active, stops the dispatch.
   redeploy:
     needs: [hosted-skew]
     if: ${{ !cancelled() && needs.hosted-skew.outputs.code == '1' && github.ref == 'refs/heads/main' }}
@@ -46,28 +46,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: dispatch the redeploy unless one is active or was already started for this release
+      - name: dispatch the redeploy unless one is active or was already started for this release set
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # Probe again first: a manual deploy may have fixed the lag since the first probe (approving another run would take both
-          # sellers off for minutes) and a newer release may have shipped. The release is this probe's, and the run lookups come
+          # sellers off for minutes) and the pin may have moved. The set is this probe's, and the run lookups come
           # after it so that the time between them and the dispatch stays short.
           code=0
           out=$(timeout 120 python3 demo/ard/hosted/check_skew.py https://alder-svc.yzhang.io https://kestrel-svc.yzhang.io) || code=$?
           printf '%s\n' "$out"
-          if [ "$code" != 1 ]; then echo "the sellers no longer lag the release (check exit $code); nothing dispatched"; exit 0; fi
-          RELEASE=$(sed -n 's/.*latest release \(v[0-9][0-9.]*\): .*/\1/p' <<<"$out" | head -1)
-          [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no release version in the probe output; nothing dispatched"; exit 1; }
+          if [ "$code" != 1 ]; then echo "the sellers no longer lag the release set (check exit $code); nothing dispatched"; exit 0; fi
+          SET=$(sed -n 's/.*pinned release set \([0-9][0-9]*\): .*/\1/p' <<<"$out" | head -1)
+          [[ "$SET" =~ ^[0-9]+$ ]] || { echo "no release set in the probe output; nothing dispatched"; exit 1; }
           url="repos/$GITHUB_REPOSITORY/actions/workflows/hosted-sellers-deploy.yml/runs?per_page=100"
           active=$(gh api "$url" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
           if [ "$active" != 0 ]; then echo "a deploy run is active ($active); nothing dispatched"; exit 0; fi
-          export TRIGGER="skew $RELEASE"
+          export TRIGGER="skew release-set/v$SET"
           started=$(gh api "$url" --jq '[.workflow_runs[] | select(.display_title | contains("[" + env.TRIGGER + "]"))] | length')
-          if [ "$started" != 0 ]; then echo "a deploy run was already dispatched for $RELEASE; a person decides the next one"; exit 0; fi
+          if [ "$started" != 0 ]; then echo "a deploy run was already dispatched for release set $SET; a person decides the next one"; exit 0; fi
           gh workflow run hosted-sellers-deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f "trigger=$TRIGGER"
-          echo "dispatched hosted sellers deploy for $RELEASE; it waits for approval in the hosted-sellers environment"
+          echo "dispatched hosted sellers deploy for release set $SET; it waits for approval in the hosted-sellers environment"
 
   report:
     needs: [hosted-skew]
@@ -84,7 +84,7 @@ jobs:
       - name: open or comment on the ci-red issue
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: "hosted ARD sellers lag the capsulectl release or cannot be checked"
+          TITLE: "hosted ARD sellers lag the release set or cannot be checked"
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           ASSIGNEE: ${{ vars.CI_FAILURE_ASSIGNEE }}
         run: bash .github/scripts/report-failure.sh

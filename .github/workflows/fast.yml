@@ -111,7 +111,7 @@ jobs:
           else
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "no change under demo/ard (outside its tests): skipped"
           fi
-      - name: "Build the image (no layer cache, it resolves the latest releases)"
+      - name: "Build the image (no layer cache, from the pinned release set)"
         if: steps.changed.outputs.run == 'true'
         run: docker build --no-cache --build-arg "DEMO_SHA=$(git rev-parse HEAD)" -f demo/ard/hosted/Dockerfile -t ard-hosted-ci .
       - uses: actions/setup-python@v5
