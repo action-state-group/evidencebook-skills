@@ -271,7 +271,7 @@ Answer another party's evidence request.
 ## Status, 2026-10-29
 
 Shipped: `capsulectl book result build`, `report build --seal`, `report check` on
-in published `capsulectl` releases; `evidencebook/report` v0.2.0
+in the `capsulectl-book` plugin of published `capsulectl` releases; `evidencebook/report` v0.2.0
 with `View.Wording` and `View.ContractReport`; the judged packs above with their judges;
 the Mesh inference-deals pack (`scripts/evaluators/inference_deals.py`, no judge, run end
 to end by `tests/fresh_env_deals.sh`, which also runs `scripts/report.sh --seal`);

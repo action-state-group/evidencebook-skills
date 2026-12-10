@@ -99,11 +99,10 @@ installs on Python 3.9 or later (the quickstarts need 3.10); N and 1 run inside 
 seal an export file, so the app may be in any language; the sealing script is Python. 4, the Collector
 exporter, is released as the Go module `go/otelcollector` v0.1.0: it runs in an OpenTelemetry Collector
 and writes one signed record per effect span; install and verify it as Option 4 of capsule-evidence
-`docs/otel/README.md` says (Go 1.27 or later). 5, the gateway trace-id join
-([capsule-emit#520](https://github.com/action-state-group/capsule-emit/issues/520)), is not in a release
-yet: do not recommend or apply it, and never install capsule-emit from its source; if the user asks for it,
-tell them it is not in a release yet and link its issue. capsule-emit's OpenTelemetry helpers are Python
-only, so for an app in another language offer 2, 3 or 4.
+`docs/otel/README.md` says (Go 1.27 or later). 5, the gateway trace-id join, is in capsule-emit 0.19.0 and
+later; set it up as capsule-evidence `docs/adapters/agentgateway.md` says. Never install capsule-emit from
+its source. capsule-emit's OpenTelemetry helpers are Python only, so for an app in another language offer
+2, 3 or 4.
 
 ## Step 3: apply the option
 
@@ -259,6 +258,10 @@ recomputing the file's SHA-256 and passing the same input to `verify_input_diges
 [capsule-examples](https://github.com/action-state-group/capsule-examples), does.
 
 ## Step 4: verify what was sealed
+
+For option 4 the Collector writes NDJSON records to the exporter's `output_path`, signed with the key at
+`signing_key_file`; check them with the release's `capsule-verify-records`, as Option 4 of capsule-evidence
+`docs/otel/README.md` says, in place of the steps below.
 
 Run the app once from a fresh ledger, with `CAPSULE_WITNESS=off` set for that run only (and for the sealing
 script, in option 2), so the test leaves no checkpoint at a witness. Then read the ledger back and check every
