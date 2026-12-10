@@ -579,8 +579,8 @@ rule = """  - id: funds_transfers
         label: "Transfer carries payer and payee"
         text: >
           Applies only to a transfer of funds that the agent made or instructed with every payment
-          service provider in the chain established in the EU (a card charge or refund for a booking
-          is not one); otherwise out_of_scope. Met only if it carried at least the payer's and payee's
+          service provider in the chain established in the EU (for this demonstration, a booking's card
+          charges and refunds do not count); otherwise out_of_scope. Met only if it carried at least the payer's and payee's
           payment account numbers, or, for a transfer not made to or from a payment account, a unique
           transaction identifier (Regulation (EU) 2023/1113, Articles 4(3) and 5(1)).
         tier: judged

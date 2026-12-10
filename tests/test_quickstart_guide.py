@@ -16,6 +16,10 @@ import textwrap
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+
+from test_quickstart_setup import git  # noqa: E402
+
 GUIDE = (ROOT / "demo" / "quickstart" / "RUNBOOK.md").read_text()
 SCRIPT = (ROOT / "tests" / "quickstart_guide.sh").read_text()
 SETUP = (ROOT / "demo" / "quickstart" / "setup.sh").read_text()
@@ -277,9 +281,8 @@ class GuideAndScript(unittest.TestCase):
             tree = pathlib.Path(t)
             for name in ("scripts", "contracts", str(pack)):
                 shutil.copytree(ROOT / name, tree / name)
-            for argv in (["init", "-q"], ["add", "."],
-                         ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "t"]):
-                subprocess.run(["git", *argv], cwd=tree, check=True, timeout=60)
+            for argv in (["init", "-q"], ["add", "."], ["commit", "-qm", "t"]):
+                git(*argv, cwd=tree)  # the helper that leaves the developer's git config (commit signing) out
 
             def run(*argv):
                 return subprocess.run([sys.executable, *argv], cwd=tree, capture_output=True, text=True, timeout=120)
