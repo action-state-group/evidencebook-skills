@@ -154,8 +154,7 @@ light_select() {
         done ;;
     esac
     case $f in
-      # No CI runner has Goose.app, so its four-process test (test_testbed.py) stays here.
-      demo/ard/goose/open-windows.py | "$d/test_testbed.py") ard_tests[$d/test_testbed.py]=1 need_goose=1 ;;
+      demo/ard/goose/open-windows.py | "$d/test_testbed.py") ard_tests[$d/test_testbed.py]=1 ;;
       requirements.txt) all_unit=1 report_touched=1 obligations_touched=1 outcomes_touched=1 guide_touched=1 ;;
       tests/fresh_env_report.sh | tests/fresh_env_deals.sh) report_touched=1 ;;
       tests/fresh_env_obligations.sh | tests/fresh_env.sh) obligations_touched=1 ;;
@@ -166,8 +165,11 @@ light_select() {
       tests/tau2_book.sh) report_touched=1 obligations_touched=1 outcomes_touched=1 ;;
     esac
   done
-  # No CI job covers the real Goose test, so it follows the whole branch, not only what changed since the last pass.
-  goose=$(git diff --name-only "$whole" -- demo/ard/goose/open-windows.py "$d/test_testbed.py") ||
+  # No CI runner has Goose.app, so its four-process test (test_testbed.py) stays here, and whether this run must have
+  # Goose.app follows the whole branch, not only what changed since the last pass.
+  local goose_inputs=(demo/ard/goose/open-windows.py "$d/test_testbed.py")
+  goose=$(git diff --name-only "$whole" -- "${goose_inputs[@]}" &&
+    git ls-files --others --exclude-standard -- "${goose_inputs[@]}") ||
     { echo "check.sh: --light could not read the changed files" >&2; exit 2; }
   [[ -z "$goose" ]] || ard_tests[$d/test_testbed.py]=1 need_goose=1
 }

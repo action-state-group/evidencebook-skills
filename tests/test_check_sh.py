@@ -657,12 +657,30 @@ class Light(Stubbed):
         self.assertEqual(run.returncode, 2)
         self.assertIn("is not a commit HEAD descends from", run.stderr)
 
+    def needs_goose(self, **env):
+        script = self.repo / "scripts" / "check.sh"
+        text = script.read_text()
+        if 'echo "need_goose=' not in text:
+            script.write_text(text.replace("  light_select\nfi\n", '  light_select\n  echo "need_goose=$need_goose"\nfi\n', 1))
+        run = self.run_light(**env)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return "need_goose=1" in run.stdout, run.stdout
+
     def test_the_goose_test_follows_the_whole_branch(self):
         self.git("checkout", "-qb", "work")
         passed = self.commit("demo/ard/goose/open-windows.py")
         self.commit("README.md")
-        run = self.run_light(ASG_CHECK_BASE=passed)
-        self.assertIn("ard-touched: runs (demo/ard/tests/test_testbed.py)", run.stdout, run.stderr)
+        needed, out = self.needs_goose(ASG_CHECK_BASE=passed)
+        self.assertTrue(needed, out)
+        self.assertIn("ard-touched: runs (demo/ard/tests/test_testbed.py)", out)
+
+    def test_a_reverted_goose_change_does_not_require_goose(self):
+        self.git("checkout", "-qb", "work")
+        passed = self.commit("demo/ard/goose/open-windows.py")
+        self.write("demo/ard/goose/open-windows.py", "a\n")
+        self.git("commit", "-qm", "revert", "demo/ard/goose/open-windows.py")
+        needed, out = self.needs_goose(ASG_CHECK_BASE=passed)
+        self.assertFalse(needed, out)
 
     def test_without_a_base_it_stops(self):
         self.git("update-ref", "-d", "refs/remotes/origin/main")
