@@ -167,35 +167,21 @@ $ scripts/report.sh --spec packs/eu-ai-act-obligations/compiled/compiled.json \
 
 Every path converges on the same tail (`capsulectl book result build` → checkpoint →
 `disclose` → `book report build`). On the judged path the pack's compiled
-`presentation.json` block is wired onto the bundle
-(`scripts/wire_presentation.py`), with the empty `contract-report/v1` opt-in
-beside it for `eu-ai-act-obligations` and `airline-support-outcomes`. Current
-viewers open such a bundle as the contract-report page. The older block picks a
-card only on viewers that predate that page: `eu-ai-act-obligations-report/v2` →
-`obligation`, `outcome-report/v1` → `outcome`. That block is the producer's
-own text (check questions, criterion wording, obligation titles and
-plain-language summaries), added after `disclose`, outside the signed records.
-Its digest is not: before `result build`, `wire_presentation.py seal` pins
-sha256(JCS(block)) of the block exactly as it will be wired inside the Result
-as `x-presentation-digest` (`{template, digest_alg, digest}`; Result v0 is a
-closed document, so the member takes the spec's `x-` extension form), and the
-producer's signature over the Result covers it. No new record is added. After
-`disclose` the same block is wired, refused if it doesn't match, and read back
-with `wire_presentation.py label`: a block that matches is the producer's
-signed wording, and a block changed by even one character afterwards reads as
-"unsigned producer text". The words stay presentation, never evidence: every
-verdict and count comes from the signed claims, and page wording still comes
-from the renderer, never the bundle (presentation contract §6). The wiring
-adds a `producer_note` to the `outcome-report/v1` block, which the renderer
-shows under its own "Producer's note · presentation text, not evidence"
-label. On the older cards, the outcome card's own checks and wording come from
-the sealed reports, not from the block, and the obligation card labels the producer's mapping itself, so its block is copied
-unchanged. Known gap: the obligation card's header doesn't yet name the
-obligation titles, test names, not-evaluable notes or the quality protocol as
-the producer's wording, so those show with no label; that text is the
-renderer's, and it is listed in #29's viewer follow-up. The renderers don't yet compare the block against the sealed digest
-(issue #29's viewer follow-up), so until they do the page keeps its
-"not evidence" labels. `rollup_day.py --subject-tier operator|shared` adds a pack-namespaced `x-<pack_id>` member to each
+`presentation.json` is wired onto the bundle (`scripts/wire_presentation.py`):
+the empty `contract-report/v1` opt-in, plus the chart views where the pack
+declares them. The page is built with the pack's own words,
+`compiled/wording.en.json`, an `aac.wording-pack/v0` pinned by the digest in
+`compiled/wording.en.sha256` and laid over the viewer's own words
+(`book report build --wording --wording-digest`). `report.sh` and
+`run_case_set.py` pass it by default; `--wording FILE --wording-digest SHA256`
+replaces it whole. The viewer draws a pack's words only for the contract the
+pack names (`report.contract_ref`), and a requirement with no words still shows
+its ref and verdict. The words are the producer's presentation, never evidence:
+no record signs them, and every verdict and count comes from the signed claims.
+A report sealed with an earlier display block (`outcome-report/v1`,
+`eu-ai-act-obligations-report/v2`), whose Result pins the block's digest as
+`x-presentation-digest`, can still be checked with `wire_presentation.py label`.
+`rollup_day.py --subject-tier operator|shared` adds a pack-namespaced `x-<pack_id>` member to each
 day Result with what a viewer's "Same customer in this report" page draws
 (`scripts/subject_history.py`, evidencebook-skills#89): per conversation request labels (a closed
 list, in the order of the agent's tool calls), a USD band (`e+N`), the halves present, a salted
