@@ -383,12 +383,33 @@ def test_the_ruling_tool_says_why_a_case_is_not_ruled(home, monkeypatch, check, 
     assert not p.rulings()
 
 
+@pytest.mark.parametrize("answers,said", [(("buyer",), True), (("buyer", "seller"), False)])
+def test_the_case_tool_says_it_waits_for_records_only_while_one_side_is_missing(home, monkeypatch, answers, said):
+    """#1173: the screen says what the wait is for, and says nothing when there is nothing to wait for."""
+    ds, _, _ = view(home, monkeypatch, DECISIVE, rule=len(answers) == 2, answers=answers)
+    lines = []
+    monkeypatch.setattr(ds, "_progress", lines.append)
+    ds.ard_case()
+    assert lines == (["Waiting for both sides to send their records (up to 30 seconds)."] if said else [])
+
+
+def test_the_case_tool_with_no_case_announces_no_wait(home, monkeypatch):
+    ds = pytest.importorskip("desktop_server")
+    monkeypatch.setenv("ARD_HOME", str(home))
+    a, _ = adjudicator(home, monkeypatch, DECISIVE)
+    monkeypatch.setattr(ds, "_adjudicator", lambda: a)
+    lines = []
+    monkeypatch.setattr(ds, "_progress", lines.append)
+    ds.ard_case()
+    assert lines == []
+
+
 def test_the_ruling_tool_with_no_case_says_so(home, monkeypatch):
     ds = pytest.importorskip("desktop_server")
     monkeypatch.setenv("ARD_HOME", str(home))
     a, _ = adjudicator(home, monkeypatch, DECISIVE)
     monkeypatch.setattr(ds, "_adjudicator", lambda: a)
-    assert ds.ard_ruling().strip() == "no case yet: a party has sent no dispute to this adjudicator"
+    assert ds.ard_ruling().strip() == "No case yet: neither side has sent this adjudicator a dispute."
 
 
 def test_the_case_tool_puts_the_ruling_where_goose_shows_it(home, monkeypatch):

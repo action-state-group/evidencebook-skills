@@ -83,7 +83,12 @@ PARTIES = {
                  "ruled, and you decide nothing.",
         # the facts a person needs are the tool's own lines: an agent's retelling dropped the two-minute rule, who answered
         # and whose copy the signed statement came from (evidencebook-skills#1154)
-        "prompt": "Show me the case. In every reply of this session, first copy the tool's lines exactly as "
+        # one tool for the case: the entry check waits up to a minute for something this question did not ask, and a
+        # reply with no case said so twice (evidencebook-skills#1173)
+        "prompt": "Show me the case. To show a case call ard_case only; call ard_case_activity only when I ask whether "
+                  "each party entered the ruling. When the tool's line says there is no case yet, your whole reply is that "
+                  "line, copied, with no sentence of your own before or after it; this holds over every rule below and "
+                  "over the skill's. In every reply of this session, first copy the tool's lines exactly as "
                   "printed, each on its own line with nothing before the first one, going down the tool's output from top to bottom "
                   "and keeping its order. When I ask whether each party entered the ruling, copy every line ard_case_activity "
                   "printed and no line of the case. For anything else copy these lines, for every case the tool shows, and no other "

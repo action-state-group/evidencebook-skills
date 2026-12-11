@@ -847,6 +847,33 @@ def _question_text(job: _Job) -> str:
             "counts.")
 
 
+#: What the screen says while a tool waits, in place of the client's bare "working on it" (evidencebook-skills#1173;
+#: Sherlock2's words). Each takes the seconds from the value the tool waits on.
+RECORDS_WAIT_LINE = "Waiting for both sides to send their records (up to {} seconds)."
+RULING_WAIT_LINE = "Waiting for the ruling (up to {} seconds)."
+ENTRIES_WAIT_LINE = "Waiting for both sides to enter the ruling in their own records (up to {} seconds)."
+
+#: How long ard_case waits for both sides' records.
+RECORDS_WAIT_S = 30
+
+#: What both case tools say when no party has sent a dispute (Sherlock2's words, #1173).
+NO_CASE_LINE = "No case yet: neither side has sent this adjudicator a dispute."
+
+
+def _progress(line: str) -> None:
+    """Send ``line`` as the running tool call's progress, which the client may show before the tool returns: a tool's
+    printed output reaches it only at the end. Nothing is sent to a client that asked for no progress, and a send that
+    fails never fails the tool."""
+    ctx, loop = getattr(_call, "ctx", None), getattr(_call, "loop", None)
+    if ctx is None or loop is None:
+        return
+    import anyio.from_thread
+    try:
+        anyio.from_thread.run(ctx.report_progress, 0, None, line, token=loop)
+    except Exception as exc:
+        print(f"progress not sent: {exc!r}", file=sys.stderr)
+
+
 def _run_job(job: _Job, fn, args, kwargs, ctx, token) -> None:
     _call.ctx, _call.job, _call.out, _call.loop = ctx, job, job.buf, token
     try:
@@ -1770,9 +1797,11 @@ def ard_case() -> None:
     The adjudicator rules without a person; this tool decides nothing and records nothing. Its output is the
     whole answer: the person reads it as printed."""
     a = _adjudicator()
-    cases = _settle(a, a.gather(30))
+    if any(len(c["answers"]) < 2 and not c["ruling"] for c in a.cases()):
+        _progress(RECORDS_WAIT_LINE.format(RECORDS_WAIT_S))
+    cases = _settle(a, a.gather(RECORDS_WAIT_S))
     if not cases:
-        print("no case yet: a party has sent no dispute to this adjudicator")
+        print(NO_CASE_LINE)
         return
     print(screens.ADJUDICATOR_INDEPENDENCE)
     for raw in cases:
@@ -1790,7 +1819,7 @@ def ard_ruling() -> None:
     a = _adjudicator()
     cases = _settle(a, a.cases())
     if not cases:
-        print("no case yet: a party has sent no dispute to this adjudicator")
+        print(NO_CASE_LINE)
         return
     print(screens.ADJUDICATOR_INDEPENDENCE)
     for raw in cases:
@@ -1807,7 +1836,11 @@ def _settle(a: adj.Adjudicator, cases: list[dict]) -> list[dict]:
     two of the second answer, so a view waits up to :data:`CASE_WAIT_S` for it, and for a first or second answer that
     is on its way (#630)."""
     stop = time.monotonic() + CASE_WAIT_S
+    said = False
     while time.monotonic() < stop and any(c["asked_at"] and not c["ruling"] and not _settled(c) for c in cases):
+        if not said:
+            _progress(RULING_WAIT_LINE.format(CASE_WAIT_S))
+            said = True
         time.sleep(1)
         cases = a.cases()
     return cases
@@ -1870,9 +1903,11 @@ def _entries(a: adj.Adjudicator, case: dict) -> list[dict] | None:
 def ard_case_activity() -> None:
     """Whether each party entered this adjudicator's ruling in its own records, read from the books they sent back:
     the ruling's own time-stamp, then each party's entry and whether it is time-stamped. It waits for them (up to
-    about 60 seconds); a line that still says something is pending is what is pending, and nothing needs asking again."""
+    about 60 seconds); a line that still says something is pending is what is pending, and nothing needs asking again.
+    Call it only when the person asks whether each party entered the ruling, never to show the case."""
     a = _adjudicator()
     stop = time.monotonic() + ENTRY_WAIT_S
+    said = False
     while True:
         cases = a.cases()
         ruled = [(c, _entries(a, c)) for c in cases if c["ruling"]]
@@ -1881,6 +1916,9 @@ def ard_case_activity() -> None:
                    or any(rows is None or not flow.entries_settled(rows) for _, rows in ruled))
         if not waiting or time.monotonic() >= stop:
             break
+        if not said:
+            _progress(ENTRIES_WAIT_LINE.format(ENTRY_WAIT_S))
+            said = True
         time.sleep(ENTRY_EVERY_S)
     if not ruled:
         print("no ruling yet")

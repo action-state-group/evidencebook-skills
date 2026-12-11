@@ -68,7 +68,10 @@ def activity(monkeypatch, a, wait=5.0):
 
 def test_the_entries_wait_for_the_stamps_and_the_first_answer_has_them(monkeypatch):
     a = Adj([[case(True)]], [PENDING, PENDING, SETTLED])
+    said = []
+    monkeypatch.setattr(ds, "_progress", said.append)
     out = activity(monkeypatch, a)
+    assert said == ["Waiting for both sides to enter the ruling in their own records (up to 5.0 seconds)."]  # once
     assert a.reads == 3
     assert "the ruling was time-stamped by" in out and "Maya: entered it; the entry is time-stamped" in out, out
     assert "not time-stamped yet" not in out

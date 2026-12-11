@@ -177,6 +177,10 @@ def test_the_reply_rule_is_in_the_first_message_of_every_agent_but_maya():
     assert "with no ruling, say\n   nothing about an id" in skill and "never restate the witness's\n  time-stamp" in skill
     # evidencebook-skills#1154: the case's facts are the tool's own lines, copied; no other line of a tool's is
     assert "first copy the tool's lines exactly as printed" in adj and "copy no other line of a tool's" in adj
+    # evidencebook-skills#1173: the case question calls the case tool only, and with no case the reply is that line alone
+    assert "To show a case call ard_case only; call ard_case_activity only when I ask whether each party entered the ruling" in adj
+    assert "your whole reply is that line, copied, with no sentence of your own before or after it" in adj
+    assert adj.index("there is no case yet") < adj.index("In every reply of this session")
     # the PR 1162 hand run: the reply moved lines about, and Run 11 repeated the case instead of the entry check's lines
     assert "keeping its order" in adj and "this list says which lines, never their order" in adj
     # the instructions embed the skill, which says never to copy a tool's lines: the recipe says the opposite in its place
