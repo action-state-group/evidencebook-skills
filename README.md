@@ -37,7 +37,11 @@ the same way.
   [`packs/ard-demo-buyer/`](packs/ard-demo-buyer/) and the sellers'
   [`packs/ard-demo-seller/`](packs/ard-demo-seller/), and its deal terms pack,
   [`packs/ard-demo-deal-terms/`](packs/ard-demo-deal-terms/). Each demo offer names the
-  deal terms pack; the demo does not evaluate it.
+  deal terms pack; the demo does not evaluate it. Its disclosure pack,
+  [`packs/ard-demo-disclosure/`](packs/ard-demo-disclosure/), says what each demo seller answers and to whom; it
+  compiles to the `policy` member that evidencebook's
+  [disclosure pack profile](https://github.com/action-state-group/evidencebook/blob/main/docs/disclosure-pack-profile-v0.md)
+  defines, and both sellers sign that compiled member.
 - [`packs/`](packs/) — Terms Packs (packs), each with its source and compiled files together and
   listed, with its digest and its `supported` or `example` label, in
   [`packs/catalog.json`](packs/catalog.json) (`scripts/check_catalog.py` checks it in CI). Each pack's hand-editable
