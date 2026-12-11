@@ -1914,16 +1914,15 @@ def ard_case_activity() -> None:
     said = False
     while True:
         cases = a.cases()
-        # said before the entries are read: that read waits for the party's lock while a stamp is being made
-        if not said and any(c["ruling"] or (c["asked_at"] and not _settled(c)) for c in cases):
-            _progress(ENTRIES_WAIT_LINE.format(ENTRY_WAIT_S))
-            said = True
         ruled = [(c, _entries(a, c)) for c in cases if c["ruling"]]
         # a ruling on its way, or a ruling whose stamp or entries are not all in
         waiting = (any(c["asked_at"] and not c["ruling"] and not _settled(c) for c in cases)
                    or any(rows is None or not flow.entries_settled(rows) for _, rows in ruled))
         if not waiting or time.monotonic() >= stop:
             break
+        if not said:  # only once a read shows something pending: with both entries in there is no wait to announce
+            _progress(ENTRIES_WAIT_LINE.format(ENTRY_WAIT_S))
+            said = True
         time.sleep(ENTRY_EVERY_S)
     if not ruled:
         print("no ruling yet")

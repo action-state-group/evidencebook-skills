@@ -394,9 +394,11 @@ def test_the_case_tool_says_it_waits_for_records_only_while_one_side_is_missing(
 
 
 def test_the_case_tool_says_it_waits_from_inside_its_real_wait(home, monkeypatch):
-    real = adj.Adjudicator.gather
-    ds, _, _ = view(home, monkeypatch, DECISIVE, rule=False, answers=("buyer",))
+    """The dispute shows up only with the asking the wait itself does: a look taken before it would say nothing."""
+    real, cases = adj.Adjudicator.gather, adj.Adjudicator.cases
+    ds, _, asked = view(home, monkeypatch, DECISIVE, rule=False, answers=("buyer",))
     monkeypatch.setattr(adj.Adjudicator, "gather", real)
+    monkeypatch.setattr(adj.Adjudicator, "cases", lambda self: cases(self) if asked else [])
     monkeypatch.setattr(ds, "RECORDS_WAIT_S", 0)
     lines = []
     monkeypatch.setattr(ds, "_progress", lines.append)
