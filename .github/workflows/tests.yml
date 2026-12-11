@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # The suites over about five minutes: the ARD demo end to end and the live tau2
-# demo, and the vendored capsule-viewer drift check (viewer-drift, #500). They
+# demo. They
 # run nightly, on a push to main that changes their inputs, and by hand (workflow_dispatch, also on a branch)
 # (asg-agent-team-ethan#409). A pull request runs only ard-demo's and tau2-live's unit tests and macos-bash3, which the light local
-# check no longer runs in full (evidencebook-skills#1032); the end-to-end steps and viewer-drift are skipped there.
+# check no longer runs in full (evidencebook-skills#1032); the end-to-end steps are skipped there.
 # `scripts/check.sh --full` runs all of it locally (evidencebook-skills#425). The file keeps its
 # name so the pinned refs below stay where open branches edit them. Nothing
 # here needs a secret (no model runs).
@@ -35,11 +35,16 @@ jobs:
   capsule-anchor:
     # capsule-anchor's main, resolved once per run (evidencebook-skills#892: our CI test runs follow each dependency's
     # main and record the commit): both ard-demo legs check out and install this one commit, so a main
-    # that moves while the hosted leg queues never splits the run across two versions.
+    # that moves while the hosted leg queues never splits the run across two versions. A checkout whose output is empty asks for 'unresolved-by-the-run',
+        # which no repository has, so a failed resolve never builds whatever main is by then.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
+      evidencebook: ${{ steps.siblings.outputs.evidencebook }}
+      capsule-cli: ${{ steps.siblings.outputs.capsule-cli }}
+      capsule-engine: ${{ steps.siblings.outputs.capsule-engine }}
+      capsule-viewer: ${{ steps.siblings.outputs.capsule-viewer }}
     steps:
       - name: capsule-anchor main, resolved once for the run
         id: resolve
@@ -48,6 +53,19 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::capsule-anchor main, resolved once for the run: git ls-remote gave no commit for action-state-group/capsule-anchor main"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "- capsule-anchor main at \`$sha\` (both ard-demo legs: the local witness and the countersigner)" >> "$GITHUB_STEP_SUMMARY"
+      - name: the four dependencies' main, resolved once for the run
+        id: siblings
+        # evidencebook-skills#1150: every job that builds from main checks out these commits, so a main that moves while a job
+        # queues never splits the run across two versions. A checkout whose output is empty asks for 'unresolved-by-the-run',
+        # which no repository has, so a failed resolve never builds whatever main is by then.
+        if: ${{ !cancelled() }}
+        run: |
+          for repo in evidencebook capsule-cli capsule-engine capsule-viewer; do
+            sha=$(git ls-remote "https://github.com/action-state-group/$repo.git" refs/heads/main | cut -f1) || sha=
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::git ls-remote gave no commit for action-state-group/$repo main"; exit 1; }
+            echo "$repo=$sha" >> "$GITHUB_OUTPUT"
+            echo "- $repo main at \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   ard-demo:
     # The ARD two-seller demo (demo/ard): its tests, against the current main of the four repositories it depends on
@@ -94,25 +112,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/evidencebook
-          ref: main
+          ref: ${{ needs.capsule-anchor.outputs.evidencebook || 'unresolved-by-the-run' }}
           path: .deps/evidencebook
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/capsule-cli
-          ref: main
+          ref: ${{ needs.capsule-anchor.outputs.capsule-cli || 'unresolved-by-the-run' }}
           path: .deps/capsule-cli
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/capsule-engine
-          ref: main
+          ref: ${{ needs.capsule-anchor.outputs.capsule-engine || 'unresolved-by-the-run' }}
           path: .deps/capsule-engine
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/capsule-viewer
-          ref: main
+          ref: ${{ needs.capsule-anchor.outputs.capsule-viewer || 'unresolved-by-the-run' }}
           path: .deps/capsule-viewer
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -260,6 +278,8 @@ jobs:
             bash .github/scripts/report-failure.sh
 
   tau2-live:
+    needs: capsule-anchor
+    if: ${{ !cancelled() }}
     # The live tau2 airline demo (demo/tau2-live): its unit tests, and a scripted case (no Goose,
     # no model: a canned two-party script and the mock judge) through the real records, tool
     # server, evaluator and report, ending in two bundles capsulectl verifies. capsulectl and its
@@ -278,21 +298,21 @@ jobs:
         if: github.event_name != 'pull_request'
         with:
           repository: action-state-group/capsule-engine
-          ref: main
+          ref: ${{ needs.capsule-anchor.outputs.capsule-engine || 'unresolved-by-the-run' }}
           path: .deps/capsule-engine
           persist-credentials: false
       - uses: actions/checkout@v4
         if: github.event_name != 'pull_request'
         with:
           repository: action-state-group/evidencebook
-          ref: main
+          ref: ${{ needs.capsule-anchor.outputs.evidencebook || 'unresolved-by-the-run' }}
           path: .deps/evidencebook
           persist-credentials: false
       - uses: actions/checkout@v4
         if: github.event_name != 'pull_request'
         with:
           repository: action-state-group/capsule-cli
-          ref: main
+          ref: ${{ needs.capsule-anchor.outputs.capsule-cli || 'unresolved-by-the-run' }}
           path: .deps/capsule-cli
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -327,6 +347,8 @@ jobs:
         run: CAPSULECTL_PLUGIN_ROOTS="$RUNNER_TEMP/plugins" python3 tests/e2e_range.py "$RUNNER_TEMP/tau2-range"
 
   macos-bash3:
+    needs: capsule-anchor
+    if: ${{ !cancelled() }}
     # The tests that start the repository's shell scripts with /bin/bash, on the one runner where that is bash 3.2, as on
     # a person's Mac (evidencebook-skills#1032: the light local check runs them only when their own file changes). The
     # two Bash 3 classes must run: a skip fails the job.
@@ -341,7 +363,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: action-state-group/evidencebook
-          ref: main
+          ref: ${{ needs.capsule-anchor.outputs.evidencebook || 'unresolved-by-the-run' }}
           path: .deps/evidencebook
           persist-credentials: false
       - name: the commit of evidencebook main this run uses
@@ -373,24 +395,9 @@ jobs:
             demo/ard/tests/test_runbook.py | tee "$RUNNER_TEMP/demo.txt"
           ! grep '^SKIPPED' "$RUNNER_TEMP/demo.txt"
 
-  viewer-drift:
-    # The demo's vendored capsule-viewer History script against capsule-viewer's newest ts/v* release
-    # (evidencebook-skills#316). Here, not in fast.yml, so a viewer release never reddens a pull request
-    # (#500); a red run on main or a nightly opens the ci-red issue below.
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python demo/ard/viewer_drift.py
-
   report:
     # A red run on main or a nightly reaches a person the same day: one open ci-red issue per workflow.
-    needs: [capsule-anchor, ard-demo, tau2-live, macos-bash3, viewer-drift]
+    needs: [capsule-anchor, ard-demo, tau2-live, macos-bash3]
     # Not a dispatch on a branch: only main and the nightly open a ci-red issue.
     if: failure() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule')
     runs-on: ubuntu-latest

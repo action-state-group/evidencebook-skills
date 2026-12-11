@@ -4,8 +4,7 @@
 # Runs the pull request's own code on `pull_request`, which receives no
 # secrets; nothing here needs one (no model runs: the end-to-end report takes
 # the no-judge path). The suites over about five minutes (ard-demo, tau2-live)
-# and the vendored capsule-viewer drift check (viewer-drift, evidencebook-skills#500:
-# a viewer release is no PR's fault) are in tests.yml and run nightly and on main; on pull requests tests.yml runs
+# are in tests.yml and run nightly and on main; on pull requests tests.yml runs
 # only their unit tests (asg-agent-team-ethan#409, evidencebook-skills#1032). Locally, `scripts/check.sh` runs this set and the
 # unit tests of tests.yml's jobs; `scripts/check.sh --full` adds their
 # end-to-end runs (evidencebook-skills#425).
@@ -103,7 +102,7 @@ jobs:
             *) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           # A base that cannot be resolved (a rewritten history) runs the check: a failed diff is never "no change".
-          if ! changed=$(git diff --name-only "$from" HEAD -- demo/ard ':!demo/ard/tests' .github/workflows/fast.yml 2>/dev/null); then
+          if ! changed=$(git diff --name-only "$from" HEAD -- demo/ard ':!demo/ard/tests' release-set.pin .github/workflows/fast.yml 2>/dev/null); then
             echo "the base $from cannot be compared: running the image check"
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ -n "$changed" ]; then
@@ -111,7 +110,7 @@ jobs:
           else
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "no change under demo/ard (outside its tests): skipped"
           fi
-      - name: "Build the image (no layer cache, it resolves the latest releases)"
+      - name: "Build the image (no layer cache, from the pinned release set)"
         if: steps.changed.outputs.run == 'true'
         run: docker build --no-cache --build-arg "DEMO_SHA=$(git rev-parse HEAD)" -f demo/ard/hosted/Dockerfile -t ard-hosted-ci .
       - uses: actions/setup-python@v5
@@ -439,9 +438,24 @@ jobs:
       - name: the Studio page drawn by that build, a skip failing the job
         run: CAPSULE_VIEWER="$GITHUB_WORKSPACE/.deps/capsule-viewer/ts" python tests/run_no_skip.py tests.test_terms_studio_page.Page
 
+  release-set:
+    # This repository against the release set it pins (evidencebook-skills#1150; evidencebook's docs/RELEASE-SET.md):
+    # release-set.pin names the set and its manifest digest, release-set-pins.json the places that repeat it. A pin or digest
+    # that differs from the published manifest fails here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: bash demo/ard/release_set.sh pins
+
   report:
     # A red run on main reaches a person the same day: one open ci-red issue per workflow.
-    needs: [unit, admission-engine, live-engine, report-grades, obligations-report, terms-studio-v1]
+    needs: [unit, admission-engine, live-engine, report-grades, obligations-report, terms-studio-v1, release-set]
     # Not a dispatch on a branch: only main opens a ci-red issue.
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
