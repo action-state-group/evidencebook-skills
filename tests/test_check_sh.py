@@ -546,9 +546,10 @@ class Light(Stubbed):
         if name != "scripts/check.sh":
             (self.repo / name).write_text(text)
 
-    def run_light(self):
+    def run_light(self, **env):
+        base = {k: v for k, v in GIT_ENV.items() if k != "ASG_CHECK_BASE"}
         return subprocess.run([str(self.repo / "scripts" / "check.sh"), "--light", "--plan"], capture_output=True,
-                              text=True, stdin=subprocess.DEVNULL, timeout=60, env=GIT_ENV)
+                              text=True, stdin=subprocess.DEVNULL, timeout=60, env={**base, **env})
 
     def runs(self, *changed):
         for name in changed:
@@ -632,6 +633,36 @@ class Light(Stubbed):
     def test_an_untracked_test_is_taken(self):
         self.write("tests/test_new.py", "b\n")
         self.assertIn("unit-touched: runs (test_new)", self.run_light().stdout)
+
+    def commit(self, name):
+        self.write(name, "b\n")
+        self.git("add", name)
+        self.git("commit", "-qm", name)
+        return subprocess.run(["git", "-C", str(self.repo), "rev-parse", "HEAD"], check=True, env=GIT_ENV,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_asg_check_base_selects_only_what_changed_since_it(self):
+        self.git("checkout", "-qb", "work")
+        passed = self.commit("scripts/rollup.py")
+        self.commit("demo/tau2-live/run.py")
+
+        def runs(**env):
+            run = self.run_light(**env)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            return [line for line in run.stdout.splitlines() if ": runs" in line]
+
+        self.assertEqual(runs(), self.ALWAYS + ["unit-touched: runs (test_rollup)", "tau2-live-unit: runs"])
+        self.assertEqual(runs(ASG_CHECK_BASE=passed), self.ALWAYS + ["tau2-live-unit: runs"])
+        run = self.run_light(ASG_CHECK_BASE="0" * 40)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn("is not a commit HEAD descends from", run.stderr)
+
+    def test_the_goose_test_follows_the_whole_branch(self):
+        self.git("checkout", "-qb", "work")
+        passed = self.commit("demo/ard/goose/open-windows.py")
+        self.commit("README.md")
+        run = self.run_light(ASG_CHECK_BASE=passed)
+        self.assertIn("ard-touched: runs (demo/ard/tests/test_testbed.py)", run.stdout, run.stderr)
 
     def test_without_a_base_it_stops(self):
         self.git("update-ref", "-d", "refs/remotes/origin/main")

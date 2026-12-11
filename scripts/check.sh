@@ -104,16 +104,25 @@ hosted_changed() {
 }
 
 # light_select: for --light, what the change touches. The changed files are those that differ from the merge base with
-# origin/main, uncommitted and untracked (not ignored) ones included; without a base nothing can be selected, so the run
+# origin/main (or from ASG_CHECK_BASE), uncommitted and untracked (not ignored) ones included; without a base nothing can be selected, so the run
 # stops. A test is touched when it changed, or, for a changed <name>.<ext> ('-' read as '_'), when it is test_<name>.py
 # (<name> as written or lowercased) or test_<name>_<ext>.py (as written only). A test's name matches case included,
 # also on a file system that ignores case (#1042). The hosted, tau2-live and backfill suites are small and run
 # whole for any change under them.
 light_select() {
   # The demo's tests' directory as a variable, for the same reason as in job_tau2_live.
-  local base list f name stem t d=demo/ard/tests
+  local base whole goose list f name stem t d=demo/ard/tests
   base=$(git merge-base HEAD origin/main 2>/dev/null) ||
     { echo "check.sh: --light needs a merge base with origin/main (git fetch origin)" >&2; exit 2; }
+  whole=$base
+  # asg-local-check sets ASG_CHECK_BASE to the last commit of the branch that passed: only what changed since then
+  # selects tests (asg-agent-team-ethan#1183). Unset, so that a test running this script does not inherit it.
+  if [[ -n "${ASG_CHECK_BASE:-}" ]]; then
+    git merge-base --is-ancestor "$ASG_CHECK_BASE" HEAD ||
+      { echo "check.sh: ASG_CHECK_BASE $ASG_CHECK_BASE is not a commit HEAD descends from" >&2; exit 2; }
+    base=$ASG_CHECK_BASE
+  fi
+  unset ASG_CHECK_BASE
   # quotepath off: a non-ASCII name is read as it is, not quoted and then taken for a deleted file.
   list=$(git -c core.quotepath=off diff --name-only --no-renames "$base" -- &&
     git -c core.quotepath=off ls-files --others --exclude-standard) ||
@@ -157,6 +166,10 @@ light_select() {
       tests/tau2_book.sh) report_touched=1 obligations_touched=1 outcomes_touched=1 ;;
     esac
   done
+  # No CI job covers the real Goose test, so it follows the whole branch, not only what changed since the last pass.
+  goose=$(git diff --name-only "$whole" -- demo/ard/goose/open-windows.py "$d/test_testbed.py") ||
+    { echo "check.sh: --light could not read the changed files" >&2; exit 2; }
+  [[ -z "$goose" ]] || ard_tests[$d/test_testbed.py]=1 need_goose=1
 }
 
 changed=()
