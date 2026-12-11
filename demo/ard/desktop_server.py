@@ -743,6 +743,7 @@ class _Job:
         self.reply = None  # the form round's answer, from the client's retry of the call
         self.unanswered: tuple | None = None  # a typed question whose time ran out (answered_late)
         self.late: tuple[str, str] | None = None  # the output before the outcome, and the outcome if answered late
+        self.progressed = 0  # progress lines sent: MCP wants each value above the one before
 
     def _published(self) -> None:  # the caller holds the lock
         self.pub += 1
@@ -864,12 +865,13 @@ def _progress(line: str) -> None:
     """Send ``line`` as the running tool call's progress, which the client may show before the tool returns: a tool's
     printed output reaches it only at the end. Nothing is sent to a client that asked for no progress, and a send that
     fails never fails the tool."""
-    ctx, loop = getattr(_call, "ctx", None), getattr(_call, "loop", None)
-    if ctx is None or loop is None:
+    ctx, loop, job = (getattr(_call, k, None) for k in ("ctx", "loop", "job"))
+    if ctx is None or loop is None or job is None:
         return
     import anyio.from_thread
+    job.progressed += 1
     try:
-        anyio.from_thread.run(ctx.report_progress, 0, None, line, token=loop)
+        anyio.from_thread.run(ctx.report_progress, job.progressed, None, line, token=loop)
     except Exception as exc:
         print(f"progress not sent: {exc!r}", file=sys.stderr)
 
@@ -1797,9 +1799,11 @@ def ard_case() -> None:
     The adjudicator rules without a person; this tool decides nothing and records nothing. Its output is the
     whole answer: the person reads it as printed."""
     a = _adjudicator()
-    if any(len(c["answers"]) < 2 and not c["ruling"] for c in a.cases()):
+    cases = a.gather(0)  # asks about each new dispute and waits for nothing
+    if any(len(c["answers"]) < 2 and not c["ruling"] for c in cases):
         _progress(RECORDS_WAIT_LINE.format(RECORDS_WAIT_S))
-    cases = _settle(a, a.gather(RECORDS_WAIT_S))
+        cases = a.gather(RECORDS_WAIT_S)
+    cases = _settle(a, cases)
     if not cases:
         print(NO_CASE_LINE)
         return
@@ -1910,15 +1914,16 @@ def ard_case_activity() -> None:
     said = False
     while True:
         cases = a.cases()
+        # said before the entries are read: that read waits for the party's lock while a stamp is being made
+        if not said and any(c["ruling"] or (c["asked_at"] and not _settled(c)) for c in cases):
+            _progress(ENTRIES_WAIT_LINE.format(ENTRY_WAIT_S))
+            said = True
         ruled = [(c, _entries(a, c)) for c in cases if c["ruling"]]
         # a ruling on its way, or a ruling whose stamp or entries are not all in
         waiting = (any(c["asked_at"] and not c["ruling"] and not _settled(c) for c in cases)
                    or any(rows is None or not flow.entries_settled(rows) for _, rows in ruled))
         if not waiting or time.monotonic() >= stop:
             break
-        if not said:
-            _progress(ENTRIES_WAIT_LINE.format(ENTRY_WAIT_S))
-            said = True
         time.sleep(ENTRY_EVERY_S)
     if not ruled:
         print("no ruling yet")

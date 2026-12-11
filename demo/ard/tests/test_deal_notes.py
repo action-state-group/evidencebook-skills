@@ -102,10 +102,18 @@ def test_a_book_with_the_older_notes_is_reopened_and_nothing_is_sent_again(tmp_p
             (flow.BOOK_SENT, {"deal_id": DEAL, "copy": str(tmp_path / "copy.json")}),
             (flow.PROOF_SENT, {"deal_id": DEAL, "copy": str(tmp_path / "copy.json")})):
         maya.note(kind, statement, subject_ref=DEAL)
+    gone = "deal-fedcba9876543210"  # a second deal, with another seller, whose offer was withdrawn
+    maya.note(buyer.DEAL_OPENED, {"deal_id": gone, "seller": "k-alder", "seller_name": "alder", "price_msat": 1000,
+                                  "offer": "offer-2", "rail": "lightning", "me": "maya"}, subject_ref=gone)
+    maya.note(buyer.DEAL_WITHDRAWN, {"deal_id": gone}, subject_ref=gone)
 
     again = pt.Party(tmp_path, "maya")
-    [deal] = buyer.deals_from_notes(again)
-    assert deal.deal_id == DEAL
+    deal, withdrawn = buyer.deals_from_notes(again)
+    assert (deal.deal_id, withdrawn.deal_id) == (DEAL, gone)
+    with monkeypatch.context() as m:  # both sellers hosted: only the one with a live deal is still asked
+        m.setattr(buyer.link, "hosted", lambda *a: True)
+        m.setattr(buyer.link, "queued", lambda *a: False)
+        assert buyer.hosted_sellers_awaited(again, {}, 0.0) == ["kestrel"]
     assert buyer.take_delivery(tmp_path, again, deal, refresh=False) == "150 of 200"
     assert buyer.received_said(again, deal) and buyer.disputed(again, deal)
     assert flow.rulings_entered(again) == {DEAL: STAMPED}

@@ -144,8 +144,8 @@ def test_a_client_that_leaves_prints_nothing(cert, capsys, left):
     a later test's stderr (evidencebook-skills#419). A read the reset interrupts raises on some Pythons and returns
     short on others, so the test waits for the request to reach the handler and then to end, not for a whole body
     (evidencebook-skills#1173)."""
-    reading, ended = threading.Event(), threading.Event()
-    srv, posts = serve(cert, 409, delay=0.5, reading=reading)
+    reading, ended, answer = threading.Event(), threading.Event(), threading.Event()
+    srv, posts = serve(cert, 409, hang=answer, reading=reading)  # no answer before the reset
     close = srv.shutdown_request  # the last thing a request's thread does, after any traceback is printed
     srv.shutdown_request = lambda request: (close(request), ended.set())
     try:
@@ -161,8 +161,10 @@ def test_a_client_that_leaves_prints_nothing(cert, capsys, left):
         assert half or posts
         s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # close with a reset
         s.close()
+        answer.set()
         assert ended.wait(10)
     finally:
+        answer.set()
         srv.shutdown()
     assert "Traceback" not in capsys.readouterr().err
 
