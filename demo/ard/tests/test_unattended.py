@@ -383,66 +383,10 @@ def test_the_ruling_tool_says_why_a_case_is_not_ruled(home, monkeypatch, check, 
     assert not p.rulings()
 
 
-@pytest.mark.parametrize("answers,said", [(("buyer",), True), (("buyer", "seller"), False)])
-def test_the_case_tool_says_it_waits_for_records_only_while_one_side_is_missing(home, monkeypatch, answers, said):
-    """#1173: the screen says what the wait is for, and says nothing when there is nothing to wait for."""
-    ds, _, _ = view(home, monkeypatch, DECISIVE, rule=len(answers) == 2, answers=answers)
-    lines = []
-    monkeypatch.setattr(ds, "_progress", lines.append)
-    ds.ard_case()
-    assert lines == (["Waiting for both sides to send their records (up to 30 seconds)."] if said else [])
-
-
-def test_the_case_tool_says_it_waits_from_inside_its_real_wait(home, monkeypatch):
-    """The dispute shows up only with the asking the wait itself does: a look taken before it would say nothing."""
-    real, cases = adj.Adjudicator.gather, adj.Adjudicator.cases
-    ds, _, asked = view(home, monkeypatch, DECISIVE, rule=False, answers=("buyer",))
-    monkeypatch.setattr(adj.Adjudicator, "gather", real)
-    monkeypatch.setattr(adj.Adjudicator, "cases", lambda self: cases(self) if asked else [])
-    monkeypatch.setattr(ds, "RECORDS_WAIT_S", 0)
-    lines = []
-    monkeypatch.setattr(ds, "_progress", lines.append)
-    ds.ard_case()
-    assert lines == ["Waiting for both sides to send their records (up to 0 seconds)."]
-
-
-def test_two_progress_lines_of_one_call_reach_the_client_in_order_before_the_result(monkeypatch):
-    """#1173: MCP wants a call's progress values to rise, and a line is no use once the result is in."""
+def test_the_waits_stay_within_the_about_a_minute_the_agent_says():
+    """#1173: before each of these calls the agent says it can take about a minute (open-windows.py)."""
     ds = pytest.importorskip("desktop_server")
-    client = getattr(pytest.importorskip("mcp"), "Client", None)
-    if client is None:
-        pytest.skip("mcp 2 has the in-memory client")
-    anyio = pytest.importorskip("anyio")
-    monkeypatch.setattr(ds, "server", ds.FastMCP("probe"))  # the role's own tool list stays as it is
-
-    @ds._tool(ds.ROLE, plain=True)
-    def probe_waits() -> None:
-        ds._progress("first")
-        ds._progress("second")
-        print("done")
-
-    seen = []
-
-    async def go():
-        async def got(progress, total, message):
-            seen.append((progress, message))
-        async with client(ds.server) as c:
-            result = await c.call_tool("probe_waits", {}, progress_callback=got)
-            seen.append(("result", result.content[0].text))
-
-    anyio.run(go)
-    assert seen == [(1, "first"), (2, "second"), ("result", "done")]
-
-
-def test_the_case_tool_with_no_case_announces_no_wait(home, monkeypatch):
-    ds = pytest.importorskip("desktop_server")
-    monkeypatch.setenv("ARD_HOME", str(home))
-    a, _ = adjudicator(home, monkeypatch, DECISIVE)
-    monkeypatch.setattr(ds, "_adjudicator", lambda: a)
-    lines = []
-    monkeypatch.setattr(ds, "_progress", lines.append)
-    ds.ard_case()
-    assert lines == []
+    assert ds.RECORDS_WAIT_S + ds.CASE_WAIT_S <= 90 and ds.ENTRY_WAIT_S <= 90
 
 
 def test_the_ruling_tool_with_no_case_says_so(home, monkeypatch):

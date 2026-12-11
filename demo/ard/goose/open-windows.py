@@ -84,11 +84,18 @@ PARTIES = {
         # the facts a person needs are the tool's own lines: an agent's retelling dropped the two-minute rule, who answered
         # and whose copy the signed statement came from (evidencebook-skills#1154)
         # one tool for the case: the entry check waits up to a minute for something this question did not ask, and a
-        # reply with no case said so twice (evidencebook-skills#1173)
+        # reply with no case said so twice (evidencebook-skills#1173). Goose Desktop shows no MCP progress from a tool
+        # that waits, so the agent says in chat that it may take a while, in Sherlock2's words, before it calls
         "prompt": "Show me the case. To show a case call ard_case only; call ard_case_activity only when I ask whether "
                   "each party entered the ruling. When the tool's line says there is no case yet, your whole reply is that "
                   "line, copied, with no sentence of your own before or after it; this holds over every rule below and "
-                  "over the skill's. In every reply of this session, first copy the tool's lines exactly as "
+                  "over the skill's. Later, each time I ask to see the case, first write exactly this line and only then call "
+                  "ard_case: \"Reading the case. This can take about a minute.\" Each time I ask whether each party entered "
+                  "the ruling, first write exactly this line and only then call ard_case_activity: \"Checking whether both "
+                  "sides entered the ruling. This can take about a minute.\" Copy that line exactly, write it once, before "
+                  "the call only, and write neither line for this first message or for any other request. It is the one "
+                  "thing you write before a tool returns: no other rule here, on what a reply holds or begins with, "
+                  "counts it. In every reply of this session, first copy the tool's lines exactly as "
                   "printed, each on its own line with nothing before the first one, going down the tool's output from top to bottom "
                   "and keeping its order. When I ask whether each party entered the ruling, copy every line ard_case_activity "
                   "printed and no line of the case. For anything else copy these lines, for every case the tool shows, and no other "
