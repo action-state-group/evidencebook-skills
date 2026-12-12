@@ -53,20 +53,46 @@ def test_an_idle_window_stops_ticking_and_a_deal_step_starts_it_again():
     s.active -= flow.ROUTINE_TICKS_S + 1
     s.tick()
     assert m.ticks == []
-    s.step()
+    ds._active(s)
     s.tick()
     assert len(m.ticks) == 1
 
 
-def test_a_failed_tick_raises_to_the_loop_which_says_it_and_tries_again(monkeypatch):
+def test_a_failed_tick_is_logged_by_the_cadence_thread_which_goes_on():
     m = Maya(fail=True)
+    m.log = lambda line: m.logged.append(line)
+    m.logged = []
     s = session(m)
-    with pytest.raises(pt.Refused):
-        s.tick()  # _rulings catches it per step, logs it and goes on to the next step
-    s.ticked_at -= ds.TICK_POLL_S
-    m.fail = False
-    s.tick()
-    assert len(m.ticks) == 2
+
+    class Stop(Exception):
+        pass
+    sleeps = []
+
+    def sleep(_):
+        sleeps.append(1)
+        if len(sleeps) == 1:
+            s.ticked_at -= ds.TICK_POLL_S  # the next poll is due
+            m.fail = False
+        else:
+            raise Stop
+    ds.time, real = type("T", (), {"monotonic": time.monotonic, "sleep": staticmethod(sleep)}), ds.time
+    try:
+        with pytest.raises(Stop):
+            s._cadence()
+    finally:
+        ds.time = real
+    assert len(m.ticks) == 2 and m.logged and "keeping your book's checkpoints" in m.logged[0]
+
+
+@pytest.mark.parametrize("picked", [[1], []])
+def test_a_delivery_picked_up_after_an_idle_stretch_starts_the_cadence_again(monkeypatch, picked):
+    s = session(Maya())
+    s.active -= flow.ROUTINE_TICKS_S + 1
+    stale = s.active
+    s.home, s.say = None, print
+    monkeypatch.setattr(ds.buyer, "pick_up_deliveries", lambda *a, **k: picked)
+    s._deliveries()
+    assert (s.active > stale) is bool(picked)
 
 
 def test_the_tick_advances_while_a_payment_holds_the_lock_and_the_delivery_round_is_skipped(monkeypatch):
