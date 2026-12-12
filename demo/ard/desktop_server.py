@@ -565,11 +565,6 @@ def gate_off() -> bool:
 
 # -- the buyer's session ------------------------------------------------------------------------------
 
-def _active(s) -> None:
-    """A deal step: Maya's cadence ticks go on for flow.ROUTINE_TICKS_S after it (Session.tick)."""
-    s.active = time.monotonic()
-
-
 #: How often the loop polls the cadence for Maya's book, and the longest one poll may hold her book (Session.tick).
 TICK_POLL_S = 15
 TICK_WAIT_S = 20
@@ -597,7 +592,7 @@ class Session:
         self.picked: dict[str, str] = {}
         self.deals: list[buyer.Deal] = buyer.deals_from_notes(self.maya)  # a reopened window keeps its deals
         self.pay_lock = threading.Lock()
-        self.active = time.monotonic()  # her last deal step (:meth:`tick`): the cadence's ticks go on for flow.ROUTINE_TICKS_S after it
+        self.active = time.monotonic()  # the window's start; her book's last write is party.wrote_at (:meth:`tick`)
         self.ticked_at = 0.0  # when the loop last polled the cadence
         self.log: list[str] = []
         self.failing: set[str] = set()  # the trying-again lines said since the last other line
@@ -644,9 +639,9 @@ class Session:
         """The cadence's poll for Maya's book (evidencebook-skills#1207: only a seller's loop ticked, so her book kept records
         after its last checkpoint and ``deal report`` was refused until a manual ``deal tick``). Every :data:`TICK_POLL_S`
         while a deal step is less than :data:`flow.ROUTINE_TICKS_S` old, so an idle window stops stamping the witness; a
-        deal step (:func:`_active`) starts it again. Bounded by :data:`TICK_WAIT_S`: it never holds her book's lock past that."""
+        write to her book (:data:`party.WRITING`, whoever took it) starts it again. Bounded by :data:`TICK_WAIT_S`: it never holds her book's lock past that."""
         now = time.monotonic()
-        if now - self.active >= flow.ROUTINE_TICKS_S or now - self.ticked_at < TICK_POLL_S:
+        if now - max(self.active, getattr(self.maya, "wrote_at", 0.0)) >= flow.ROUTINE_TICKS_S or now - self.ticked_at < TICK_POLL_S:
             return
         self.ticked_at = now
         self.maya.tick(now + TICK_WAIT_S)
@@ -657,8 +652,7 @@ class Session:
         if not self.pay_lock.acquire(blocking=False):
             return
         try:
-            if buyer.pick_up_deliveries(self.home, self.maya, self.say, refresh=False):  # the statements step just refreshed the sellers it awaits
-                _active(self)  # a delivery arrived after an idle stretch: its records need the cadence again
+            buyer.pick_up_deliveries(self.home, self.maya, self.say, refresh=False)  # the statements step just refreshed the sellers it awaits
         finally:
             self.pay_lock.release()
 
@@ -1474,7 +1468,6 @@ def _pay(s, key: str, gen: int, a, seller_key: str, request: str, picked: str) -
     shared = f"{SELLERS['alder']['label']} and {SELLERS['kestrel']['label']}"
     words = _RAIL_WORDS[0].format(shared=shared) if _real() else _RAIL_WORDS[1]
     summary = f"Pay {name} {screens.msat(a.price_msat)} {words}."
-    _active(s)
     with s.pay_lock:
         answer: dict = {}
 
@@ -1513,7 +1506,6 @@ def _pay(s, key: str, gen: int, a, seller_key: str, request: str, picked: str) -
             # what to do with them is ard_pay's description, never a line of the result (#1146)
             print("\n".join([HELD_REASONS] + screens.reason_lines(held.reasons)))
         deal, payment = made
-        _active(s)
         s.deals.append(deal)
         who = ("the simulated rail paid it (no money moved)" if not _real() else "your wallet paid it")
         print(f"invoice {screens.msat(payment.invoice_msat)}; {who}: {payment.status}{screens.fee_note(payment.fee_msat, _real())}")
@@ -1541,7 +1533,6 @@ def ard_confirm_received(seller: str, deal: str = "") -> None:
     do not retry on your own: tell Maya, and ask her before calling it again. You cannot answer the dialog. If the step hands you a question to show, show it word for word, end your turn, and call ard_confirm after the person replies. With
     more than one deal with that seller still to confirm, pass ``deal`` (the deal id, or its first characters)."""
     s = session()
-    _active(s)
     key = _seller_key(seller)
     name = SELLERS[key]["label"]
     mine = [d for d in s.deals if d.seller == key]
@@ -1690,7 +1681,6 @@ def ard_dispute(seller: str, deal: str = "") -> None:
     seller, pass ``deal`` (the deal id, or its first characters). If it ends in an error that nothing was sent, do not
     retry on your own: tell Maya, and ask her before calling it again."""
     s = session()
-    _active(s)
     key = _seller_key(seller)
     name = SELLERS[key]["label"]
     if link.hosted(s.maya.name, key):  # before any dialog: a hosted seller takes no dispute, so there is nothing to ask

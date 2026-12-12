@@ -53,7 +53,7 @@ def test_an_idle_window_stops_ticking_and_a_deal_step_starts_it_again():
     s.active -= flow.ROUTINE_TICKS_S + 1
     s.tick()
     assert m.ticks == []
-    ds._active(s)
+    m.wrote_at = time.monotonic()  # a write to her book (Party.run of a WRITING verb)
     s.tick()
     assert len(m.ticks) == 1
 
@@ -84,31 +84,15 @@ def test_a_failed_tick_is_logged_by_the_cadence_thread_which_goes_on():
     assert len(m.ticks) == 2 and m.logged and "keeping your book's checkpoints" in m.logged[0]
 
 
-@pytest.mark.parametrize("picked", [[1], []])
-def test_a_delivery_picked_up_after_an_idle_stretch_starts_the_cadence_again(monkeypatch, picked):
-    s = session(Maya())
-    s.active -= flow.ROUTINE_TICKS_S + 1
-    stale = s.active
-    s.home, s.say = None, print
-    monkeypatch.setattr(ds.buyer, "pick_up_deliveries", lambda *a, **k: picked)
-    s._deliveries()
-    assert (s.active > stale) is bool(picked)
-
-
-def test_the_tick_advances_while_a_payment_holds_the_lock_and_the_delivery_round_is_skipped(monkeypatch):
-    m = Maya()
-    s = session(m)
-    picked = []
-    monkeypatch.setattr(ds.buyer, "pick_up_deliveries", lambda *a, **k: picked.append(1))
-    s.home, s.say = None, print
-    with s.pay_lock:
-        s.tick()
-        t = threading.Thread(target=s._deliveries)
-        t.start()
-        t.join(timeout=2)
-        assert not t.is_alive() and picked == [] and len(m.ticks) == 1
-    s._deliveries()
-    assert picked == [1] and not s.pay_lock.locked()
+@pytest.mark.parametrize("verb,restarts", [("statement", True), ("receive", True), ("dispute", True), ("report", False),
+                                            ("tick", False), ("history", False)])
+def test_a_write_to_her_book_by_any_step_restarts_the_cadence_and_a_read_does_not(verb, restarts):
+    """A late delivery, a seller's statement or a dispute is a write like a payment's: the party sees the verb, not the caller."""
+    p = object.__new__(pt.Party)
+    p._lock = threading.Lock()
+    p.ctl = type("C", (), {"run": staticmethod(lambda *a: {})})()
+    p.run(verb)
+    assert (p.wrote_at > 0) is restarts
 
 
 def test_a_slow_tick_is_over_by_its_deadline_through_the_timed_path():

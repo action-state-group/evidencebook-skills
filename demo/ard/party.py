@@ -203,8 +203,17 @@ def takes_shown_options(binary: str) -> bool:
     return out.returncode == 0 and b"--shown-options" in out.stdout  # bytes: help text that does not decode never raises
 
 
+#: The deal verbs that write to a party's book (capsulectl-deal's Record and Ask groups): one of these is a deal step, whoever
+#: took it (a payment, a late delivery, a seller's statement, a dispute), and starts the cadence's routine ticks again
+#: (:attr:`Party.wrote_at`, desktop_server.Session.tick).
+WRITING = frozenset({"agree", "close", "decline", "dispute", "emit", "init", "note", "offer", "perform", "receive", "request",
+                     "respond", "ruling", "seal", "settle", "statement", "terms-leg", "terms-result", "rules-result"})
+
+
 class Party:
     """A party's directory under the demo home (its profile's ``HOME``)."""
+
+    wrote_at = 0.0  # ``time.monotonic`` of the last deal verb that wrote to this party's book (:data:`WRITING`)
 
     def __init__(self, home: Path, name: str) -> None:
         self.name = name
@@ -275,6 +284,8 @@ class Party:
             pass
 
     def run(self, *args: str) -> Any:
+        if args and args[0] in WRITING:
+            self.wrote_at = time.monotonic()
         with self._lock:
             return self.ctl.run(*args)
 
@@ -283,6 +294,8 @@ class Party:
         and a verb still running then is killed, so it never holds the lock past it (evidencebook-skills#1192).
         ``Ctl.run`` takes no time limit, so the call is made here, with the same binary, profile and environment."""
         late = f"capsulectl-deal {args[0]} did not finish in time"
+        if args[0] in WRITING:
+            self.wrote_at = time.monotonic()
         if not self._lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
             raise Refused(late)
         try:
