@@ -85,7 +85,8 @@ def test_a_failed_tick_is_logged_by_the_cadence_thread_which_goes_on():
 
 
 @pytest.mark.parametrize("verb,restarts", [("statement", True), ("receive", True), ("dispute", True), ("report", False),
-                                            ("tick", False), ("history", False)])
+                                            ("tick", False), ("history", False),
+                                            ("admit", True), ("check", True), ("ruling", True)])
 def test_a_write_to_her_book_by_any_step_restarts_the_cadence_and_a_read_does_not(verb, restarts):
     """A late delivery, a seller's statement or a dispute is a write like a payment's: the party sees the verb, not the caller."""
     p = object.__new__(pt.Party)
@@ -106,3 +107,21 @@ def test_a_slow_tick_is_over_by_its_deadline_through_the_timed_path():
     with pytest.raises(pt.Refused):
         p.tick(time.monotonic() + 0.2)
     assert time.monotonic() - t0 < 2
+
+
+def test_a_refused_write_and_a_read_only_form_do_not_restart_the_cadence():
+    p = object.__new__(pt.Party)
+    p._lock = threading.Lock()
+
+    def refuse(*a):
+        raise pt.Refused("refused")
+    p.ctl = type("C", (), {"run": staticmethod(refuse)})()
+    with pytest.raises(pt.Refused):
+        p.run("receive")
+    assert p.wrote_at == 0.0
+    p.ctl = type("C", (), {"run": staticmethod(lambda *a: {})})()
+    p.run("ruling", "entries")
+    p.run("report")
+    assert p.wrote_at == 0.0
+    p.run("report", "--share")
+    assert p.wrote_at > 0
