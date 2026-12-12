@@ -593,7 +593,7 @@ class Session:
         self.deals: list[buyer.Deal] = buyer.deals_from_notes(self.maya)  # a reopened window keeps its deals
         self.pay_lock = threading.Lock()
         self.active = time.monotonic()  # the window's start; her book's last write is party.wrote_at (:meth:`tick`)
-        self.ticked_at = 0.0  # when the loop last polled the cadence
+        self.ticked_at = float("-inf")  # when the loop last polled the cadence
         self.log: list[str] = []
         self.failing: set[str] = set()  # the trying-again lines said since the last other line
         self.finished_at: dict[str, float] = {}  # when each deal's delivery was first seen (buyer.hosted_sellers_awaited)

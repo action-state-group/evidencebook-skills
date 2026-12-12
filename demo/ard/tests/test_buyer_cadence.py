@@ -24,7 +24,7 @@ class Maya:
 
 def session(maya):
     s = object.__new__(ds.Session)
-    s.maya, s.active, s.ticked_at, s.pay_lock = maya, time.monotonic(), 0.0, threading.Lock()
+    s.maya, s.active, s.ticked_at, s.pay_lock = maya, time.monotonic(), float("-inf"), threading.Lock()
     return s
 
 
