@@ -47,6 +47,15 @@ def test_the_cadence_is_polled_no_more_often_than_the_poll_interval():
     assert len(m.ticks) == 2
 
 
+def test_a_fresh_boot_with_a_small_monotonic_clock_does_not_count_as_a_recent_write(monkeypatch):
+    m = Maya()
+    s = session(m)
+    s.active = 10.0
+    monkeypatch.setattr(ds.time, "monotonic", lambda: 10.0 + flow.ROUTINE_TICKS_S + 1)
+    s.tick()
+    assert m.ticks == []
+
+
 def test_an_idle_window_stops_ticking_and_a_deal_step_starts_it_again():
     m = Maya()
     s = session(m)
@@ -118,10 +127,10 @@ def test_a_refused_write_and_a_read_only_form_do_not_restart_the_cadence():
     p.ctl = type("C", (), {"run": staticmethod(refuse)})()
     with pytest.raises(pt.Refused):
         p.run("receive")
-    assert p.wrote_at == 0.0
+    assert p.wrote_at == float("-inf")
     p.ctl = type("C", (), {"run": staticmethod(lambda *a: {})})()
     p.run("ruling", "entries")
     p.run("report")
-    assert p.wrote_at == 0.0
+    assert p.wrote_at == float("-inf")
     p.run("report", "--share")
     assert p.wrote_at > 0

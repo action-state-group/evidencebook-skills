@@ -641,7 +641,7 @@ class Session:
         while a deal step is less than :data:`flow.ROUTINE_TICKS_S` old, so an idle window stops stamping the witness; a
         write to her book (:data:`party.WRITING`, whoever took it) starts it again. Bounded by :data:`TICK_WAIT_S`: it never holds her book's lock past that."""
         now = time.monotonic()
-        if now - max(self.active, getattr(self.maya, "wrote_at", 0.0)) >= flow.ROUTINE_TICKS_S or now - self.ticked_at < TICK_POLL_S:
+        if now - max(self.active, getattr(self.maya, "wrote_at", float("-inf"))) >= flow.ROUTINE_TICKS_S or now - self.ticked_at < TICK_POLL_S:
             return
         self.ticked_at = now
         self.maya.tick(now + TICK_WAIT_S)
