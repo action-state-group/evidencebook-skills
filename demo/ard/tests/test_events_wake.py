@@ -164,3 +164,36 @@ def test_the_windows_recipes_carry_the_flag_only_when_set(monkeypatch):
     args = lambda e: ow.recipe("alder", "fake", environ=e)["extensions"][0]["args"]  # noqa: E731
     assert "ARD_EVENTS_WAKE=1" in args(env | {"ARD_EVENTS_WAKE": "1"})
     assert not any(a.startswith("ARD_EVENTS_WAKE") for a in args(env))
+
+
+def test_a_late_request_with_the_same_arrival_time_is_still_delivered(tmp_path):
+    _same_second(tmp_path, 2)
+    first = events_wake.poll(tmp_path, "maya", "0:", max_events=1)
+    [done] = first["events"]
+    assert first["hasMore"] is True
+    rest = events_wake.poll(tmp_path, "maya", first["cursor"])
+    assert len(rest["events"]) == 1 and rest["events"][0]["eventId"] != done["eventId"]
+    c = wire.send_json(tmp_path, "maya", "deal-" + "cd" * 8, "adjrequest", {"nonce": "late"})
+    os.utime(c, ns=(10**18, 10**18))  # the same arrival time, after both were given
+    later = events_wake.poll(tmp_path, "maya", rest["cursor"])
+    assert len(later["events"]) == 1 and later["events"][0]["eventId"] not in {done["eventId"], rest["events"][0]["eventId"]}
+    assert events_wake.poll(tmp_path, "maya", later["cursor"])["events"] == []
+
+
+def test_a_truncated_empty_page_moves_the_cursor_past_the_gap(tmp_path):
+    _same_second(tmp_path, 1)
+    now = 10**18 + 5 * 10**9
+    got = events_wake.poll(tmp_path, "maya", "0:", max_age_ms=1000, now_ns=now)
+    assert got["truncated"] is True and got["cursor"] != "0:"
+    again = events_wake.poll(tmp_path, "maya", got["cursor"], max_age_ms=1000, now_ns=now)
+    assert again["truncated"] is False and again["events"] == []
+    wider = events_wake.poll(tmp_path, "maya", got["cursor"], max_age_ms=60_000, now_ns=now)
+    assert wider["events"] == []  # the skipped request is not replayed
+
+
+@pytest.mark.parametrize("cursor", ["123:garbage", "\u00b2:", "", "1:" + "a" * 17, "-1:", "12", "1:ab,"])
+def test_a_malformed_cursor_is_invalid_params(tmp_path, monkeypatch, cursor):
+    s = _server(tmp_path, monkeypatch)
+    with pytest.raises(MCPError) as e:
+        _ask(s, "events/poll", name=events_wake.EVENT, cursor=cursor)
+    assert e.value.code == t.INVALID_PARAMS

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,13 +70,25 @@ def _bad(what: str) -> MCPError:
     return MCPError(INVALID_PARAMS, f"Invalid params: {what}")
 
 
-def _position(cursor: str) -> tuple[int, str]:
-    """The opaque cursor this server issues: the arrival time and digest of the last event given, so two requests with
-    one timestamp never straddle a page."""
-    ns, _, digest = cursor.partition(":")
-    if not ns.isdigit():
+_CURSOR = re.compile(r"([0-9]{1,19}):([0-9a-f]{0,16}(?:,[0-9a-f]{16})*)")
+
+
+def _short(digest: str) -> str:
+    return digest[len("sha256:"):][:16]
+
+
+def _position(cursor: str) -> tuple[int, set[str]]:
+    """The opaque cursor this server issues: the arrival time of the last event given and the (shortened) digests already
+    given at exactly that time, so requests that share a timestamp never straddle a page and a late one with the same
+    timestamp is still delivered."""
+    m = _CURSOR.fullmatch(cursor)
+    if not m:
         raise _bad("cursor")
-    return int(ns), digest
+    return int(m[1]), {d for d in m[2].split(",") if d}
+
+
+def _cursor(ns: int, seen: set[str]) -> str:
+    return f"{ns}:" + ",".join(sorted(seen))
 
 
 def poll(home: Path, me: str, cursor: str | None, max_events: int | None = None,
@@ -90,18 +103,26 @@ def poll(home: Path, me: str, cursor: str | None, max_events: int | None = None,
     found = arrived(home, me)
     base = {"resultType": "complete", "nextPollMs": 5000}
     if after is None:
-        last = found[-1] if found else None
-        return {**base, "events": [], "cursor": f"{last[0]}:{last[1]}" if last else "0:", "truncated": False,
-                "hasMore": False}
-    new = [e for e in found if e[:2] > after]
-    truncated = False
+        if not found:
+            return {**base, "events": [], "cursor": "0:", "truncated": False, "hasMore": False}
+        ns = found[-1][0]
+        return {**base, "events": [], "cursor": _cursor(ns, {_short(e[1]) for e in found if e[0] == ns}),
+                "truncated": False, "hasMore": False}
+    cur_ns, seen = after
+    new = [e for e in found if e[0] > cur_ns or (e[0] == cur_ns and _short(e[1]) not in seen)]
+    truncated, floor = False, None
     if max_age_ms is not None:
         floor = (time.time_ns() if now_ns is None else now_ns) - max_age_ms * 1_000_000
         fresh = [e for e in new if e[0] >= floor]
         truncated, new = len(fresh) < len(new), fresh
     batch = new[:max_events or MAX_EVENTS]
-    return {**base, "events": [e[2] for e in batch], "cursor": f"{batch[-1][0]}:{batch[-1][1]}" if batch else cursor,
-            "truncated": truncated, "hasMore": len(new) > len(batch)}
+    if batch:
+        ns = batch[-1][0]
+        out = _cursor(ns, {_short(e[1]) for e in batch if e[0] == ns} | (seen if ns == cur_ns else set()))
+    else:  # nothing to give: after a truncation the cursor moves past the gap, so it is not reported again
+        out = _cursor(max(cur_ns, floor), set()) if truncated else cursor
+    return {**base, "events": [e[2] for e in batch], "cursor": out, "truncated": truncated,
+            "hasMore": len(new) > len(batch)}
 
 
 class _ListParams(RequestParams):
