@@ -628,7 +628,7 @@ def _hold_answered(monkeypatch, how, shows=False, held=True):
 
     import buyer
     book, asked = Book(), []
-    monkeypatch.setattr(buyer.limits, "sealed", lambda maya: limits.Limits(None, 1000))
+    monkeypatch.setattr(buyer.limits, "sealed", lambda maya: limits.Limits(None, 1000) if held else limits.Limits())
     monkeypatch.setattr(buyer.limits, "pin", lambda *a: None)
     monkeypatch.setattr(buyer.limits, "unpin", lambda *a: None)
     monkeypatch.setattr(buyer, "draft_deal", lambda *a, **k: buyer.Deal("deal-0123456789abcdef", "alder", "k", 2000, "o", "x", "rin"))

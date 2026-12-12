@@ -257,7 +257,7 @@ def asked_through_open_and_pay(monkeypatch, checked) -> buyer.Question:
     monkeypatch.setattr(buyer, "check_payment", lambda *a: checked)
     monkeypatch.setattr(buyer, "cancel_draft", lambda *a: None)
     monkeypatch.setattr(buyer, "report_rules", lambda *a: None)
-    maya = types.SimpleNamespace(name="maya", approve=lambda *a: None)
+    maya = types.SimpleNamespace(name="maya", approve=lambda *a, **k: None)
     rail = types.SimpleNamespace(SEALED="simulated", checked_invoice=lambda msat: types.SimpleNamespace(payment_hash="h"))
     assert buyer.open_and_pay(None, maya, "alder", "k" * 64, types.SimpleNamespace(price_msat=1000), {}, rail, "Pay Alder.",
                               lambda q: asked.append(q) or "no", lambda *a: None, simulated=True) is None
