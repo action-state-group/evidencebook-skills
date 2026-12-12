@@ -847,10 +847,9 @@ def test_a_spending_limit_holds_an_order_before_the_seller_hears_of_it(world, mo
     made = buyer.open_and_pay(w["home"], w["maya"], "alder", w["keys"]["alder"], a, w["adj"].named(), pay.FakeRail(),
                               "Pay (test)", answer("yes", True), lambda *_: None, simulated=True, picked="Pick Alder Print Co.")
     assert made is not None
-    # both answers, shown: this capsulectl takes the labels and seals the answer (evidencebook#1569), or has no such flag
-    labels = [json.loads(n[n.index("--shown-options") + 1]) for n in noted if "--shown-options" in n]
-    assert len(noted) == 2
-    assert labels == ([{"hold": "Don't buy", "proceed": "Buy anyway"}] * 2 if pt.takes_shown_options(w["maya"].ctl.binary) else [])
+    # both answers, shown: capsulectl takes the labels with each (evidencebook#1569). This run's capsulectl-deal is built from
+    # evidencebook main, which has the flag; asking the probe here would let a probe that always says no pass
+    assert [json.loads(n[n.index("--shown-options") + 1]) for n in noted] == [{"hold": "Don't buy", "proceed": "Buy anyway"}] * 2
     _rules_results(reports, "not_met", "not_met")  # evidencebook-skills#971: Don't buy's check and Buy anyway's
     _report_and_a_verb_wait_for_the_store(w["maya"], made[0], reports[-1]["check_id"])
     assert over in asked[-1].held.reasons
