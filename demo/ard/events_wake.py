@@ -70,7 +70,7 @@ def _bad(what: str) -> MCPError:
     return MCPError(INVALID_PARAMS, f"Invalid params: {what}")
 
 
-_CURSOR = re.compile(r"([0-9]{1,19}):([0-9a-f]{0,16}(?:,[0-9a-f]{16})*)")
+_CURSOR = re.compile(r"([0-9]{1,19}):((?:[0-9a-f]{16}(?:,[0-9a-f]{16})*)?)")
 
 
 def _short(digest: str) -> str:

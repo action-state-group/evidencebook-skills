@@ -191,7 +191,7 @@ def test_a_truncated_empty_page_moves_the_cursor_past_the_gap(tmp_path):
     assert wider["events"] == []  # the skipped request is not replayed
 
 
-@pytest.mark.parametrize("cursor", ["123:garbage", "\u00b2:", "", "1:" + "a" * 17, "-1:", "12", "1:ab,"])
+@pytest.mark.parametrize("cursor", ["123:garbage", "\u00b2:", "", "1:" + "a" * 17, "-1:", "12", "1:ab,", "1:,0123456789abcdef", "1:ab,0123456789abcdef", "1:0123456789abcdef,"])
 def test_a_malformed_cursor_is_invalid_params(tmp_path, monkeypatch, cursor):
     s = _server(tmp_path, monkeypatch)
     with pytest.raises(MCPError) as e:
