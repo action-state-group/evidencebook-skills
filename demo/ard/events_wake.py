@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from mcp.server.extension import Extension, MethodBinding
-from mcp_types import RequestParams
+from mcp.shared.exceptions import MCPError
+from mcp_types import INVALID_PARAMS, RequestParams
 
 
 FLAG = "ARD_EVENTS_WAKE"
@@ -32,42 +34,74 @@ DESCRIPTOR = {
     "description": "EXPERIMENTAL. An evidence request is waiting for this party. Carries a pointer only.",
     "delivery": ["poll"],
     "inputSchema": {"type": "object", "properties": {}},
-    "payloadSchema": {"type": "object", "required": ["kind", "request_digest"],
-                      "properties": {"kind": {"type": "string"}, "request_digest": {"type": "string"},
-                                     "carriage_id": {"type": "string"}}},
+    "payloadSchema": {"type": "object", "required": ["kind", "request_digest"], "additionalProperties": False,
+                      "properties": {"kind": {"type": "string"}, "request_digest": {"type": "string"}}},
 }
+#: SEP-3415's provisional NotFound code (unknown event name); a bad argument is the standard Invalid params.
+NOT_FOUND = -32023
+MAX_EVENTS = 50
 
 
 def enabled() -> bool:
     return os.environ.get(FLAG) == "1"
 
 
-def arrived(home: Path, me: str) -> list[tuple[int, dict]]:
-    """Each request waiting in ``me``'s folder as (arrival time in ns, EventOccurrence), oldest first."""
+def arrived(home: Path, me: str) -> list[tuple[int, str, dict]]:
+    """Each request waiting in ``me``'s folder as (arrival ns, digest, EventOccurrence), in that order. A file that goes
+    away or is replaced while listed is skipped or read whole: its bytes and time come from one open file."""
     import wire  # the demo's own folders; imported here so this module loads with the MCP SDK alone
     out = []
     for kind in KINDS:
-        for _deal, f in wire.pending(home, me, kind):
-            data, ns = f.read_bytes(), f.stat().st_mtime_ns
+        for f in wire._dir(home, me).glob(f"*.{kind}.json"):
+            try:
+                with open(f, "rb") as fh:
+                    data, ns = fh.read(), os.fstat(fh.fileno()).st_mtime_ns
+            except FileNotFoundError:
+                continue
             digest = "sha256:" + hashlib.sha256(data).hexdigest()
             when = datetime.fromtimestamp(ns / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            out.append((ns, {"eventId": digest, "name": EVENT, "timestamp": when,
-                             "data": {"kind": "evidence_request", "request_digest": digest}}))
-    return sorted(out, key=lambda e: e[0])
+            out.append((ns, digest, {"eventId": digest, "name": EVENT, "timestamp": when,
+                                     "data": {"kind": "evidence_request", "request_digest": digest}}))
+    return sorted(out, key=lambda e: e[:2])
 
 
-def poll(home: Path, me: str, cursor: str | None, max_events: int = 50) -> dict[str, Any]:
+def _bad(what: str) -> MCPError:
+    return MCPError(INVALID_PARAMS, f"Invalid params: {what}")
+
+
+def _position(cursor: str) -> tuple[int, str]:
+    """The opaque cursor this server issues: the arrival time and digest of the last event given, so two requests with
+    one timestamp never straddle a page."""
+    ns, _, digest = cursor.partition(":")
+    if not ns.isdigit():
+        raise _bad("cursor")
+    return int(ns), digest
+
+
+def poll(home: Path, me: str, cursor: str | None, max_events: int | None = None,
+         max_age_ms: int | None = None, now_ns: int | None = None) -> dict[str, Any]:
     """``events/poll``: a ``null`` cursor starts from now (no events, a fresh cursor); otherwise the events that arrived
-    after the cursor, at most ``max_events``."""
+    after the cursor, at most ``max_events``, none older than ``max_age_ms`` (``truncated`` says some were left out)."""
+    if max_events is not None and max_events < 1:
+        raise _bad("maxEvents")
+    if max_age_ms is not None and max_age_ms < 0:
+        raise _bad("maxAgeMs")
+    after = _position(cursor) if cursor is not None else None
     found = arrived(home, me)
-    if cursor is None:
-        return {"resultType": "complete", "events": [], "cursor": str(found[-1][0] if found else 0),
-                "truncated": False, "hasMore": False, "nextPollMs": 5000}
-    after = [e for e in found if e[0] > int(cursor)]
-    batch = after[:max_events]
-    return {"resultType": "complete", "events": [e for _ns, e in batch],
-            "cursor": str(batch[-1][0]) if batch else cursor, "truncated": False,
-            "hasMore": len(after) > len(batch), "nextPollMs": 5000}
+    base = {"resultType": "complete", "nextPollMs": 5000}
+    if after is None:
+        last = found[-1] if found else None
+        return {**base, "events": [], "cursor": f"{last[0]}:{last[1]}" if last else "0:", "truncated": False,
+                "hasMore": False}
+    new = [e for e in found if e[:2] > after]
+    truncated = False
+    if max_age_ms is not None:
+        floor = (time.time_ns() if now_ns is None else now_ns) - max_age_ms * 1_000_000
+        fresh = [e for e in new if e[0] >= floor]
+        truncated, new = len(fresh) < len(new), fresh
+    batch = new[:max_events or MAX_EVENTS]
+    return {**base, "events": [e[2] for e in batch], "cursor": f"{batch[-1][0]}:{batch[-1][1]}" if batch else cursor,
+            "truncated": truncated, "hasMore": len(new) > len(batch)}
 
 
 class _ListParams(RequestParams):
@@ -79,6 +113,7 @@ class _PollParams(RequestParams):
     arguments: dict[str, Any] | None = None
     cursor: str | None = None
     maxEvents: int | None = None
+    maxAgeMs: int | None = None
 
 
 class EventsWake(Extension):
@@ -93,11 +128,8 @@ class EventsWake(Extension):
 
         async def poll_(_ctx, params):
             if params.name != EVENT:
-                raise ValueError(f"no event named {params.name!r}")
-            try:
-                return poll(self._home_of(), self._me, params.cursor, params.maxEvents or 50)
-            except ValueError as exc:  # a cursor this server did not issue
-                raise ValueError(f"bad cursor: {exc}") from exc
+                raise MCPError(NOT_FOUND, f"no event named {params.name!r}")
+            return poll(self._home_of(), self._me, params.cursor, params.maxEvents, params.maxAgeMs)
 
         return (MethodBinding("events/list", _ListParams, list_), MethodBinding("events/poll", _PollParams, poll_))
 
