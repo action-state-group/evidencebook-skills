@@ -565,6 +565,11 @@ def gate_off() -> bool:
 
 # -- the buyer's session ------------------------------------------------------------------------------
 
+#: How often the loop polls the cadence for Maya's book, and the longest one poll may hold her book (Session.tick).
+TICK_POLL_S = 15
+TICK_WAIT_S = 20
+
+
 class Session:
     """Maya's run: her profile, the sellers found, the evidence, the assessments, the pick and the deals."""
 
@@ -587,6 +592,8 @@ class Session:
         self.picked: dict[str, str] = {}
         self.deals: list[buyer.Deal] = buyer.deals_from_notes(self.maya)  # a reopened window keeps its deals
         self.pay_lock = threading.Lock()
+        self.active = time.monotonic()  # her last deal step (:meth:`tick`): the cadence's ticks go on for flow.ROUTINE_TICKS_S after it
+        self.ticked_at = 0.0  # when the loop last polled the cadence
         self.log: list[str] = []
         self.failing: set[str] = set()  # the trying-again lines said since the last other line
         self.finished_at: dict[str, float] = {}  # when each deal's delivery was first seen (buyer.hosted_sellers_awaited)
@@ -603,6 +610,7 @@ class Session:
         """Maya's agent enters a ruling on her deals as soon as the adjudicator publishes it, as a seller's does."""
         while True:
             for what, step in (
+                    ("keeping your book's checkpoints", self.tick),
                     ("answering the adjudicator's request for your books",
                      lambda: adj.answer_requests(self.home, self.maya, BUYER, "buyer", self.say)),
                     ("entering the adjudicator's ruling",
@@ -618,9 +626,30 @@ class Session:
                     self.say(screens.trying_again(what, exc))
             time.sleep(3)
 
+    def tick(self) -> None:
+        """The cadence's poll for Maya's book (evidencebook-skills#1207: only a seller's loop ticked, so her book kept records
+        after its last checkpoint and ``deal report`` was refused until a manual ``deal tick``). Every :data:`TICK_POLL_S`
+        while a deal step is less than :data:`flow.ROUTINE_TICKS_S` old, so an idle window stops stamping the witness; a
+        payment (:meth:`step`) starts it again. Bounded by :data:`TICK_WAIT_S`: it never holds her book's lock past that."""
+        now = time.monotonic()
+        if now - self.active >= flow.ROUTINE_TICKS_S or now - self.ticked_at < TICK_POLL_S:
+            return
+        self.ticked_at = now
+        self.maya.tick(now + TICK_WAIT_S)
+
+    def step(self) -> None:
+        """A deal step was taken: the cadence's ticks go on (:meth:`tick`)."""
+        self.active = time.monotonic()
+
     def _deliveries(self) -> None:
-        with self.pay_lock:  # not while ard_pay itself pays or waits for the same delivery
+        # not while ard_pay itself pays or waits for the same delivery; a busy payment skips this round instead of holding the
+        # loop (and with it the cadence tick) until the payment is over
+        if not self.pay_lock.acquire(blocking=False):
+            return
+        try:
             buyer.pick_up_deliveries(self.home, self.maya, self.say, refresh=False)  # the statements step just refreshed the sellers it awaits
+        finally:
+            self.pay_lock.release()
 
     @property
     def keys(self) -> dict[str, str]:
@@ -1434,6 +1463,7 @@ def _pay(s, key: str, gen: int, a, seller_key: str, request: str, picked: str) -
     shared = f"{SELLERS['alder']['label']} and {SELLERS['kestrel']['label']}"
     words = _RAIL_WORDS[0].format(shared=shared) if _real() else _RAIL_WORDS[1]
     summary = f"Pay {name} {screens.msat(a.price_msat)} {words}."
+    s.step()
     with s.pay_lock:
         answer: dict = {}
 
@@ -1472,6 +1502,7 @@ def _pay(s, key: str, gen: int, a, seller_key: str, request: str, picked: str) -
             # what to do with them is ard_pay's description, never a line of the result (#1146)
             print("\n".join([HELD_REASONS] + screens.reason_lines(held.reasons)))
         deal, payment = made
+        s.step()
         s.deals.append(deal)
         who = ("the simulated rail paid it (no money moved)" if not _real() else "your wallet paid it")
         print(f"invoice {screens.msat(payment.invoice_msat)}; {who}: {payment.status}{screens.fee_note(payment.fee_msat, _real())}")
