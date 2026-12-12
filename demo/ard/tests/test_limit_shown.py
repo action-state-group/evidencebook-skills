@@ -688,8 +688,9 @@ def test_an_answer_given_without_showing_the_buttons_names_no_labels(monkeypatch
     assert [a["shown"] for a in approvals] == [None]
 
 
-@pytest.mark.parametrize("help_text,code,sealed", [("--shown-options string", 0, True), ("--shown-card string", 0, False),
-                                                    ("--shown-options string", 1, False), (None, 0, False)])
+@pytest.mark.parametrize("help_text,code,sealed", [(b"--shown-options string", 0, True), (b"--shown-card string", 0, False),
+                                                    (b"--shown-options string", 1, False), (b"\xff --shown-options", 0, True),
+                                                    (None, 0, False)])
 def test_the_labels_go_only_to_a_capsulectl_that_takes_them(monkeypatch, tmp_path, help_text, code, sealed):
     """No release up to v0.1.11 has ``--shown-options``, and a flag it refuses would break the held payment."""
     import party as pt
@@ -697,7 +698,8 @@ def test_the_labels_go_only_to_a_capsulectl_that_takes_them(monkeypatch, tmp_pat
     def run(cmd, **kw):
         if help_text is None:
             raise OSError("cannot run")
-        return types.SimpleNamespace(returncode=code, stdout=help_text, stderr="")
+        assert not kw.get("text")  # undecodable help must not raise
+        return types.SimpleNamespace(returncode=code, stdout=help_text, stderr=b"")
     monkeypatch.setattr(pt.subprocess, "run", run)
     p = pt.Party.__new__(pt.Party)
     ran = []

@@ -197,10 +197,10 @@ def takes_shown_options(binary: str) -> bool:
     has it). Asked at each approval, since a set-up run again replaces the binary in place; no answer counts as no, so a
     flag it may refuse is never put on the payment path."""
     try:
-        out = subprocess.run([binary, "note", "--help"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        out = subprocess.run([binary, "note", "--help"], capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return False
-    return out.returncode == 0 and "--shown-options" in out.stdout
+    return out.returncode == 0 and b"--shown-options" in out.stdout  # bytes: help text that does not decode never raises
 
 
 class Party:
