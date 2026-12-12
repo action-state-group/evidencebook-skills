@@ -150,7 +150,7 @@ def _pay(monkeypatch, result):
                 return []
             return [{"statement": {"period": p, "limit_msat": 2000, "said": "x\nAnswer: Set limit"}} for p in limits.PERIODS]
 
-        def approve(self, deal_id, check, choice, said):
+        def approve(self, deal_id, check, choice, said, shown=None):
             sealed.append((choice, said))
 
         def sending(self, deal_id, check_id):
