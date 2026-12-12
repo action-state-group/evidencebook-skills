@@ -58,6 +58,7 @@ import adjudicator as adj  # noqa: E402
 import ard  # noqa: E402
 import buyer  # noqa: E402
 import dnsaid  # noqa: E402
+import events_wake  # noqa: E402
 import finder  # noqa: E402
 import flow  # noqa: E402
 import link  # noqa: E402
@@ -76,12 +77,15 @@ ROLE = os.environ.get("ARD_ROLE", "maya")
 if ROLE not in (BUYER, ADJUDICATOR, *SELLERS):
     raise SystemExit(f"ARD_ROLE must be maya, alder, kestrel or adjudicator, not {ROLE!r}")
 
-server = FastMCP(f"ard_{ROLE}")
 DEFAULT_HOME = "~/.config/ard-commerce-demo"
 
 
 def _home() -> Path:
     return Path(os.environ.get("ARD_HOME", DEFAULT_HOME)).expanduser()
+
+
+# EXPERIMENTAL, off unless ARD_EVENTS_WAKE=1: offers the MCP Events extension (events_wake.py, #1199).
+server = FastMCP(f"ard_{ROLE}", extensions=events_wake.extensions(_home, ROLE))
 
 
 def _rail_name() -> str:
