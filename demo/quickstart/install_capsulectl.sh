@@ -21,6 +21,25 @@ book_ok() {
       and (.[0].presentations_refused // [] | length == 0)
       and any(.[0].presentations[]?; .id | startswith("capsuleviewer.standard-history/"))' >/dev/null
 }
+# version_check_line: the `version_check` field of `capsulectl plugin install` (stdin), as the line this script prints. A
+# development build's "not checked: ..." says not what was not checked: the plugin's core_version against the core's.
+# Any other value is printed as it is.
+version_check_line() {
+  jq -r '.version_check | if type == "string" and startswith("not checked:")
+    then . + "; the plugin'"'"'s core_version was not compared with the core'"'"'s" else . end'
+}
+# logged <command...>: the command's output goes to $BUILD_LOG (go's and npm's download lines, npm's notices), so the
+# set-up's own lines stay readable; a command that fails prints what it wrote to stderr (the log's last lines) and fails.
+logged() {
+  local mark rc=0
+  mark=$(wc -l <"$BUILD_LOG")
+  "$@" >>"$BUILD_LOG" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "--- the failed step's output (all of it: $BUILD_LOG) ---" >&2
+    tail -n +"$((mark + 1))" "$BUILD_LOG" | tail -n 40 >&2
+  fi
+  return "$rc"
+}
 # A plugin capsulectl refuses that is not this one is named, not fatal: the runbook needs only the book plugin.
 refused_note() {
   "$HOME/.local/bin/capsulectl" plugin ls 2>/dev/null | jq -r '.refused // [] | .[] | "note: capsulectl refuses another plugin: \(.)"' >&2 || true
@@ -57,7 +76,7 @@ install_set() {
     && rm -rf "$HOME/.local/lib/capsulectl/plugins/standard-history-module" \
     && cp -R "$D/standard-history-module" "$HOME/.local/lib/capsulectl/plugins/" \
     && install -m 755 "$D/bin/capsulectl" "$HOME/.local/bin/capsulectl" \
-    && "$HOME/.local/bin/capsulectl" plugin install "$D/bin/capsulectl-book" | jq -r .version_check \
+    && "$HOME/.local/bin/capsulectl" plugin install "$D/bin/capsulectl-book" | version_check_line \
     && cli_plugins_install \
     && "$HOME/.local/bin/capsulectl" --version | grep -qF "capsulectl $CORE_V (commit $CAPSULE_CLI_COMMIT" \
     && book_ok
@@ -76,6 +95,9 @@ install_main() {
   CORE_V="main-${CAPSULE_CLI_COMMIT:0:7}" V="main-${eb:0:7}"
   D=$(mktemp -d)
   # the page runtime is brought up to the viewer's ts/ in a work tree of its own, so the checkout is never changed
+  BUILD_LOG="$dir/build.log"
+  : >"$BUILD_LOG" || die "could not write the build log $BUILD_LOG"
+  echo "  The builds' own output (go and npm downloads, notices) goes to $BUILD_LOG; a failed step prints its last lines here."
   VIEWER_CHECKOUT="$dir/capsule-viewer"
   VIEWER_BUILD=$(mktemp -d "$dir/.viewer-build.XXXXXX")
   # removes that one work tree and its registration; any other of the checkout's is left alone
@@ -83,20 +105,20 @@ install_main() {
   git -C "$VIEWER_CHECKOUT" worktree add -q --detach "$VIEWER_BUILD" "$viewer" \
     || die "could not make a work tree of capsule-viewer main ($viewer)"
   echo "  Building the page runtime of capsule-viewer ${viewer:0:7} ..."
-  (cd "$VIEWER_BUILD" && scripts/pageruntime.sh --stage) || die "capsule-viewer main ($viewer) did not build its page runtime"
+  (cd "$VIEWER_BUILD" && logged scripts/pageruntime.sh --stage) || die "capsule-viewer main ($viewer) did not build its page runtime"
   mkdir -p "$D/bin" "$D/home" "$D/standard-history-module"
   echo "  Building capsulectl from capsule-cli ${CAPSULE_CLI_COMMIT:0:7} ..."
-  (cd "$dir/capsule-cli" && go build -trimpath -ldflags "-X $pkg.CLIVersion=$CORE_V -X $pkg.CLICommit=$CAPSULE_CLI_COMMIT" \
+  (cd "$dir/capsule-cli" && logged go build -trimpath -ldflags "-X $pkg.CLIVersion=$CORE_V -X $pkg.CLICommit=$CAPSULE_CLI_COMMIT" \
     -o "$D/bin/capsulectl" ./cmd/capsulectl) || die "capsule-cli main ($CAPSULE_CLI_COMMIT) did not build"
   echo "  Building capsule-cli ${CAPSULE_CLI_COMMIT:0:7}'s own plugins (judge, contract, result, ...) ..."
   PLUGIN_LDFLAGS="-X $pkg.CLIVersion=$CORE_V -X $pkg.CLICommit=$CAPSULE_CLI_COMMIT" \
-    bash "$EC/scripts/install-capsulectl-plugins.sh" build "$dir/capsule-cli" "$D/bin" || die "capsule-cli main ($CAPSULE_CLI_COMMIT) did not build its plugins"
+    logged bash "$EC/scripts/install-capsulectl-plugins.sh" build "$dir/capsule-cli" "$D/bin" || die "capsule-cli main ($CAPSULE_CLI_COMMIT) did not build its plugins"
   echo "  Building capsulectl-book from evidencebook ${eb:0:7} against capsule-viewer ${viewer:0:7} and capsule-cli ${CAPSULE_CLI_COMMIT:0:7} ..."
   # shellcheck disable=SC1091  # the helper is checked on its own (demo/ard/tests/test_setup.py)
   . "$EC/demo/ard/main_viewer.sh"
-  viewer_modfile "$ctl" "$VIEWER_BUILD" "$D/mods" "$org/evidencebook=$dir/evidencebook" \
+  logged viewer_modfile "$ctl" "$VIEWER_BUILD" "$D/mods" "$org/evidencebook=$dir/evidencebook" \
       "$org/evidencebook/report=$dir/evidencebook/report" "$org/capsule-cli=$dir/capsule-cli" \
-    && (cd "$ctl" && go build -modfile="$D/mods/go.mod" -mod=mod -trimpath -buildvcs=false \
+    && (cd "$ctl" && logged go build -modfile="$D/mods/go.mod" -mod=mod -trimpath -buildvcs=false \
       -ldflags "-X $pkg.CLIVersion=$CORE_V -X $pkg.CLICommit=$CAPSULE_CLI_COMMIT -X $pkg.PluginVersion=$V -X $pkg.PluginCommit=$eb" \
       -o "$D/bin/capsulectl-book" ./cmd/capsulectl-book) \
     || die "capsulectl-book did not build from evidencebook main ($eb) with capsule-viewer main ($viewer) and capsule-cli main ($CAPSULE_CLI_COMMIT); the lines above say which"
@@ -151,7 +173,7 @@ mkdir -p ~/.local/bin ~/.local/lib/capsulectl/plugins
 # the view the plugin declares goes in first, so `capsulectl plugin ls` has nothing refused
 tar -xzf "$D/book/standard-history-$V.tar.gz" -C ~/.local/lib/capsulectl/plugins
 install -m 755 "$D/capsulectl-$V-$P" ~/.local/bin/capsulectl
-~/.local/bin/capsulectl plugin install "$D/book/capsulectl-book-$V-$P" | jq -r .version_check
+~/.local/bin/capsulectl plugin install "$D/book/capsulectl-book-$V-$P" | version_check_line
 book_ok || { echo "capsulectl does not load the book plugin just installed at $V, or refuses its view (capsulectl plugin ls says why)" >&2; exit 1; }
 refused_note
 echo "capsulectl $V and the capsulectl-book plugin: installed in ~/.local/bin"

@@ -7,6 +7,7 @@ whose downloaded capsulectl and plugin are scripts that answer --version and `pl
 
     python3 -m unittest tests.test_quickstart_setup
 """
+import json
 import os
 import pathlib
 import re
@@ -720,6 +721,52 @@ class InstallFromMain(unittest.TestCase):
 
     def test_a_capsule_cli_that_does_not_build_is_named(self):
         self.assert_failed(self.install(), "capsule-cli main (")
+
+    def test_download_and_npm_noise_goes_to_the_log_the_set_up_names(self):
+        # the page runtime's npm notice and go's download lines are not among the set-up's own lines (#1220)
+        write_exe(self.dir / "capsule-viewer" / "scripts" / "pageruntime.sh", 'echo "npm notice New major version"\n')
+        git("add", ".", cwd=self.dir / "capsule-viewer")
+        git("commit", "-q", "-m", "two", cwd=self.dir / "capsule-viewer")
+        write_exe(self.t / "bin" / "go", 'echo "go: downloading example.com/m v1.0.0"; echo "go: boom" >&2; exit 1\n')
+        run = self.install()
+        log = self.dir.resolve() / "build.log"  # the script names the folder as pwd -P resolves it
+        self.assert_failed(run, "capsule-cli main (")
+        self.assertIn(f"goes to {log}", run.stdout)
+        self.assertNotIn("npm notice", run.stdout + run.stderr)
+        self.assertIn("npm notice New major version", log.read_text())
+        self.assertIn("go: downloading example.com/m v1.0.0", log.read_text())
+        # a failed step still shows its own diagnostic, and where the rest is
+        self.assertIn("go: boom", run.stderr)
+        self.assertIn(str(log), run.stderr)
+
+    def test_a_log_that_cannot_be_written_stops_with_that_cause(self):
+        (self.dir / "build.log").mkdir()
+        run = self.install()
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn("could not write the build log", run.stderr)
+        self.assertEqual(self.installed.read_text(), "the one before\n")
+
+
+@unittest.skipUnless(BASH and JQ, "needs bash and jq")
+class VersionCheckLine(unittest.TestCase):
+    """The line install_capsulectl.sh prints from `capsulectl plugin install`'s version_check field (#1220)."""
+
+    def line(self, field):
+        text = INSTALL.read_text()
+        start = text.index("version_check_line() {")
+        fn = text[start:text.index("\n}\n", start) + 3]
+        run = subprocess.run([BASH, "-c", fn + "\nversion_check_line"], input=json.dumps({"version_check": field}),
+                             env={"PATH": f"{pathlib.Path(JQ).parent}:/usr/bin:/bin"}, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout.strip()
+
+    def test_a_development_build_names_what_was_not_checked(self):
+        got = self.line("not checked: this capsulectl is a development build (main-abc1234)")
+        self.assertEqual(got, "not checked: this capsulectl is a development build (main-abc1234); "
+                              "the plugin's core_version was not compared with the core's")
+
+    def test_any_other_value_is_printed_as_it_is(self):
+        self.assertEqual(self.line("ok: core_version 1.2.3 matches"), "ok: core_version 1.2.3 matches")
 
 
 if __name__ == "__main__":
