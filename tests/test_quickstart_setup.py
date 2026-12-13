@@ -540,7 +540,7 @@ case "$1 ${2:-}" in
   "book --version") [ ! -f "$STUB/refuse-book" ] || exit 1
                    if [ -x "$STUB/shadow" ]; then "$STUB/shadow"; else "$P/capsulectl-book" --version; fi ;;
   "plugin install") cp "$3" "$P/capsulectl-book"; chmod +x "$P/capsulectl-book"
-                    echo "{\"version_check\":\"matches capsulectl @V@\"}" ;;
+                    echo "{\"version_check\":\"$(cat "$STUB/version-check" 2>/dev/null || echo "matches capsulectl @V@")\"}" ;;
   "plugin ls") if [ -f "$STUB/refuse-book" ]; then
                  echo "{\"plugins\":[],\"refused\":[{\"path\":\"$P/capsulectl-book\"}]}"
                elif [ -x "$P/capsulectl-book" ]; then
@@ -615,6 +615,16 @@ class InstallSkip(unittest.TestCase):
         self.assertEqual(len(downloads), 2, downloads)
         self.assertTrue(all(" v0.1.5 " in d or " capsulectl/v0.1.5 " in d for d in downloads), downloads)
         self.assertEqual(self.version(), f"capsulectl v0.1.5 (commit {'c' * 40})")
+
+    def test_a_development_build_line_is_printed_once_with_what_was_not_checked(self):
+        # through the script's own entry, not the helper alone (#1220)
+        self.release("v0.1.4", "a" * 40, "b" * 40)
+        (self.stub / "version-check").write_text("not checked: this capsulectl is a development build (main-abc1234)")
+        run, _ = self.install()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        want = ("not checked: this capsulectl is a development build (main-abc1234); "
+                "the capsulectl version this plugin was built for was not compared with this capsulectl's")
+        self.assertEqual(run.stdout.count(want), 1, run.stdout)
 
     def test_a_missing_view_or_plugin_or_another_build_is_installed_again(self):
         self.release("v0.1.4", "a" * 40, "b" * 40)
@@ -700,9 +710,9 @@ class InstallFromMain(unittest.TestCase):
         write_exe(self.t / "bin" / "gh", f'echo "gh $*" >>"{self.t}/log"; exit 1\n')
         (self.t / "log").write_text("")
 
-    def install(self):
+    def install(self, **extra):
         env = {"PATH": f"{self.t / 'bin'}:{pathlib.Path(GIT).parent}:{pathlib.Path(JQ).parent}:/usr/bin:/bin",
-               "HOME": str(self.home), "GH_TOKEN": "not-for-a-build"}
+               "HOME": str(self.home), "GH_TOKEN": "not-for-a-build", **extra}
         return subprocess.run([BASH, str(INSTALL), "--main", str(self.dir)], env=env, capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=60)
 
@@ -724,27 +734,43 @@ class InstallFromMain(unittest.TestCase):
 
     def test_download_and_npm_noise_goes_to_the_log_the_set_up_names(self):
         # the page runtime's npm notice and go's download lines are not among the set-up's own lines (#1220)
-        write_exe(self.dir / "capsule-viewer" / "scripts" / "pageruntime.sh", 'echo "npm notice New major version"\n')
+        write_exe(self.dir / "capsule-viewer" / "scripts" / "pageruntime.sh", 'printf "npm notice no newline"\n')
         git("add", ".", cwd=self.dir / "capsule-viewer")
         git("commit", "-q", "-m", "two", cwd=self.dir / "capsule-viewer")
-        write_exe(self.t / "bin" / "go", 'echo "go: downloading example.com/m v1.0.0"; echo "go: boom" >&2; exit 1\n')
+        write_exe(self.t / "bin" / "go", 'echo "go: downloading example.com/m v1.0.0"; for i in 1 2 3; do echo "go: boom" >&2; done; exit 1\n')
+
         run = self.install()
         log = self.dir.resolve() / "build.log"  # the script names the folder as pwd -P resolves it
         self.assert_failed(run, "capsule-cli main (")
         self.assertIn(f"goes to {log}", run.stdout)
         self.assertNotIn("npm notice", run.stdout + run.stderr)
-        self.assertIn("npm notice New major version", log.read_text())
+        self.assertIn("npm notice no newline", log.read_text())
         self.assertIn("go: downloading example.com/m v1.0.0", log.read_text())
         # a failed step still shows its own diagnostic, and where the rest is
         self.assertIn("go: boom", run.stderr)
+        self.assertEqual(run.stderr.count("go: boom"), 1, run.stderr)  # a repeated line is shown once
+        self.assertNotIn("go: downloading", run.stderr)
+        self.assertNotIn("npm notice", run.stderr)  # the earlier step's unterminated last line is not joined to this step's
         self.assertIn(str(log), run.stderr)
 
     def test_a_log_that_cannot_be_written_stops_with_that_cause(self):
         (self.dir / "build.log").mkdir()
-        run = self.install()
+        (self.dir / "build.log" / "kept").write_text("x")  # a folder with content cannot be removed
+        tmpdir = self.t / "tmp"
+        tmpdir.mkdir()
+        run = self.install(TMPDIR=str(tmpdir))
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
         self.assertIn("could not write the build log", run.stderr)
         self.assertEqual(self.installed.read_text(), "the one before\n")
+        self.assertEqual(list(tmpdir.iterdir()), [])  # no scratch folder is left behind
+
+    def test_a_link_left_at_the_logs_name_is_replaced_not_written_through(self):
+        target = self.t / "precious"
+        target.write_text("keep me\n")
+        (self.dir / "build.log").symlink_to(target)
+        self.install()
+        self.assertEqual(target.read_text(), "keep me\n")
+        self.assertFalse((self.dir / "build.log").is_symlink())
 
 
 @unittest.skipUnless(BASH and JQ, "needs bash and jq")
@@ -763,7 +789,7 @@ class VersionCheckLine(unittest.TestCase):
     def test_a_development_build_names_what_was_not_checked(self):
         got = self.line("not checked: this capsulectl is a development build (main-abc1234)")
         self.assertEqual(got, "not checked: this capsulectl is a development build (main-abc1234); "
-                              "the plugin's core_version was not compared with the core's")
+                              "the capsulectl version this plugin was built for was not compared with this capsulectl's")
 
     def test_any_other_value_is_printed_as_it_is(self):
         self.assertEqual(self.line("ok: core_version 1.2.3 matches"), "ok: core_version 1.2.3 matches")

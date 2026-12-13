@@ -22,21 +22,23 @@ book_ok() {
       and any(.[0].presentations[]?; .id | startswith("capsuleviewer.standard-history/"))' >/dev/null
 }
 # version_check_line: the `version_check` field of `capsulectl plugin install` (stdin), as the line this script prints. A
-# development build's "not checked: ..." says not what was not checked: the plugin's core_version against the core's.
+# development build's "not checked: ..." says not what was not checked: the plugin's core_version (the capsulectl version it
+# was built for) against this capsulectl's.
 # Any other value is printed as it is.
 version_check_line() {
   jq -r '.version_check | if type == "string" and startswith("not checked:")
-    then . + "; the plugin'"'"'s core_version was not compared with the core'"'"'s" else . end'
+    then . + "; the capsulectl version this plugin was built for was not compared with this capsulectl'"'"'s" else . end'
 }
 # logged <command...>: the command's output goes to $BUILD_LOG (go's and npm's download lines, npm's notices), so the
 # set-up's own lines stay readable; a command that fails prints what it wrote to stderr (the log's last lines) and fails.
 logged() {
   local mark rc=0
-  mark=$(wc -l <"$BUILD_LOG")
+  mark=$(wc -c <"$BUILD_LOG")  # bytes, so an earlier step's last line with no newline is not joined to this one's
   "$@" >>"$BUILD_LOG" 2>&1 || rc=$?
   if [ "$rc" -ne 0 ]; then
-    echo "--- the failed step's output (all of it: $BUILD_LOG) ---" >&2
-    tail -n +"$((mark + 1))" "$BUILD_LOG" | tail -n 40 >&2
+    echo "--- the failed step's output (last 40 distinct lines; full output: $BUILD_LOG) ---" >&2
+    # the download lines are not the cause, and a failure that repeats one line per module is shown once
+    tail -c +"$((mark + 1))" "$BUILD_LOG" | grep -v '^go: downloading ' | awk '!seen[$0]++' | tail -n 40 >&2
   fi
   return "$rc"
 }
@@ -93,11 +95,13 @@ install_main() {
   viewer=$(git -C "$dir/capsule-viewer" rev-parse HEAD)
   eb=$EVIDENCEBOOK_COMMIT ctl="$dir/evidencebook/capsulectl"
   CORE_V="main-${CAPSULE_CLI_COMMIT:0:7}" V="main-${eb:0:7}"
+  # a log from an earlier run (or a link left at its name) is removed, never written through
+  BUILD_LOG="$dir/build.log"
+  rm -f "$BUILD_LOG" 2>/dev/null || true  # a folder there is left for the next line to refuse
+  (set -C; : >"$BUILD_LOG") 2>/dev/null || die "could not write the build log $BUILD_LOG"
+  echo "  The builds' own output (go and npm downloads, notices) goes to $BUILD_LOG; a failed step prints its last 40 distinct lines here."
   D=$(mktemp -d)
   # the page runtime is brought up to the viewer's ts/ in a work tree of its own, so the checkout is never changed
-  BUILD_LOG="$dir/build.log"
-  : >"$BUILD_LOG" || die "could not write the build log $BUILD_LOG"
-  echo "  The builds' own output (go and npm downloads, notices) goes to $BUILD_LOG; a failed step prints its last lines here."
   VIEWER_CHECKOUT="$dir/capsule-viewer"
   VIEWER_BUILD=$(mktemp -d "$dir/.viewer-build.XXXXXX")
   # removes that one work tree and its registration; any other of the checkout's is left alone
