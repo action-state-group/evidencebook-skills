@@ -98,8 +98,9 @@ install_main() {
   # a log from an earlier run (or a link left at its name) is removed, never written through
   BUILD_LOG="$dir/build.log"
   rm -f "$BUILD_LOG" 2>/dev/null || true  # a folder there is left for the next line to refuse
-  (set -C; : >"$BUILD_LOG") 2>/dev/null || die "could not write the build log $BUILD_LOG"
-  exec 3>>"$BUILD_LOG"
+  # one open, exclusive: it creates the file or fails, and never follows a link at the name
+  if ! { set -C; exec 3>"$BUILD_LOG"; } 2>/dev/null; then die "could not write the build log $BUILD_LOG"; fi
+  set +C
   echo "  The builds' own output (go and npm downloads, notices) goes to $BUILD_LOG; a failed step prints its last 40 distinct lines here."
   D=$(mktemp -d)
   # the page runtime is brought up to the viewer's ts/ in a work tree of its own, so the checkout is never changed
