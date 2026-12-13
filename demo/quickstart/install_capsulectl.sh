@@ -115,7 +115,7 @@ install_main() {
     || die "capsulectl does not load the book plugin built from evidencebook main ($eb) on capsule-cli main ($CAPSULE_CLI_COMMIT); the installed one is unchanged"
   install_set || die "capsulectl does not load the book plugin just installed, or refuses its view (capsulectl plugin ls says why)"
   refused_note
-  echo "capsulectl $CORE_V and the capsulectl-book plugin $V: built from main and installed in ~/.local/bin"
+  echo "capsulectl $CORE_V and the capsulectl-book plugin $V: built from main and installed in ~/.local/bin; capsule-cli's own plugins (judge, contract, result, ...) built with it and installed in ~/.local/lib/capsulectl/plugins"
 }
 if [ "${1:-}" = --main ]; then
   install_main "${2:?--main needs the folder that holds the checkouts}"
