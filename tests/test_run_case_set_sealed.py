@@ -410,7 +410,7 @@ class InformationalPackSealed(_InformationalPack):
         for version, text in texts.items():
             self.assertIn("1 Resolved · Mock judge · of 3 conversations", text, version)
             self.assertIn("1 Missed · Mock judge · of 3 conversations", text, version)
-        self.assertIn("3 informational evaluations are reported apart", texts["0.1.0"])
+        self.assertIn("3 informational rule checks are reported apart", texts["0.1.0"])
         self.assertRegex(texts["0.1.0"], r"Courteous tone Informational Judged")
         self.assertNotIn("Courteous tone", texts["0.2.0"])
 
