@@ -492,3 +492,13 @@ against the live services.
   second `receive()` call, which waits for the client to disconnect for as long as the answer takes, so a request slower than `READ_S` (a card read that makes
   the seller stamp) died with `BodyRefused` inside the transport's task group (an `ExceptionGroup`, a failed read for the guest). The limit now ends when the
   whole body is in; a test fails on the old code. This reaches the live sellers only with a redeploy.
+
+## 9. The HTTP API for evidence requests (evidencebook-skills#1203; off unless `ARD_HOSTED_EVIDENCE_HTTP=1`)
+
+`evidence_http.py` serves Evidence Request -04's HTTP API beside the signed MCP endpoint: `/.well-known/evidence-manifest` (one static JCS object), `POST /evidence/request` (RFC 9421 signed), `GET /evidence/status/<token>` (signed over `@method` and `@target-uri`, answered only to the key that asked) and the holder's `POST /evidence/status/<token>/decline` (signed by the seller's own key). It reuses the request path of section 3: each request's work runs under the book's lock inside `BookProvider.serve`, and its state (`<seller>/http-ask`: the request, its reply, the status token, the nonce seen) is in the snapshot, so it commits before the answer leaves.
+
+- A request that does not authenticate, is too large or would pass the bounds is answered a signed `request_unauthenticated` or `capacity_exceeded` that the handler signs with the base's key (the shared book is forked from it; no capsulectl verb signs those two reasons for a request it never ran: a derived task against capsulectl would replace this). Everything else is `deal respond`'s own answer, a deal-shaped one unwrapped from `{"refusal": ...}` to its top-level form (`http ask` classifies only a top-level `reason` or `artifact_digest`).
+- Retry and replay: identical bytes get the stored reply or the same Location whatever the clock says; other bytes under a nonce the same requester used are refused.
+- Held requests ("ask me") finish only by their holder's `deal decline`, which stores the signed refusal at the same Location. The reply is kept 24 hours after the later of its storing and the request's deadline, then deleted with its nonce.
+- Growth: at most 20 new requests per requester and 200 in all a day, 8 MiB of this state, a reply of at most 1 MiB (past it the stored reply is a signed `capacity_exceeded`), and a new request only with room left in the book's size limit for its reply.
+- The target URI a signature is checked over is the one the requester used (`https` for a configured public host): behind Cloud Run's proxy it is built from the Host header, as the MCP endpoint's is.

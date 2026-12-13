@@ -331,6 +331,44 @@ Shows that a seller cannot stall a dispute by going silent: the buyer already ho
    **Expect:** its first answer's tool lines list what happened while it was closed: "dispute received", "the adjudicator asked for your books", and "the adjudicator's ruling on deal … entered in your records" (a ruling that arrives only as she reads may be missing: type `What happened while I was away?` again); its reply's first sentence gives when the shop published its offer and the time its History card is as of.
 5. In Kestrel's window type `Show my History card.` **Expect:** its card page opens: 1 deal that did not go as agreed, the operator's 10 sample deals not counted. If the page says "A ruling has arrived but is not on this card yet. Open your History card again in a minute." type `Show my History card.` again after a minute. Then do Runs 13 to 16.
 
+## Variant: an evidence request over HTTPS to a hosted seller (off by default)
+
+A hosted seller (Cloud Run, `demo/ard/hosted`) answers a signed evidence request over HTTPS when it runs with `ARD_HOSTED_EVIDENCE_HTTP=1`. The live sellers do not: turning it on is a separate deploy ([hosted/DEPLOY.md](hosted/DEPLOY.md)), and nothing above depends on it. The ask is capsule-cli's own `capsulectl http ask` ([Evidence Request -04](https://github.com/action-state-group/agent-action-capsule/blob/91c6df7f63366d028ccf6f6db38c694b509477e7/spec/draft-mih-agent-evidence-request-04.md), "HTTP API"); the seller answers only a request signed under a key you hold. The steps below use Alder's origin; any hosted seller with the switch on takes the same.
+
+1. Read the manifest (the same bytes for everyone) and the seller's key id (the `key_id` of its signed commitment, which you check against the key you trust):
+
+   ```
+   curl -s https://alder-svc.yzhang.io/.well-known/evidence-manifest
+   curl -s https://alder-svc.yzhang.io/commitments/alder.json
+   ```
+
+   **Expect:** the manifest names `request_url`, `drafts` (`draft-mih-agent-evidence-request-04`), `subject_forms`, `bindings` (`http`) and `requester_auth` (`required`).
+
+2. Make a signing key and a request. The request carries a fresh `nonce` (a signed request must):
+
+   ```
+   cd "$(mktemp -d)"
+   capsulectl key generate -o ask.seed
+   printf '{"coverage":{"min_freshness":1},"derivation":"standard_history/5","nonce":"%s","profile":"evidence-interop/1","subject":{"full_history":null}}' "$(openssl rand -hex 8)" > request.json
+   ```
+
+3. Ask. The reply is written to `reply.json`:
+
+   ```
+   capsulectl http ask --request request.json --origin https://alder-svc.yzhang.io --output reply.json --signing-key-file ask.seed
+   ```
+
+   **Expect:** `"status": "answered"` and `"outcome": "envelope"`. If the seller held the request instead, the report says `"status": "pending"` with a `location`: wait for it with `capsulectl http poll --wait --location LOCATION --request request.json --output reply.json --signing-key-file ask.seed` (it needs a request `deadline`, or `--window-end TIME`). A seller that does not accept the request answers a signed refusal: `"outcome": "refusal"`, never a silent failure.
+
+4. Verify the reply offline, from two files and the seller's key, with no network and no profile. Replace `SELLER_KEY_ID` with the key id of step 1:
+
+   ```
+   python3 -c 'import json,sys; w=lambda f:{"media_type":"application/json","octets_text":open(f).read()}; print(json.dumps({"history":"standard_history/5","request":w("request.json"),"reply":w("reply.json")}))' > staple.json
+   capsulectl verify --history staple.json --holder-key SELLER_KEY_ID
+   ```
+
+   **Expect:** the verification passes. With any other key in `--holder-key` it does not.
+
 ## Troubleshooting
 
 1. **Reset refuses.** It names the process holding the demo home or the stage's ports: close it (a terminal: `cd ~`), then reset again. An app that keeps a folder of the demo home open counts too (the Claude app, for the demo's `pages` folder): remove that folder from the session or quit the app. If you can't, use a new home: `export ARD_HOME=~/.config/ard-commerce-demo-2` in every terminal, for this run and every later one, then reset and seed.
