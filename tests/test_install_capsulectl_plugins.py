@@ -101,7 +101,7 @@ class InstallCliPlugins(unittest.TestCase):
         self.assertTrue(all("<-ldflags><-X p.CLIVersion=main-abc1234>" in l for l in lines), lines)
 
     def test_a_relative_out_dir_is_the_callers_not_the_checkouts(self):
-        run = self.run_script("build", self.cli, "out", cwd=self.t)
+        run = self.run_script("build", self.cli, "out", cwd=self.t, CDPATH=".")  # an exported CDPATH makes `cd` print the path
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(sorted(p.name for p in (self.t / "out").iterdir()), ["capsulectl-contract", "capsulectl-judge"])
         self.assertFalse((self.cli / "out").exists())

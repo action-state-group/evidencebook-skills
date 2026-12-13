@@ -17,7 +17,7 @@ build() { # CLI_DIR OUT_DIR
   local d f name flags=()
   [[ -n "${PLUGIN_LDFLAGS:-}" ]] && flags=(-ldflags "$PLUGIN_LDFLAGS")
   mkdir -p "$2"
-  out=$(cd "$2" && pwd) # absolute: the build runs in the checkout
+  out=$(unset CDPATH; cd "$2" && pwd) # absolute: the build runs in the checkout
   for d in "$1"/cmd/capsulectl-*/; do
     [[ -d "$d" ]] || continue
     name=$(basename "$d")

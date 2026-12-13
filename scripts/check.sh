@@ -153,7 +153,7 @@ light_select() {
       tests/fresh_env_outcomes.sh) outcomes_touched=1 ;;
       tests/quickstart_guide.sh) guide_touched=1 ;;
       # capsule-cli's plugins (#1218): report-grades and the two book_tools jobs install them through the helper, the guide's set-up through the install script
-      scripts/install-capsulectl-plugins.sh) report_touched=1 obligations_touched=1 outcomes_touched=1 ;;
+      scripts/install-capsulectl-plugins.sh) report_touched=1 obligations_touched=1 outcomes_touched=1 guide_touched=1 ;;
       demo/quickstart/install_capsulectl.sh) guide_touched=1 ;;
       tests/stub_judge.py) obligations_touched=1 ;;
       tests/stub_rater.py) obligations_touched=1 guide_touched=1 ;;
