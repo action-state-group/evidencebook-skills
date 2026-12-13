@@ -47,7 +47,7 @@ DRAFT = "draft-mih-agent-evidence-request-04"
 #: The subject forms answered over HTTP: the standard History card. An adjudicator's copy of a deal stays on the wire (its answer is no
 #: signed envelope the draft's HTTP API can carry), and is refused ``derivation_unsupported`` here.
 ADJUDICATOR_COPY = "deal_adjudicator_copy/1"
-SUBJECT_FORMS = ["correlation", "full_history"]
+SUBJECT_FORMS = ["full_history"]
 STATE_DIR = "http-ask"
 
 MAX_BODY = 64 << 10  #: a request larger than this is refused ``capacity_exceeded`` (read no further than MAX_READ)
@@ -283,7 +283,7 @@ class EvidenceHttp:
         return _reply(200, self.signer.refusal(octets, reason, self.clock()), MEDIA)
 
     def post(self, target: str, headers: dict[str, str], body: bytes) -> Reply:
-        if headers.get("content-type", "").strip().lower() != MEDIA:  # the request's media type exactly, no parameters
+        if headers.get("content-type", "") != MEDIA:  # the request's media type exactly, no parameters
             return problem(415, "unsupported media type")
         if len(body) > MAX_BODY:
             return self._refused(body, "capacity_exceeded")
@@ -357,6 +357,8 @@ class EvidenceHttp:
             out.unlink(missing_ok=True)
 
     def _new(self, store: Store, requester: str, nonce: str, digest: str, doc: dict, **more) -> dict:
+        if more.get("refused"):  # a refusal ages out 24 h after it was made, whatever deadline the request named
+            doc = {k: v for k, v in doc.items() if k != "deadline"}
         rec = {"id": Store.rid(requester, digest), "digest": digest, "requester": requester, "nonce": nonce,
                "token": secrets.token_urlsafe(24), "at": self.clock(), "deadline": _epoch(doc.get("deadline")), "state": "pending", **more}
         store.add_nonce(requester, nonce, digest)
@@ -366,14 +368,17 @@ class EvidenceHttp:
     def _keep_refusal(self, store: Store, requester: str, nonce: str, digest: str, doc: dict, body: bytes, reason: str) -> Reply:
         """A refusal this API makes for an authenticated request, kept like any reply so that a retry gets the same bytes (a refusal
         never turns into an artifact because room was freed meanwhile); past :data:`MAX_KEPT_REFUSALS` it is sent and not kept."""
-        if store.refusals_kept() >= MAX_KEPT_REFUSALS:
-            return self._refused(body, reason)
+        if store.refusals_kept() >= MAX_KEPT_REFUSALS:  # none can be kept: a retryable error, never a refusal that a retry may contradict
+            return problem(503, "busy, retry later", Retry_After=str(RETRY_AFTER_S))
         rec = self._new(store, requester, nonce, digest, doc, refused=True)
         store.finish(rec, self.signer.refusal(body, reason, self.clock()))
         return self._answer(store, rec)
 
     def _run(self, home: Path, store: Store, requester: str, nonce: str, digest: str, doc: dict, body: bytes) -> Reply:
-        got, reply = self._respond(home, body, requester)
+        try:
+            got, reply = self._respond(home, body, requester)
+        except Exception:  # the book's own record of this request (e.g. another key's, already decided) will not take it again
+            return self._keep_refusal(store, requester, nonce, digest, doc, body, "capacity_exceeded")
         if reply is None or got.get("outcome") not in ("artifact", "refusal"):  # held: only its holder's decision completes it
             return self._answer(store, self._new(store, requester, nonce, digest, doc))
         reply = top_level(reply)

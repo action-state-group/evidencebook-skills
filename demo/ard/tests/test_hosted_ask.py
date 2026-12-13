@@ -205,7 +205,7 @@ def test_the_manifest_is_one_static_jcs_object_for_every_caller(seller, tmp_path
     no_store(a[1])
     doc = json.loads(a[2])
     assert doc == {"bindings": ["http"], "drafts": ["draft-mih-agent-evidence-request-04"], "request_url": seller.origin + "/evidence/request",
-                   "requester_auth": "required", "subject_forms": ["correlation", "full_history"]}
+                   "requester_auth": "required", "subject_forms": ["full_history"]}
     assert a[2] == eh.jcs(doc)  # byte-equal under JCS, no number or nested map
 
 
@@ -545,6 +545,10 @@ def test_two_requesters_may_each_ask_the_same_public_request_bytes(seller, tmp_p
     a, b = seller.post(held, k1), seller.post(held, k2)
     assert a[0] == b[0] == 202 and a[1]["location"] != b[1]["location"]
     assert seller.get(b[1]["location"], k1)[0] == 404  # and the status resources stay with their own key
+    assert seller.decline(a[1]["location"])[0] == 200  # the first is decided; the same bytes from a third key are still answered
+    _, k3 = requester(tmp_path, "c")
+    assert seller.post(held, k3)[0] in (200, 202)
+    assert seller.get(a[1]["location"], k1)[0] == 200
 
 
 def test_a_capacity_refusal_is_kept_so_a_retry_never_turns_into_an_artifact(seller, tmp_path, monkeypatch):
@@ -569,12 +573,19 @@ def test_a_deal_adjudicators_copy_and_a_far_off_deadline_are_refused_here(seller
     verify_refusal(seller.post(deal, key)[2], deal, seller.key_id, "derivation_unsupported")
     far = json.dumps(req(CARD_REQUEST, deadline="9999-12-31T23:59:59Z")).encode()
     verify_refusal(seller.post(far, key)[2], far, seller.key_id, "capacity_exceeded")
+    real, start = seller.clock, time.time()
+    seller.clock = lambda: start + 25 * 3600  # the refusal ages out 24 h after it was made, not at the year 9999
+    seller.post(json.dumps(req(CARD_REQUEST)).encode(), key)
+    kept = [json.loads(f.read_text())["digest"] for f in (seller.provider.root / "books" / "shared" / SELLER / eh.STATE_DIR).glob("r-*.json")]
+    assert eh.request_digest(far) not in kept
+    seller.clock = real
 
 
 def test_a_media_type_with_parameters_is_415_and_a_204_has_no_content_length(seller, tmp_path):
     """The media type is compared exactly (no parameters); a 204 carries no Content-Length (RFC 9110 8.6)."""
     seedfile, key = requester(tmp_path)
-    assert seller.post(req(CARD_REQUEST), key, media="application/json; charset=utf-8")[0] == 415
+    for media in ("application/json; charset=utf-8", "Application/JSON"):
+        assert seller.post(req(CARD_REQUEST), key, media=media)[0] == 415
     code, report, _, _ = ask(seller, tmp_path, req(HELD_REQUEST), seedfile)
     status, headers, body = seller.get(urlparse(report["location"]).path, key)
     assert status == 204 and body == b"" and "content-length" not in headers
