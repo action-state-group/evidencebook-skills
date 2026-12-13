@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -740,7 +741,9 @@ class InstallFromMain(unittest.TestCase):
         write_exe(self.t / "bin" / "go", 'echo "go: downloading example.com/m v1.0.0"; for i in 1 2 3; do echo "go: boom" >&2; done; exit 1\n')
 
         run = self.install()
-        log = self.dir.resolve() / "build.log"  # the script names the folder as pwd -P resolves it
+        logs = list(self.dir.glob("build.log.*"))
+        self.assertEqual(len(logs), 1, logs)
+        log = self.dir.resolve() / logs[0].name  # the script names the folder as pwd -P resolves it
         self.assert_failed(run, "capsule-cli main (")
         self.assertIn(f"goes to {log}", run.stdout)
         self.assertNotIn("npm notice", run.stdout + run.stderr)
@@ -762,23 +765,36 @@ class InstallFromMain(unittest.TestCase):
         self.assertGreater(shown.index("go: boom"), shown.index("line 41"))  # the last occurrence is the one kept
 
     def test_a_log_that_cannot_be_written_stops_with_that_cause(self):
-        (self.dir / "build.log").mkdir()
-        (self.dir / "build.log" / "kept").write_text("x")  # a folder with content cannot be removed
         tmpdir = self.t / "tmp"
         tmpdir.mkdir()
+        self.dir.chmod(0o555)
+        self.addCleanup(self.dir.chmod, 0o755)
+        if os.access(self.dir, os.W_OK):
+            self.skipTest("this user writes to a read-only folder (root)")
         run = self.install(TMPDIR=str(tmpdir))
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        self.assertIn("could not write the build log", run.stderr)
+        self.assertIn("could not write a build log", run.stderr)
         self.assertEqual(self.installed.read_text(), "the one before\n")
         self.assertEqual(list(tmpdir.iterdir()), [])  # no scratch folder is left behind
 
-    def test_a_link_left_at_the_logs_name_is_replaced_not_written_through(self):
+    def test_each_run_has_its_own_log_and_only_old_ones_are_removed(self):
+        old = self.dir / "build.log.oldrun1"
+        old.write_text("two days ago\n")
+        two_days = time.time() - 2 * 86400
+        os.utime(old, (two_days, two_days))
+        other = self.dir / "build.log.otherrun"  # another terminal's run, in progress
+        other.write_text("still writing\n")
+        link = self.dir / "build.log.link"
         target = self.t / "precious"
         target.write_text("keep me\n")
-        (self.dir / "build.log").symlink_to(target)
+        link.symlink_to(target)
         self.install()
+        self.install()
+        self.assertFalse(old.exists())
+        self.assertEqual(other.read_text(), "still writing\n")
         self.assertEqual(target.read_text(), "keep me\n")
-        self.assertFalse((self.dir / "build.log").is_symlink())
+        fresh = [p for p in self.dir.glob("build.log.*") if p.name not in ("build.log.otherrun", "build.log.link")]
+        self.assertEqual(len(fresh), 2, fresh)  # one per run
 
 
 @unittest.skipUnless(BASH and JQ, "needs bash and jq")

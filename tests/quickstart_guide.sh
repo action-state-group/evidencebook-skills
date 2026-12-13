@@ -80,7 +80,7 @@ if [[ "$MAIN" == 1 ]]; then
   cat "$work/setup.out"
   # the set-up's own lines are not buried in the builds' output, and the development-build line says what it did not check (#1220)
   ! grep -q '^go: downloading ' "$work/setup.out" || fail "setup.sh --main printed go's download lines among its own"
-  [[ -f "$HOME/outcome-report/build.log" ]] || fail "the set-up wrote no build log"  # download lines appear in it only on a cold cache
+  compgen -G "$HOME/outcome-report/build.log.*" >/dev/null || fail "the set-up wrote no build log"  # download lines appear in it only on a cold cache
   [[ $(grep -c "development build (main-.*); the capsulectl version this plugin was built for was not compared with this capsulectl's" "$work/setup.out") == 1 ]] \
     || fail "setup.sh --main did not print the development-build line, once, saying what was not checked"
   unset GH_TOKEN
