@@ -367,7 +367,7 @@ A hosted seller (Cloud Run, `demo/ard/hosted`) answers a signed evidence request
    capsulectl verify --history staple.json --holder-key SELLER_KEY_ID
    ```
 
-   **Expect:** the verification passes. With any other key in `--holder-key` it does not.
+   **Expect:** `"verdict": "ACCEPTED"` and exit 0. With any other key in `--holder-key` the verdict is `NOT_ACCEPTED` (`responder_trust FAIL`) and the exit is 1.
 
 ## Troubleshooting
 
