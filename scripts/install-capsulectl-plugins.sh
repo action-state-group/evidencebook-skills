@@ -17,10 +17,11 @@ build() { # CLI_DIR OUT_DIR
   local d f name flags=()
   [[ -n "${PLUGIN_LDFLAGS:-}" ]] && flags=(-ldflags "$PLUGIN_LDFLAGS")
   mkdir -p "$2"
+  out=$(cd "$2" && pwd) # absolute: the build runs in the checkout
   for d in "$1"/cmd/capsulectl-*/; do
     [[ -d "$d" ]] || continue
     name=$(basename "$d")
-    (cd "$1" && go build -trimpath ${flags[@]+"${flags[@]}"} -o "$2/$name" "./cmd/$name") || die "$name did not build from $1"
+    (cd "$1" && go build -trimpath ${flags[@]+"${flags[@]}"} -o "$out/$name" "./cmd/$name") || die "$name did not build from $1"
     f=$name
   done
   [[ -n "${f:-}" ]] || die "$1 has no cmd/capsulectl-* plugin"

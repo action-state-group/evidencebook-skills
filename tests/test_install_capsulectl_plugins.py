@@ -32,7 +32,7 @@ class InstallCliPlugins(unittest.TestCase):
         go = self.bin / "go"
         go.write_text(textwrap.dedent(f"""\
             #!/bin/bash
-            echo "$PWD $*" >>{self.golog}
+            printf '%s\\n' "$PWD|$(printf '<%s>' "$@")" >>"{self.golog}"
             while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
             case "$out" in *"${{FAIL_PLUGIN:-no-such-plugin}}") exit 1;; esac
             printf '#!/bin/sh\\n' >"$out"; chmod 755 "$out"
@@ -41,7 +41,7 @@ class InstallCliPlugins(unittest.TestCase):
         self.listing = self.t / "listing.json"
         self.root = self.t / "plugins"
         ctl = self.t / "capsulectl"
-        ctl.write_text(f"#!/bin/sh\ncat {self.listing}\n")
+        ctl.write_text(f'#!/bin/sh\ncat "{self.listing}"\n')
         ctl.chmod(0o755)
         self.ctl = ctl
 
@@ -51,10 +51,10 @@ class InstallCliPlugins(unittest.TestCase):
             p["path"] = override.get(p["name"], p["path"])
         self.listing.write_text(json.dumps({"plugins": plugins, "refused": override.get("refused", [])}))
 
-    def run_script(self, *args, **env):
+    def run_script(self, *args, cwd=None, **env):
         e = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", **env}
         return subprocess.run(["bash", str(SCRIPT), *map(str, args)], capture_output=True, text=True, env=e,
-                              stdin=subprocess.DEVNULL, timeout=60)
+                              stdin=subprocess.DEVNULL, timeout=60, cwd=cwd)
 
     def test_builds_every_plugin_dir_and_loads_them_from_the_root(self):
         self.listing_for(self.root.resolve())  # plugin ls reports resolved paths (/private/var on macOS)
@@ -98,7 +98,13 @@ class InstallCliPlugins(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         lines = self.golog.read_text().splitlines()
         self.assertEqual(len(lines), 2)
-        self.assertTrue(all("-ldflags -X p.CLIVersion=main-abc1234" in l for l in lines), lines)
+        self.assertTrue(all("<-ldflags><-X p.CLIVersion=main-abc1234>" in l for l in lines), lines)
+
+    def test_a_relative_out_dir_is_the_callers_not_the_checkouts(self):
+        run = self.run_script("build", self.cli, "out", cwd=self.t)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(sorted(p.name for p in (self.t / "out").iterdir()), ["capsulectl-contract", "capsulectl-judge"])
+        self.assertFalse((self.cli / "out").exists())
 
 
 if __name__ == "__main__":

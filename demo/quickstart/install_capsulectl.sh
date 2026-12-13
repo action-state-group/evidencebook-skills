@@ -37,7 +37,7 @@ linked() {  # the fields are tab-separated, and a folder's name may hold spaces
     END { exit !found }'
 }
 # cli_plugins_install: each capsule-cli plugin built into $D/bin, installed as a person installs one, then checked: capsulectl
-# lists each from this HOME's plugin folder and refuses none (an older same-name plugin on /usr/local/lib would shadow it).
+# lists each from this HOME's plugin folder (an older same-name plugin on /usr/local/lib would shadow it; a plugin of this machine's own that capsulectl refuses is refused_note's to name, not a failure here).
 cli_plugins_install() {
   local f names=()
   for f in "$D"/bin/capsulectl-*; do
@@ -48,7 +48,7 @@ cli_plugins_install() {
   [ "${#names[@]}" -gt 0 ] || return 1
   "$HOME/.local/bin/capsulectl" plugin ls 2>/dev/null | jq -e --arg root "$HOME/.local/lib/capsulectl/plugins" --args '
     ([.plugins[] | {(.name): .path}] | add) as $at
-      | (.refused // [] | length == 0) and all($ARGS.positional[]; $at[.] == ($root + "/capsulectl-" + .))' "${names[@]}" >/dev/null
+      | all($ARGS.positional[]; $at[.] == ($root + "/capsulectl-" + .))' "${names[@]}" >/dev/null
 }
 # install_set: what was built in $D, into $HOME/.local, then load-checked. $HOME, not ~, here and in the checks it calls:
 # bash 5.3 can expand ~ to the HOME from before the scratch one was set.
