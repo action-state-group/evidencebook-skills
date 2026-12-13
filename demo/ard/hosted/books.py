@@ -285,7 +285,7 @@ class BookProvider:
                 # Building the agent stamps (the witness takes a checkpoint, and the chain moves on): that must be committed before the
                 # request can fail, or a refused request would put the book back behind the witness for good (409 for every guest)
                 if fingerprint(book.home, book.rels) != restored:
-                    self._bounded(lambda: self._commit(book), deadline)
+                    self._bounded(lambda: self._commit(book, self._limit(book)), deadline)
             except BaseException:
                 if charged:
                     self.new_book_refund(address)
@@ -301,13 +301,17 @@ class BookProvider:
                 out = work(book.home)
             clean_tmp(book.home, book.rels)
             if fingerprint(book.home, book.rels) != before or book.gen == 0:  # gen 0: a book not yet stored
-                room = self.reserve(book.home) if self.reserve else 0  # what the book's pending work still needs (see ``reserve``)
-                self._bounded(lambda: self._commit(book, MAX_BOOK_BYTES - room), deadline)
+                self._bounded(lambda: self._commit(book, self._limit(book)), deadline)
             return out
         except BaseException:
             if charged:  # the new book was never stored: the guest's allowance is not spent
                 self.new_book_refund(address)
             raise
+
+    def _limit(self, book: state.Book) -> int:
+        """The size an ordinary commit may reach: the book's limit less what its pending work still needs (``reserve``). The commits that
+        only store what a restore or an earlier request already made keep the whole limit, so a book is never stuck unable to save."""
+        return MAX_BOOK_BYTES - (self.reserve(book.home) if self.reserve else 0)
 
     @staticmethod
     def _commit(book: state.Book, limit: int | None = None) -> None:

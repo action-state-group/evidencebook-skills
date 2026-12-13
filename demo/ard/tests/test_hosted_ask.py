@@ -552,7 +552,9 @@ def test_two_requesters_may_each_ask_the_same_public_request_bytes(seller, tmp_p
     assert seller.decline(a[1]["location"])[0] == 200  # the first is decided; the same bytes from a third key are still answered
     _, k3 = requester(tmp_path, "c")
     third = seller.post(held, k3)
-    assert third[0] == 200 and json.loads(third[2])["reason"] == "policy_declined"  # the decision on these bytes answers them for this key too
+    assert third[0] == 200 and json.loads(third[2])["reason"] == "policy_declined"  # the seller's own decision on these bytes, bound to this key
+    assert seller.get(b[1]["location"], k2)[0] == 204  # k2's own request is its own: it waits for its own decision
+    assert seller.decline(b[1]["location"])[0] == 200 and seller.get(b[1]["location"], k2)[0] == 200
     assert seller.get(a[1]["location"], k1)[0] == 200
 
 
@@ -630,6 +632,27 @@ def test_other_writes_cannot_take_the_room_a_held_requests_decline_needs(seller,
     assert seller.decline(location)[0] == 200
     status, _, body = seller.get(location, key)
     assert status == 200 and json.loads(body)["reason"] == "policy_declined"
+
+
+def test_a_restarted_instances_own_startup_write_cannot_take_the_reserve_either(seller, tmp_path, monkeypatch):
+    """A new instance restores the book and its agent stamps at startup (the card is published again): that commit keeps the pending
+    request's reserve free too, so the holder's decline is still written afterwards."""
+    seedfile, key = requester(tmp_path)
+    code, report, _, rf = ask(seller, tmp_path, req(HELD_REQUEST), seedfile)
+    location = urlparse(report["location"]).path
+    used = len(state.pack(seller.provider.root / "books" / "shared", state.seller_paths(SELLER)))
+    monkeypatch.setattr(bk, "MAX_BOOK_BYTES", used + eh.PENDING_RESERVE // 2)
+
+    class Stamping(FakeAgent):  # what the seller's agent does on startup, small enough for the book's limit, too big for it less the reserve
+        def __init__(self, home):
+            super().__init__(home)
+            (Path(home) / SELLER / "startup-stamp").write_bytes(b"x" * (eh.PENDING_RESERVE // 4))
+    seller.start("inst2")
+    seller.provider.make_agent = Stamping
+    assert seller.get(location, key)[0] == 503  # the startup write is refused (retryable), not taken out of the reserve
+    seller.provider.make_agent = FakeAgent
+    assert seller.get(location, key)[0] == 204
+    assert seller.decline(location)[0] == 200
 
 
 # -- the pieces --------------------------------------------------------------------------------------------------------------------------

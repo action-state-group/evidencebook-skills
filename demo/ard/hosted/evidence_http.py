@@ -374,15 +374,28 @@ class EvidenceHttp:
         store.finish(rec, self.signer.refusal(body, reason, self.clock()))
         return self._answer(store, rec)
 
+    def _decline(self, home: Path, digest: str) -> bytes:
+        """``deal decline`` of a held request: the signed refusal it writes."""
+        party = self._party(home)
+        d = Path(home) / self.seller / STATE_DIR
+        d.mkdir(parents=True, exist_ok=True)
+        out = d / f".out-{uuid.uuid4().hex}"
+        try:
+            party.run_by(time.monotonic() + LOCK_S, "decline", "--request-digest", digest, "--output", str(out))
+            return out.read_bytes()
+        finally:
+            out.unlink(missing_ok=True)
+
     def _run(self, home: Path, store: Store, requester: str, nonce: str, digest: str, doc: dict, body: bytes) -> Reply:
-        for other in store.records():  # the same bytes already decided for another key: that reply answers these bytes (the book's record of
-            if other["digest"] == digest and other["state"] == "done" and not other.get("refused"):  # the request takes no second decision)
-                kept = store.reply(other["id"])
-                if kept is not None:
-                    rec = self._new(store, requester, nonce, digest, doc)
-                    store.finish(rec, kept)
-                    return self._answer(store, rec)
-        got, reply = self._respond(home, body, requester)
+        import party as pt
+        try:
+            got, reply = self._respond(home, body, requester)
+        except pt.Refused as exc:
+            if "was declined" not in str(exc):  # the book's plugin took no decision on it: the book rolls back (the caller's error path)
+                raise
+            # These bytes were declined by the seller (for another key): the plugin writes that refusal again, for this request, bound to
+            # this key by its own record; any other request of this key is decided by deal respond alone (its deadline check included).
+            got, reply = {"outcome": "refusal"}, self._decline(home, digest)
         if reply is None or got.get("outcome") not in ("artifact", "refusal"):  # held: only its holder's decision completes it
             return self._answer(store, self._new(store, requester, nonce, digest, doc))
         reply = top_level(reply)
@@ -443,14 +456,7 @@ class EvidenceHttp:
             if rec is None:
                 return problem(404, "no such status resource")
             if rec["state"] == "pending":
-                party = self._party(home)
-                d = Path(home) / self.seller / STATE_DIR
-                out = d / f".out-{uuid.uuid4().hex}"
-                try:
-                    party.run_by(time.monotonic() + LOCK_S, "decline", "--request-digest", rec["digest"], "--output", str(out))
-                    reply = out.read_bytes()
-                finally:
-                    out.unlink(missing_ok=True)
+                reply = self._decline(home, rec["digest"])
                 reply = top_level(reply)
                 store.finish(rec, reply if _is_reply(reply) and len(reply) <= MAX_REPLY else
                              self.signer.refusal_of(rec["digest"], "policy_declined", self.clock()))
