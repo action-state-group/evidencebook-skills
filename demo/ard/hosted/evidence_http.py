@@ -331,8 +331,8 @@ class EvidenceHttp:
             return self.provider.serve(requester, False, work)
         except bk.Busy:
             return problem(503, "busy, retry later", Retry_After=str(RETRY_AFTER_S))
-        except state.TooLarge:  # the book would pass its size limit: nothing was stored (the book is reloaded)
-            return self._refused(octets, "capacity_exceeded") if octets else problem(503, "the book is full", Retry_After=str(RETRY_AFTER_S))
+        except state.TooLarge:  # the book would pass its size limit: nothing was stored, so no refusal can be kept for a retry (the book is reloaded)
+            return problem(503, "the book is full", Retry_After=str(RETRY_AFTER_S))
         except bk.NoBook:
             return problem(404, "no such request")
         except bk.Unavailable:
@@ -375,10 +375,14 @@ class EvidenceHttp:
         return self._answer(store, rec)
 
     def _run(self, home: Path, store: Store, requester: str, nonce: str, digest: str, doc: dict, body: bytes) -> Reply:
-        try:
-            got, reply = self._respond(home, body, requester)
-        except Exception:  # the book's own record of this request (e.g. another key's, already decided) will not take it again
-            return self._keep_refusal(store, requester, nonce, digest, doc, body, "capacity_exceeded")
+        for other in store.records():  # the same bytes already decided for another key: that reply answers these bytes (the book's record of
+            if other["digest"] == digest and other["state"] == "done" and not other.get("refused"):  # the request takes no second decision)
+                kept = store.reply(other["id"])
+                if kept is not None:
+                    rec = self._new(store, requester, nonce, digest, doc)
+                    store.finish(rec, kept)
+                    return self._answer(store, rec)
+        got, reply = self._respond(home, body, requester)
         if reply is None or got.get("outcome") not in ("artifact", "refusal"):  # held: only its holder's decision completes it
             return self._answer(store, self._new(store, requester, nonce, digest, doc))
         reply = top_level(reply)

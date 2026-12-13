@@ -470,14 +470,17 @@ def test_a_request_or_reply_too_large_is_a_signed_capacity_exceeded(seller, tmp_
     assert again[2] == reply
 
 
-def test_a_book_past_its_size_limit_still_answers_a_signed_capacity_exceeded(seller, tmp_path, monkeypatch):
-    """The snapshot would pass the book's size limit: nothing is stored, the requester gets a signed capacity_exceeded (not a
-    plain-text refusal the client would leave pending)."""
-    seedfile, _ = requester(tmp_path)
-    monkeypatch.setattr(bk, "MAX_BOOK_BYTES", 1)
-    code, report, reply, rf = ask(seller, tmp_path, req(CARD_REQUEST), seedfile)
-    assert code == 0 and report["outcome"] == "refusal", report
-    verify_refusal(reply, rf.read_bytes(), seller.key_id, "capacity_exceeded")
+def test_a_book_past_its_size_limit_answers_a_retryable_503_and_stores_nothing(seller, tmp_path, monkeypatch):
+    """The snapshot would pass the book's size limit: nothing is stored, so no refusal can be kept for a retry to get again; the
+    answer is a transport error to retry (problem details with Retry-After), never a refusal a retry may contradict."""
+    _, key = requester(tmp_path)
+    body = json.dumps(req(CARD_REQUEST)).encode()
+    with monkeypatch.context() as m:
+        m.setattr(bk, "MAX_BOOK_BYTES", 1)
+        status, headers, _ = seller.post(body, key)
+    assert status == 503 and headers["content-type"] == "application/problem+json" and headers.get("retry-after")
+    no_store(headers)
+    assert json.loads(seller.post(body, key)[2]).get("artifact_digest")  # the same bytes, room again: answered
 
 
 def test_growth_from_requests_is_bounded_per_requester_and_in_total(seller, tmp_path, monkeypatch):
@@ -547,7 +550,8 @@ def test_two_requesters_may_each_ask_the_same_public_request_bytes(seller, tmp_p
     assert seller.get(b[1]["location"], k1)[0] == 404  # and the status resources stay with their own key
     assert seller.decline(a[1]["location"])[0] == 200  # the first is decided; the same bytes from a third key are still answered
     _, k3 = requester(tmp_path, "c")
-    assert seller.post(held, k3)[0] in (200, 202)
+    third = seller.post(held, k3)
+    assert third[0] == 200 and json.loads(third[2])["reason"] == "policy_declined"  # the decision on these bytes answers them for this key too
     assert seller.get(a[1]["location"], k1)[0] == 200
 
 
