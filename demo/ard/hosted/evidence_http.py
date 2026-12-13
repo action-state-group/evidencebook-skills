@@ -44,7 +44,9 @@ REQUEST_PATH = "/evidence/request"
 STATUS_PATH = "/evidence/status/"
 MEDIA = "application/json"
 DRAFT = "draft-mih-agent-evidence-request-04"
-#: The subject forms ``deal respond`` answers (the standard History card, and an adjudicator's copy of a deal).
+#: The subject forms answered over HTTP: the standard History card. An adjudicator's copy of a deal stays on the wire (its answer is no
+#: signed envelope the draft's HTTP API can carry), and is refused ``derivation_unsupported`` here.
+ADJUDICATOR_COPY = "deal_adjudicator_copy/1"
 SUBJECT_FORMS = ["correlation", "full_history"]
 STATE_DIR = "http-ask"
 
@@ -54,6 +56,9 @@ MAX_REPLY = 1 << 20  #: a reply larger than this is replaced, in the store and o
 RETENTION_S = 24 * 3600  #: a stored reply is kept until this long after the later of when it was stored and the request's deadline
 PENDING_NO_DEADLINE_S = 7 * 24 * 3600  #: a held request that names no deadline is kept this long from the request
 RETRY_AFTER_S = 5
+MAX_KEPT_REFUSALS = 200  #: refusals this API made itself and keeps for a retry (a flood past it is refused unkept, never allowed to grow the book)
+MAX_DEADLINE_S = 7 * 86400  #: a request naming a deadline further off is refused (its reply would be kept 24 h past it)
+PENDING_RESERVE = 64 << 10  #: room each held request keeps in the book's size limit for its final reply
 #: Bounds on the book's growth from this API (each answer is a record in capsulectl's journal, each request a few files here)
 MAX_NEW_PER_REQUESTER_DAY = 20
 MAX_NEW_PER_DAY = 200
@@ -113,8 +118,10 @@ class Signer:
         self.key_id = httpsig.key_id_of(self.key)
 
     def refusal(self, octets: bytes, reason: str, now: float | None = None) -> bytes:
+        return self.refusal_of(request_digest(octets), reason, now)
+
+    def refusal_of(self, digest: str, reason: str, now: float | None = None) -> bytes:
         at = datetime.fromtimestamp(time.time() if now is None else now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        digest = request_digest(octets)
         sig = self.key.sign(jcs({"issued_at": at, "reason": reason, "request_digest": digest})).hex()
         return jcs({"issued_at": at, "key_id": self.key_id, "reason": reason, "request_digest": digest, "sig": sig})
 
@@ -137,9 +144,10 @@ def top_level(reply: bytes) -> bytes:
 class Store:
     """The API's state in the book's ``<seller>/http-ask`` (so it is snapshotted and committed with each answer).
 
-    ``r-<digest>.json``: one request (its requester, nonce, token, time, deadline, and state ``pending`` or ``done``);
-    ``r-<digest>.reply``: its reply bytes; ``t-<token>``: the digest a status URL names; ``n-<hash>``: a nonce seen from a requester,
-    with the digest of the request that used it."""
+    A request is kept per requester: ``r-<id>.json`` (``id`` is the hash of the requester and the request digest: another key asking
+    the same bytes is another request) holds its requester, nonce, token, time, deadline, and state ``pending`` or ``done``;
+    ``r-<id>.reply``: its reply bytes; ``t-<token>``: the id a status URL names; ``n-<hash>``: a nonce seen from a requester, with the
+    digest of the request that used it."""
 
     def __init__(self, home: Path, seller: str, clock: Callable[[], float] = time.time):
         self.dir, self.clock = Path(home) / seller / STATE_DIR, clock
@@ -156,33 +164,37 @@ class Store:
         except (OSError, ValueError):
             return None
 
-    def request(self, digest: str) -> dict | None:
-        return self._json(f"r-{digest}.json")
+    @staticmethod
+    def rid(requester: str, digest: str) -> str:
+        return hashlib.sha256(f"{requester}\0{digest}".encode()).hexdigest()
+
+    def request(self, rid: str) -> dict | None:
+        return self._json(f"r-{rid}.json")
 
     def save(self, rec: dict) -> None:
-        self._write(f"r-{rec['digest']}.json", json.dumps(rec, sort_keys=True).encode())
+        self._write(f"r-{rec['id']}.json", json.dumps(rec, sort_keys=True).encode())
 
-    def reply(self, digest: str) -> bytes | None:
+    def reply(self, rid: str) -> bytes | None:
         try:
-            return (self.dir / f"r-{digest}.reply").read_bytes()
+            return (self.dir / f"r-{rid}.reply").read_bytes()
         except OSError:
             return None
 
     def finish(self, rec: dict, reply: bytes) -> None:
         """Store the reply, then mark the request done (a stop in between leaves it pending, never done without its reply)."""
-        self._write(f"r-{rec['digest']}.reply", reply)
+        self._write(f"r-{rec['id']}.reply", reply)
         rec.update(state="done", stored_at=self.clock())
         self.save(rec)
 
-    def token_digest(self, token: str) -> str | None:
+    def token_id(self, token: str) -> str | None:
         try:
-            digest = (self.dir / f"t-{token}").read_text()
+            rid = (self.dir / f"t-{token}").read_text()
         except OSError:
             return None
-        return digest if _DIGEST.fullmatch(digest) else None
+        return rid if _DIGEST.fullmatch(rid) else None
 
     def add(self, rec: dict) -> None:
-        self._write(f"t-{rec['token']}", rec["digest"].encode())
+        self._write(f"t-{rec['token']}", rec["id"].encode())
         self.save(rec)
 
     @staticmethod
@@ -197,15 +209,17 @@ class Store:
         self._write(self._nonce_name(requester, nonce), json.dumps({"digest": digest}).encode())
 
     def expires_at(self, rec: dict) -> float:
-        if rec.get("deadline"):
-            return max(rec.get("stored_at") or rec["at"], rec["deadline"]) + RETENTION_S
-        return rec["at"] + (RETENTION_S if rec.get("state") == "done" else PENDING_NO_DEADLINE_S)
+        """A reply is kept until RETENTION_S after the later of its storing and the request's deadline; a request still pending is kept
+        until RETENTION_S after its deadline, or PENDING_NO_DEADLINE_S after the request when it names none."""
+        if rec.get("state") == "done":
+            return max(rec.get("stored_at") or rec["at"], rec.get("deadline") or 0) + RETENTION_S
+        return rec["deadline"] + RETENTION_S if rec.get("deadline") else rec["at"] + PENDING_NO_DEADLINE_S
 
     def records(self) -> list[dict]:
         out = []
         for f in sorted(self.dir.glob("r-*.json")) if self.dir.is_dir() else []:
             rec = self._json(f.name)
-            if rec and _DIGEST.fullmatch(str(rec.get("digest", ""))):
+            if rec and _DIGEST.fullmatch(str(rec.get("id", ""))):
                 out.append(rec)
         return out
 
@@ -216,7 +230,7 @@ class Store:
         keep_digests, keep_tokens, keep_nonces = set(), set(), set()
         for rec in self.records():
             if self.expires_at(rec) > now:
-                keep_digests.add(rec["digest"])
+                keep_digests.add(rec["id"])
                 keep_tokens.add(rec["token"])
                 keep_nonces.add(self._nonce_name(rec["requester"], rec["nonce"]))
         for f in list(self.dir.iterdir()) if self.dir.is_dir() else []:
@@ -236,9 +250,15 @@ class Store:
     def over_bounds(self, requester: str) -> bool:
         """Whether one more new request would take this API past its bounds on the book's growth."""
         since = self.clock() - 86400
-        recent = [r for r in self.records() if r["at"] > since]
+        recent = [r for r in self.records() if r["at"] > since and not r.get("refused")]
         return (len(recent) >= MAX_NEW_PER_DAY or sum(1 for r in recent if r["requester"] == requester) >= MAX_NEW_PER_REQUESTER_DAY
                 or self.used() + MAX_REPLY > MAX_STORED_BYTES)
+
+    def pending(self) -> int:
+        return sum(1 for r in self.records() if r["state"] == "pending")
+
+    def refusals_kept(self) -> int:
+        return sum(1 for r in self.records() if r.get("refused"))
 
 
 class EvidenceHttp:
@@ -263,7 +283,7 @@ class EvidenceHttp:
         return _reply(200, self.signer.refusal(octets, reason, self.clock()), MEDIA)
 
     def post(self, target: str, headers: dict[str, str], body: bytes) -> Reply:
-        if headers.get("content-type", "").split(";")[0].strip().lower() != MEDIA:
+        if headers.get("content-type", "").strip().lower() != MEDIA:  # the request's media type exactly, no parameters
             return problem(415, "unsupported media type")
         if len(body) > MAX_BODY:
             return self._refused(body, "capacity_exceeded")
@@ -284,16 +304,21 @@ class EvidenceHttp:
         def work(home: Path) -> Reply:
             store = Store(home, self.seller, self.clock)
             store.prune()
-            rec = store.request(digest)
-            if rec is not None and rec["requester"] == requester:  # a retry: the stored reply, or the same Location
+            rec = store.request(Store.rid(requester, digest))
+            if rec is not None:  # a retry: the stored reply, or the same Location, whatever the clock says
                 return self._answer(store, rec)
             if abs(self.clock() - created) > httpsig.SKEW_S:
                 return self._refused(body, "request_unauthenticated")
             seen = store.nonce_digest(requester, nonce)
-            if (seen is not None and seen != digest) or rec is not None:  # a nonce reused for other bytes (or bytes of another key)
+            if seen is not None and seen != digest:  # a nonce this requester used for other bytes: a replay
                 return self._refused(body, "request_unauthenticated")
-            if store.over_bounds(requester) or _headroom(home, self.seller) < MAX_REPLY:
-                return self._refused(body, "capacity_exceeded")
+            deadline = _epoch(doc.get("deadline"))
+            if deadline is not None and deadline > self.clock() + MAX_DEADLINE_S:  # keeping its reply would pin the store for good
+                return self._keep_refusal(store, requester, nonce, digest, doc, body, "capacity_exceeded")
+            if doc.get("derivation") == ADJUDICATOR_COPY:  # on the wire only: its answer is no envelope this API carries
+                return self._keep_refusal(store, requester, nonce, digest, doc, body, "derivation_unsupported")
+            if store.over_bounds(requester) or _headroom(home, self.seller) < MAX_REPLY + PENDING_RESERVE * store.pending():
+                return self._keep_refusal(store, requester, nonce, digest, doc, body, "capacity_exceeded")
             return self._run(home, store, requester, nonce, digest, doc, body)
         return self._serve(requester, work, body)
 
@@ -331,27 +356,38 @@ class EvidenceHttp:
             f.unlink(missing_ok=True)
             out.unlink(missing_ok=True)
 
-    def _run(self, home: Path, store: Store, requester: str, nonce: str, digest: str, doc: dict, body: bytes) -> Reply:
-        got, reply = self._respond(home, body, requester)
-        now = self.clock()
-        deadline = _epoch(doc.get("deadline"))
-        rec = {"digest": digest, "requester": requester, "nonce": nonce, "token": secrets.token_urlsafe(24), "at": now,
-               "deadline": deadline, "state": "pending"}
+    def _new(self, store: Store, requester: str, nonce: str, digest: str, doc: dict, **more) -> dict:
+        rec = {"id": Store.rid(requester, digest), "digest": digest, "requester": requester, "nonce": nonce,
+               "token": secrets.token_urlsafe(24), "at": self.clock(), "deadline": _epoch(doc.get("deadline")), "state": "pending", **more}
         store.add_nonce(requester, nonce, digest)
-        if reply is None or got.get("outcome") not in ("artifact", "refusal"):  # held: only its holder's decision completes it
-            store.add(rec)
-            return self._answer(store, rec)
         store.add(rec)
-        store.finish(rec, self._bounded(body, top_level(reply)))
+        return rec
+
+    def _keep_refusal(self, store: Store, requester: str, nonce: str, digest: str, doc: dict, body: bytes, reason: str) -> Reply:
+        """A refusal this API makes for an authenticated request, kept like any reply so that a retry gets the same bytes (a refusal
+        never turns into an artifact because room was freed meanwhile); past :data:`MAX_KEPT_REFUSALS` it is sent and not kept."""
+        if store.refusals_kept() >= MAX_KEPT_REFUSALS:
+            return self._refused(body, reason)
+        rec = self._new(store, requester, nonce, digest, doc, refused=True)
+        store.finish(rec, self.signer.refusal(body, reason, self.clock()))
         return self._answer(store, rec)
 
-    def _bounded(self, request: bytes, reply: bytes) -> bytes:
-        """The reply as stored and sent: itself, or, past the size this seller serves, its own signed ``capacity_exceeded``."""
-        return reply if len(reply) <= MAX_REPLY else self.signer.refusal(request, "capacity_exceeded", self.clock())
+    def _run(self, home: Path, store: Store, requester: str, nonce: str, digest: str, doc: dict, body: bytes) -> Reply:
+        got, reply = self._respond(home, body, requester)
+        if reply is None or got.get("outcome") not in ("artifact", "refusal"):  # held: only its holder's decision completes it
+            return self._answer(store, self._new(store, requester, nonce, digest, doc))
+        reply = top_level(reply)
+        if not _is_reply(reply):  # an answer the draft's HTTP API cannot carry as a reply: refused, not left to look pending
+            return self._keep_refusal(store, requester, nonce, digest, doc, body, "derivation_unsupported")
+        if len(reply) > MAX_REPLY:  # past the size this seller serves: its own signed capacity_exceeded
+            return self._keep_refusal(store, requester, nonce, digest, doc, body, "capacity_exceeded")
+        rec = self._new(store, requester, nonce, digest, doc)
+        store.finish(rec, reply)
+        return self._answer(store, rec)
 
     def _answer(self, store: Store, rec: dict) -> Reply:
         if rec["state"] == "done":
-            stored = store.reply(rec["digest"])
+            stored = store.reply(rec["id"])
             if stored is not None:
                 return _reply(200, stored, MEDIA)
         return _reply(202, b"", Location=STATUS_PATH + rec["token"], Retry_After=str(RETRY_AFTER_S))
@@ -369,11 +405,11 @@ class EvidenceHttp:
         def work(home: Path) -> Reply:
             store = Store(home, self.seller, self.clock)
             store.prune()
-            digest = store.token_digest(token)
-            rec = store.request(digest) if digest else None
+            rid = store.token_id(token)
+            rec = store.request(rid) if rid else None
             if rec is None or rec["requester"] != requester or rec["token"] != token:  # no other key learns anything of it
                 return problem(404, "no such status resource")
-            if rec["state"] == "done" and store.reply(digest) is not None:
+            if rec["state"] == "done" and store.reply(rid) is not None:
                 return self._answer(store, rec)
             return _reply(204, b"", Retry_After=str(RETRY_AFTER_S))
         return self._serve(requester, work, None)
@@ -393,8 +429,8 @@ class EvidenceHttp:
         def work(home: Path) -> Reply:
             store = Store(home, self.seller, self.clock)
             store.prune()
-            digest = store.token_digest(token)
-            rec = store.request(digest) if digest else None
+            rid = store.token_id(token)
+            rec = store.request(rid) if rid else None
             if rec is None:
                 return problem(404, "no such status resource")
             if rec["state"] == "pending":
@@ -402,13 +438,25 @@ class EvidenceHttp:
                 d = Path(home) / self.seller / STATE_DIR
                 out = d / f".out-{uuid.uuid4().hex}"
                 try:
-                    party.run_by(time.monotonic() + LOCK_S, "decline", "--request-digest", digest, "--output", str(out))
+                    party.run_by(time.monotonic() + LOCK_S, "decline", "--request-digest", rec["digest"], "--output", str(out))
                     reply = out.read_bytes()
                 finally:
                     out.unlink(missing_ok=True)
-                store.finish(rec, top_level(reply))
+                reply = top_level(reply)
+                store.finish(rec, reply if _is_reply(reply) and len(reply) <= MAX_REPLY else
+                             self.signer.refusal_of(rec["digest"], "policy_declined", self.clock()))
             return _reply(200, b"{}", MEDIA)
         return self._serve(holder, work, None)
+
+
+def _is_reply(octets: bytes) -> bool:
+    """Whether the bytes carry a top-level ``artifact_digest`` (an artifact response) or ``reason`` (a signed refusal): what ``http ask``
+    takes for a reply."""
+    try:
+        doc = json.loads(octets)
+    except ValueError:
+        return False
+    return isinstance(doc, dict) and ("artifact_digest" in doc) != ("reason" in doc)
 
 
 def _headroom(home: Path, seller: str) -> int:
@@ -495,6 +543,7 @@ async def _body(receive) -> bytes | None:
 
 async def _send(send, reply: Reply) -> None:
     headers = [(k.lower().encode(), v.encode()) for k, v in reply.headers.items()]
-    headers.append((b"content-length", str(len(reply.body)).encode()))
+    if reply.status != 204:  # a 204 carries no Content-Length (RFC 9110 8.6)
+        headers.append((b"content-length", str(len(reply.body)).encode()))
     await send({"type": "http.response.start", "status": reply.status, "headers": headers})
     await send({"type": "http.response.body", "body": reply.body})

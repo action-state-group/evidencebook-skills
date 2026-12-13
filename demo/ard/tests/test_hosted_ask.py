@@ -34,6 +34,7 @@ SELLER = "alder"
 CARD_REQUEST = {"coverage": {"min_freshness": 1}, "derivation": "standard_history/5", "profile": "evidence-interop/1",
                 "subject": {"full_history": None}}
 DEAL_REQUEST = {"coverage": {"min_freshness": "2020-01-01T00:00:00Z"}, "derivation": "deal_adjudicator_copy/1", "subject": {"correlation": "deal-none"}}
+STALE_REQUEST = {**CARD_REQUEST, "coverage": {"min_freshness": "2999-01-01T00:00:00Z"}}  # asks for a freshness no card can have
 HELD_REQUEST = {**CARD_REQUEST, "derivation": "something_above_the_card/1"}
 
 
@@ -263,25 +264,20 @@ def test_the_reply_of_a_signed_ask_verifies_offline_under_the_sellers_key(seller
     assert code != 0, wrong  # another key's word is not the seller's
 
 
-def test_a_refusal_is_a_signed_200_at_the_top_level_not_nested(seller, tmp_path, monkeypatch):
-    """MUST send a signed refusal for a refusal (a 200, never problem details). A deal-shaped refusal capsulectl writes nested under
-    ``refusal`` is unwrapped, since `http ask` classifies only a top-level ``reason``; the signed object is unchanged."""
+def test_a_refusal_is_a_signed_200_at_the_top_level(seller, tmp_path):
+    """MUST send a signed refusal for a refusal (a 200, never problem details), as a top-level object ``http ask`` classifies."""
     seedfile, _ = requester(tmp_path)
-    with monkeypatch.context() as m:  # without the unwrapping the real client does not see a reply at all: the contract this meets
-        m.setattr(eh, "top_level", lambda reply: reply)
-        code, report, _, _ = ask(seller, tmp_path, req(DEAL_REQUEST), seedfile, name="nested")
-        assert code != 0 and report["status"] == "pending" and "neither an envelope nor a refusal" in report["why"], report
-    request = req(DEAL_REQUEST)
+    request = req(STALE_REQUEST)
     code, report, reply, rf = ask(seller, tmp_path, request, seedfile)
     assert code == 0 and report["status"] == "answered" and report["outcome"] == "refusal", report
     doc = json.loads(reply)
-    assert doc["reason"] == "no_such_subject" and doc["key_id"] == seller.key_id and "refusal" not in doc
+    assert doc["reason"] == "coverage_unsatisfiable" and doc["key_id"] == seller.key_id and "refusal" not in doc
     assert doc["request_digest"] == hashlib.sha256(rf.read_bytes()).hexdigest()
     Ed25519PublicKey.from_public_bytes(bytes.fromhex(seller.key_id)).verify(
         bytes.fromhex(doc["sig"]), eh.jcs({"issued_at": doc["issued_at"], "reason": doc["reason"], "request_digest": doc["request_digest"]}))
 
 
-def test_the_unwrapping_keeps_the_signed_object_and_leaves_a_flat_reply_alone():
+def test_the_unwrapping_of_a_deal_shaped_answer_keeps_the_signed_object_and_leaves_a_flat_reply_alone():
     flat = b'{"artifact_digest":"x","sig":"y"}'
     assert eh.top_level(flat) == flat
     assert json.loads(eh.top_level(b'{"refusal":{"reason":"policy_declined","sig":"y"}}')) == {"reason": "policy_declined", "sig": "y"}
@@ -518,6 +514,88 @@ def test_a_stored_reply_is_kept_24_hours_after_the_later_of_its_storing_and_the_
     left = list((seller.provider.root / "books" / "shared" / SELLER / eh.STATE_DIR).iterdir())
     assert left == [], left
     seller.clock = real
+
+
+def test_a_held_request_without_a_deadline_is_kept_24_hours_from_when_its_reply_was_stored(seller, tmp_path):
+    """MUST keep the reply until 24 h after the later of its storing and the deadline: a request with no deadline, declined two days
+    after it was asked, is still readable the day after the decline."""
+    seedfile, key = requester(tmp_path)
+    code, report, _, _ = ask(seller, tmp_path, req(HELD_REQUEST), seedfile)
+    location = urlparse(report["location"]).path
+    real, start = seller.clock, time.time()
+    seller.clock = lambda: start + 2 * 86400
+    assert seller.decline(location)[0] == 200
+    seller.clock = lambda: start + 2 * 86400 + 23 * 3600
+    assert seller.get(location, key)[0] == 200
+    seller.clock = lambda: start + 2 * 86400 + 25 * 3600
+    assert seller.get(location, key)[0] == 404
+    seller.clock = real
+
+
+def test_two_requesters_may_each_ask_the_same_public_request_bytes(seller, tmp_path):
+    """A second requester signing the same bytes is not a replay: each is authenticated on its own, gets its own reply and its own
+    status resource (a nonce reused for other bytes by one requester is the replay, tested above)."""
+    body = json.dumps(req(CARD_REQUEST)).encode()
+    _, k1 = requester(tmp_path, "a")
+    _, k2 = requester(tmp_path, "b")
+    first, second = seller.post(body, k1), seller.post(body, k2)
+    assert first[0] == second[0] == 200
+    assert json.loads(first[2]).get("artifact_digest") and json.loads(second[2]).get("artifact_digest")
+    held = json.dumps(req(HELD_REQUEST)).encode()
+    a, b = seller.post(held, k1), seller.post(held, k2)
+    assert a[0] == b[0] == 202 and a[1]["location"] != b[1]["location"]
+    assert seller.get(b[1]["location"], k1)[0] == 404  # and the status resources stay with their own key
+
+
+def test_a_capacity_refusal_is_kept_so_a_retry_never_turns_into_an_artifact(seller, tmp_path, monkeypatch):
+    """MUST answer an identical retry with the same bytes: a request refused for the day's limit gets that refusal again after room
+    is freed."""
+    monkeypatch.setattr(eh, "MAX_NEW_PER_REQUESTER_DAY", 1)
+    _, key = requester(tmp_path)
+    ok = json.dumps(req(CARD_REQUEST)).encode()
+    refused = json.dumps(req(CARD_REQUEST)).encode()
+    assert json.loads(seller.post(ok, key)[2]).get("artifact_digest")
+    first = seller.post(refused, key)[2]
+    verify_refusal(first, refused, seller.key_id, "capacity_exceeded")
+    monkeypatch.setattr(eh, "MAX_NEW_PER_REQUESTER_DAY", 50)
+    assert seller.post(refused, key)[2] == first
+
+
+def test_a_deal_adjudicators_copy_and_a_far_off_deadline_are_refused_here(seller, tmp_path):
+    """The adjudicator's copy of a deal is no envelope this API carries: derivation_unsupported, signed. A deadline past the horizon
+    would pin the book for good: capacity_exceeded, signed."""
+    _, key = requester(tmp_path)
+    deal = json.dumps(req(DEAL_REQUEST)).encode()
+    verify_refusal(seller.post(deal, key)[2], deal, seller.key_id, "derivation_unsupported")
+    far = json.dumps(req(CARD_REQUEST, deadline="9999-12-31T23:59:59Z")).encode()
+    verify_refusal(seller.post(far, key)[2], far, seller.key_id, "capacity_exceeded")
+
+
+def test_a_media_type_with_parameters_is_415_and_a_204_has_no_content_length(seller, tmp_path):
+    """The media type is compared exactly (no parameters); a 204 carries no Content-Length (RFC 9110 8.6)."""
+    seedfile, key = requester(tmp_path)
+    assert seller.post(req(CARD_REQUEST), key, media="application/json; charset=utf-8")[0] == 415
+    code, report, _, _ = ask(seller, tmp_path, req(HELD_REQUEST), seedfile)
+    status, headers, body = seller.get(urlparse(report["location"]).path, key)
+    assert status == 204 and body == b"" and "content-length" not in headers
+
+
+def test_an_early_refusal_by_the_ip_limits_is_no_store_too():
+    """The limits in front of the API answer 413 before it sees a request: that answer is no-store as well."""
+    import asyncio
+    import hostlimits
+    sent = []
+
+    async def send(msg):
+        sent.append(msg)
+
+    async def app(scope, receive, send):  # never reached
+        raise AssertionError("the limits must answer first")
+    scope = {"type": "http", "path": eh.REQUEST_PATH, "method": "POST", "client": ("203.0.113.9", 1),
+             "headers": [(b"content-length", str(hostlimits.MAX_BODY + 1).encode())]}
+    asyncio.run(hostlimits.IpLimits(app)(scope, None, send))
+    start = sent[0]
+    assert start["status"] == 413 and (b"cache-control", b"no-store") in start["headers"]
 
 
 # -- the pieces --------------------------------------------------------------------------------------------------------------------------
