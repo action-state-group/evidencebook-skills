@@ -549,13 +549,16 @@ def test_two_requesters_may_each_ask_the_same_public_request_bytes(seller, tmp_p
     a, b = seller.post(held, k1), seller.post(held, k2)
     assert a[0] == b[0] == 202 and a[1]["location"] != b[1]["location"]
     assert seller.get(b[1]["location"], k1)[0] == 404  # and the status resources stay with their own key
-    assert seller.decline(a[1]["location"])[0] == 200  # the first is decided; the same bytes from a third key are still answered
+    assert seller.decline(a[1]["location"])[0] == 200  # deciding A's request decides only A's: B waits for its own decision
+    assert seller.get(a[1]["location"], k1)[0] == 200 and seller.get(b[1]["location"], k2)[0] == 204
     _, k3 = requester(tmp_path, "c")
-    third = seller.post(held, k3)
-    assert third[0] == 200 and json.loads(third[2])["reason"] == "policy_declined"  # the seller's own decision on these bytes, bound to this key
-    assert seller.get(b[1]["location"], k2)[0] == 204  # k2's own request is its own: it waits for its own decision
+    third = seller.post(held, k3)  # a third key asking the same decided bytes holds its own request
+    assert third[0] == 202 and third[1]["location"] not in (a[1]["location"], b[1]["location"])
     assert seller.decline(b[1]["location"])[0] == 200 and seller.get(b[1]["location"], k2)[0] == 200
-    assert seller.get(a[1]["location"], k1)[0] == 200
+    assert seller.get(third[1]["location"], k3)[0] == 204 and seller.decline(third[1]["location"])[0] == 200
+    assert json.loads(seller.get(third[1]["location"], k3)[2])["reason"] == "policy_declined"
+    again = seller.post(held, k1)  # the same signer, nonce and bytes: its stored reply
+    assert again[0] == 200 and again[2] == seller.get(a[1]["location"], k1)[2]
 
 
 def test_a_capacity_refusal_is_kept_so_a_retry_never_turns_into_an_artifact(seller, tmp_path, monkeypatch):
