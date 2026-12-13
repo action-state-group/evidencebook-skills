@@ -753,6 +753,14 @@ class InstallFromMain(unittest.TestCase):
         self.assertNotIn("npm notice", run.stderr)  # the earlier step's unterminated last line is not joined to this step's
         self.assertIn(str(log), run.stderr)
 
+    def test_a_repeated_diagnostic_stays_visible_at_the_end_of_the_summary(self):
+        write_exe(self.t / "bin" / "go", 'echo "go: boom" >&2; for i in $(seq 1 41); do echo "line $i" >&2; done; echo "go: boom" >&2; exit 1\n')
+        run = self.install()
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        shown = run.stderr.splitlines()
+        self.assertEqual(shown.count("go: boom"), 1, run.stderr)
+        self.assertGreater(shown.index("go: boom"), shown.index("line 41"))  # the last occurrence is the one kept
+
     def test_a_log_that_cannot_be_written_stops_with_that_cause(self):
         (self.dir / "build.log").mkdir()
         (self.dir / "build.log" / "kept").write_text("x")  # a folder with content cannot be removed
