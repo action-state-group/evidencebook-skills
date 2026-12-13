@@ -126,6 +126,9 @@ class BookProvider:
         self._loaded: dict[str, Loaded] = {}
         self._mu = threading.Lock()
         self.wedged = False
+        #: Bytes a book must keep free of every ordinary commit (home -> bytes), or None: work the book has promised to finish later (the
+        #: evidence API's held requests) needs room, and a commit that would take it is refused TooLarge like one past the limit.
+        self.reserve: Callable[[Path], int] | None = None
 
     def _name(self, key: str) -> str:
         return "shared" if self.mode == "shared" else key
@@ -298,7 +301,8 @@ class BookProvider:
                 out = work(book.home)
             clean_tmp(book.home, book.rels)
             if fingerprint(book.home, book.rels) != before or book.gen == 0:  # gen 0: a book not yet stored
-                self._bounded(lambda: self._commit(book), deadline)
+                room = self.reserve(book.home) if self.reserve else 0  # what the book's pending work still needs (see ``reserve``)
+                self._bounded(lambda: self._commit(book, MAX_BOOK_BYTES - room), deadline)
             return out
         except BaseException:
             if charged:  # the new book was never stored: the guest's allowance is not spent
@@ -306,10 +310,10 @@ class BookProvider:
             raise
 
     @staticmethod
-    def _commit(book: state.Book) -> None:
+    def _commit(book: state.Book, limit: int | None = None) -> None:
         with PACKING:
             try:
-                book.snapshot(MAX_BOOK_BYTES)
+                book.snapshot(MAX_BOOK_BYTES if limit is None else limit)
             except state.Conflict:
                 raise Unavailable("another instance wrote this book first") from None
             except state.TooLarge:

@@ -458,6 +458,12 @@ class EvidenceHttp:
         return self._serve(holder, work, None)
 
 
+def reserve_for(seller: str, clock: Callable[[], float] = time.time) -> Callable[[Path], int]:
+    """The book's reserve (``BookProvider.reserve``): PENDING_RESERVE for each held request still waiting for its holder, so that no
+    other write can take the room a decline needs."""
+    return lambda home: Store(home, seller, clock).pending() * PENDING_RESERVE
+
+
 def _is_reply(octets: bytes) -> bool:
     """Whether the bytes carry a top-level ``artifact_digest`` (an artifact response) or ``reason`` (a signed refusal): what ``http ask``
     takes for a reply."""

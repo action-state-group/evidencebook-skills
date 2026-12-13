@@ -84,6 +84,7 @@ class Seller:
         got = self.store.get(f"base/{SELLER}.tar")
         state.unpack(got[0], root / "base")
         self.provider = bk.BookProvider(self.store, SELLER, root, FakeAgent, mode="shared")
+        self.provider.reserve = eh.reserve_for(SELLER, lambda: self.clock())  # as server.build_app wires it
         signer = eh.Signer(root / "base" / SELLER / "deal" / "signing.seed")
         self.handler = eh.EvidenceHttp(self.provider, SELLER, self.origin, signer, clock=lambda: self.clock())
 
@@ -611,6 +612,24 @@ def test_an_early_refusal_by_the_ip_limits_is_no_store_too():
     asyncio.run(hostlimits.IpLimits(app)(scope, None, send))
     start = sent[0]
     assert start["status"] == 413 and (b"cache-control", b"no-store") in start["headers"]
+
+
+def test_other_writes_cannot_take_the_room_a_held_requests_decline_needs(seller, tmp_path, monkeypatch):
+    """After a 202 the book fills up (another requester's writes): the commit layer keeps the held request's reserve free, so the
+    other writes are refused (a retryable 503) and the holder's decline is still written and read back at the same Location."""
+    seedfile, key = requester(tmp_path)
+    code, report, _, rf = ask(seller, tmp_path, req(HELD_REQUEST), seedfile)
+    location = urlparse(report["location"]).path
+    home = seller.provider.root / "books" / "shared"
+    used = len(state.pack(home, state.seller_paths(SELLER)))
+    monkeypatch.setattr(bk, "MAX_BOOK_BYTES", used + eh.PENDING_RESERVE // 2)  # room for a reply, not for the reserve and more
+    _, other = requester(tmp_path, "r2")
+    status, headers, _ = seller.post(req(CARD_REQUEST), other)
+    assert status == 503 and headers.get("retry-after")
+    assert seller.get(location, key)[0] == 204
+    assert seller.decline(location)[0] == 200
+    status, _, body = seller.get(location, key)
+    assert status == 200 and json.loads(body)["reason"] == "policy_declined"
 
 
 # -- the pieces --------------------------------------------------------------------------------------------------------------------------
