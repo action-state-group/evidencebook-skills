@@ -95,11 +95,11 @@ install_main() {
   viewer=$(git -C "$dir/capsule-viewer" rev-parse HEAD)
   eb=$EVIDENCEBOOK_COMMIT ctl="$dir/evidencebook/capsulectl"
   CORE_V="main-${CAPSULE_CLI_COMMIT:0:7}" V="main-${eb:0:7}"
-  # this run's own log: mktemp makes a new file or fails (never a link's target, never another run's log), so two runs
-  # in one folder do not share one; logs of earlier days are removed
-  BUILD_LOG=$(mktemp "$dir/build.log.XXXXXX" 2>/dev/null) || die "could not write a build log in $dir"
-  exec 3>>"$BUILD_LOG"
-  find "$dir" -maxdepth 1 -name 'build.log.*' -type f -mtime +0 -delete 2>/dev/null || true
+  # this run's own log, in a folder of its own that only this user can enter: mktemp -d makes a new folder or fails (never a
+  # link's target, never another run's), so nothing in the shared folder is opened by name and two runs share nothing
+  LOG_DIR=$(mktemp -d "$dir/build-log.XXXXXX" 2>/dev/null) || die "could not write a build log in $dir"
+  BUILD_LOG="$LOG_DIR/build.log"
+  exec 3>"$BUILD_LOG"
   echo "  The builds' own output (go and npm downloads, notices) goes to $BUILD_LOG; a failed step prints its last 40 distinct lines here."
   D=$(mktemp -d)
   # the page runtime is brought up to the viewer's ts/ in a work tree of its own, so the checkout is never changed

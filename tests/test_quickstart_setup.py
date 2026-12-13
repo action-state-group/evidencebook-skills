@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
-import time
+
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -741,9 +741,9 @@ class InstallFromMain(unittest.TestCase):
         write_exe(self.t / "bin" / "go", 'echo "go: downloading example.com/m v1.0.0"; for i in 1 2 3; do echo "go: boom" >&2; done; exit 1\n')
 
         run = self.install()
-        logs = list(self.dir.glob("build.log.*"))
+        logs = list(self.dir.glob("build-log.*/build.log"))
         self.assertEqual(len(logs), 1, logs)
-        log = self.dir.resolve() / logs[0].name  # the script names the folder as pwd -P resolves it
+        log = self.dir.resolve() / logs[0].parent.name / "build.log"  # the script names the folder as pwd -P resolves it
         self.assert_failed(run, "capsule-cli main (")
         self.assertIn(f"goes to {log}", run.stdout)
         self.assertNotIn("npm notice", run.stdout + run.stderr)
@@ -777,24 +777,21 @@ class InstallFromMain(unittest.TestCase):
         self.assertEqual(self.installed.read_text(), "the one before\n")
         self.assertEqual(list(tmpdir.iterdir()), [])  # no scratch folder is left behind
 
-    def test_each_run_has_its_own_log_and_only_old_ones_are_removed(self):
-        old = self.dir / "build.log.oldrun1"
-        old.write_text("two days ago\n")
-        two_days = time.time() - 2 * 86400
-        os.utime(old, (two_days, two_days))
-        other = self.dir / "build.log.otherrun"  # another terminal's run, in progress
-        other.write_text("still writing\n")
-        link = self.dir / "build.log.link"
+    def test_each_run_has_its_own_private_log_and_nothing_else_is_touched(self):
+        mine = self.dir / "build.log.backup"  # a user's own file with a similar name is left alone
+        mine.write_text("mine\n")
+        link = self.dir / "build.log"
         target = self.t / "precious"
         target.write_text("keep me\n")
         link.symlink_to(target)
         self.install()
         self.install()
-        self.assertFalse(old.exists())
-        self.assertEqual(other.read_text(), "still writing\n")
+        self.assertEqual(mine.read_text(), "mine\n")
         self.assertEqual(target.read_text(), "keep me\n")
-        fresh = [p for p in self.dir.glob("build.log.*") if p.name not in ("build.log.otherrun", "build.log.link")]
-        self.assertEqual(len(fresh), 2, fresh)  # one per run
+        logs = list(self.dir.glob("build-log.*/build.log"))
+        self.assertEqual(len(logs), 2, logs)  # one folder per run
+        for log in logs:
+            self.assertEqual(log.parent.stat().st_mode & 0o777, 0o700)
 
 
 @unittest.skipUnless(BASH and JQ, "needs bash and jq")
