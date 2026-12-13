@@ -771,6 +771,7 @@ job_report_grades() {
   ctl=$(gobuild "$cli" capsulectl "$cli_ref" ./cmd/capsulectl)
   book=$(gobuild "$eb/capsulectl" capsulectl-book "$eb_ref" ./cmd/capsulectl-book)
   roots=$(plugins "capsulectl-book=$book")
+  bash scripts/install-capsulectl-plugins.sh root "$cli" "$ctl" "$roots" >&2  # capsule-cli's own plugins, as fast.yml's job installs them (#1218)
   py=$(venv report pyyaml rfc8785)
   CAPSULECTL="$ctl" CAPSULECTL_PLUGIN_ROOTS="$roots" PATH="$py/bin:$PATH" bash tests/fresh_env_report.sh
   CAPSULECTL="$ctl" CAPSULECTL_PLUGIN_ROOTS="$roots" PATH="$py/bin:$PATH" bash tests/fresh_env_deals.sh
@@ -797,6 +798,7 @@ book_tools() {
   ctl=$(gobuild "$(checkout capsule-cli "$cli_ref")" capsulectl "$cli_ref" ./cmd/capsulectl)
   book=$(gobuild "$(checkout evidencebook "$eb_ref")/capsulectl" capsulectl-book "$eb_ref" ./cmd/capsulectl-book)
   roots=$(plugins "capsulectl-book=$book")
+  bash scripts/install-capsulectl-plugins.sh root "$(checkout capsule-cli "$cli_ref")" "$ctl" "$roots" >&2  # capsule-cli's own plugins (#1218)
   py=$(venv bare)
 }
 
