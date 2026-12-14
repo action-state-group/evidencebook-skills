@@ -777,6 +777,21 @@ class InstallFromMain(unittest.TestCase):
         self.assertEqual(self.installed.read_text(), "the one before\n")
         self.assertEqual(list(tmpdir.iterdir()), [])  # no scratch folder is left behind
 
+    def test_a_folder_others_can_write_is_refused_naming_that_cause(self):
+        tmpdir = self.t / "tmp"
+        tmpdir.mkdir()
+        for mode in (0o775, 0o757):
+            with self.subTest(mode=oct(mode)):
+                self.dir.chmod(mode)
+                run = self.install(TMPDIR=str(tmpdir))
+                self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+                self.assertIn("can be written by your group or others", run.stderr)
+                self.assertIn("chmod go-w", run.stderr)
+                self.assertEqual(list(self.dir.glob("build-log.*")), [])
+                self.assertEqual(self.installed.read_text(), "the one before\n")
+                self.assertEqual(list(tmpdir.iterdir()), [])
+        self.dir.chmod(0o755)  # the owner-only-writable folder is accepted (every other test runs in one)
+
     def test_each_run_has_its_own_private_log_and_nothing_else_is_touched(self):
         mine = self.dir / "build.log.backup"  # a user's own file with a similar name is left alone
         mine.write_text("mine\n")

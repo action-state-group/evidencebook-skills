@@ -95,6 +95,9 @@ install_main() {
   viewer=$(git -C "$dir/capsule-viewer" rev-parse HEAD)
   eb=$EVIDENCEBOOK_COMMIT ctl="$dir/evidencebook/capsulectl"
   CORE_V="main-${CAPSULE_CLI_COMMIT:0:7}" V="main-${eb:0:7}"
+  # the log folder is made here, so others must not be able to rename or replace entries of this folder
+  [ -z "$(find "$dir" -maxdepth 0 \( -perm -g+w -o -perm -o+w \) 2>/dev/null)" ] \
+    || die "$dir can be written by your group or others, so the build log cannot be kept private there: run chmod go-w \"$dir\" and run this again"
   # this run's own log, in a folder of its own that only this user can enter: mktemp -d makes a new folder or fails (never a
   # link's target, never another run's), so nothing in the shared folder is opened by name and two runs share nothing
   LOG_DIR=$(mktemp -d "$dir/build-log.XXXXXX" 2>/dev/null) || die "could not write a build log in $dir"

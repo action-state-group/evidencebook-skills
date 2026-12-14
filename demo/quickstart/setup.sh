@@ -84,7 +84,7 @@ checkout_step() {
   local want head target
   if [ ! -e "$SKILLS" ]; then
     say "Downloading evidencebook-skills into $SKILLS ..."
-    mkdir -p "$DIR" || stop "$DIR could not be made."
+    (umask 022; mkdir -p "$DIR") || stop "$DIR could not be made."  # --main keeps its build log here, so the folder is not group-writable
     git clone -q "$REPO_URL" "$SKILLS" || stop "could not download $REPO_URL. Check the network, then run this again."
   fi
   own_checkout "$SKILLS" "$REPO_URL"
