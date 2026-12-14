@@ -90,7 +90,7 @@ class Input(Base):
         self.assertEqual([p["pack_id"] for p in view["packs"]], ["late", "stickers"])
         self.assertNotIn("never-run", [p["pack_id"] for p in view["packs"]])
         self.assertEqual(len({json.dumps(p["shared"]) for p in view["packs"]}), 1)  # one dataset and plan, cited by both pages
-        self.assertEqual(len({p["result_sha256"] for p in view["packs"]}), 2)  # two Results, two bundles
+        self.assertEqual(len({p["result_sha256"] for p in view["packs"]}), 2)  # two Results, two digests
 
     def test_result_sha256_is_the_digest_the_report_page_prints_for_its_own_record(self):
         run = self.run_pack(self.src, "--dry-run")

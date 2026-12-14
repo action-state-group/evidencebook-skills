@@ -154,15 +154,15 @@ def _check_viewer_version(viewer):
         raise StudioError(f"{viewer} has no readable version in {where.name}; the Studio page needs capsule-viewer "
                           f"{MIN_VIEWER} or later (`--viewer` takes the ts/ directory of a build)")
     if have < _precedence(MIN_VIEWER):
-        raise StudioError(f"capsule-viewer {version} at {viewer} is too old: the Studio page needs {MIN_VIEWER} or later "
-                          f"(it refuses result_sha256); build a newer capsule-viewer and name it with --viewer")
+        raise StudioError(f"capsule-viewer {version} at {viewer} is too old: older builds refuse the result_sha256 member; "
+                          f"the Studio page needs {MIN_VIEWER} or later. Build a newer capsule-viewer and name it with --viewer")
 
 
 def render(view, viewer):
     """The page for `view`, drawn by the capsule-viewer build at `viewer`."""
     if not viewer:
         raise StudioError(f"name a capsule-viewer build that has the Studio page: --viewer DIR or $CAPSULE_VIEWER "
-                          f"(capsule-viewer {MIN_VIEWER} or later: the ts/ directory, holding dist/index.js, that `npm run build` makes)")
+                          f"(capsule-viewer {MIN_VIEWER} or later: the ts/ directory of a capsule-viewer checkout, after `npm run build` there)")
     if not (pathlib.Path(viewer) / "dist" / "index.js").is_file():
         raise StudioError(f"{viewer} holds no dist/index.js: build capsule-viewer first")
     _check_viewer_version(viewer)
