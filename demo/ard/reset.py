@@ -426,10 +426,16 @@ def clear_recipe_trust(root: Path, user: Path | None = None) -> int:
     return gone
 
 
+#: The stage's ports beside its own: each seller's origin and each seller's MCP endpoint. Here, not in stage.py, so a
+#: reset reads them with no evidencebook checkout; stage.py listens on the same ones.
+SELLER_PORT_OFFSETS = {"alder": 10, "kestrel": 11}
+MCP_PORT_OFFSETS = {"alder": 20, "kestrel": 21}
+
+
 def demo_ports() -> list[int]:
-    """The ports the demo's stage listens on (stage.py: the stand-in registry and the two seller sites)."""
+    """Every port the demo's stage listens on: its own, then the seller sites and MCP endpoints beside it."""
     http = int(os.environ.get("ARD_STAGE_PORT", "47481"))
-    return [http, http + 10, http + 11]
+    return [http, *(http + o for o in (*SELLER_PORT_OFFSETS.values(), *MCP_PORT_OFFSETS.values()))]
 
 
 def _listeners() -> dict[int, int]:
