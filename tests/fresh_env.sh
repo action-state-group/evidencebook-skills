@@ -220,7 +220,8 @@ diff "$work/state-before" "$work/state-after" >/dev/null || fail "a refused rati
 printf 'refused: %s\n' "$(jq -r .evidence_unavailable "$work/weekly-duplicated.json")"
 
 step "the designated rater's ratings (stand-in), then resume: calibration per pin, then the weekly Close"
-python3 tests/stub_rater.py "$packets" >"$work/ratings.json"
+# The first packet is rated not_evaluable: the verb must leave that pair out of k and n and count it.
+python3 tests/stub_rater.py "$packets" | jq '.[0].rating = "not_evaluable"' >"$work/ratings.json"
 set +e
 python3 scripts/run_weekly.py --profile tau2 --spec "$SPEC" --capsulectl "$CTL" --date "$day" --out "$work/runs" \
   --ratings "$work/ratings.json" --rater-ref "rater:stub-expert" --rater-role "test rater" --rater-qualification "a stand-in for this test" --stated-by designator | tee "$work/weekly.json"
@@ -228,6 +229,18 @@ resumed=${PIPESTATUS[0]}
 set -e
 jq -e '.shortfall == 0 and (.agreement | length) == 1 and (.calibration_summaries | length) == 1' "$work/weekly.json" >/dev/null \
   || fail "calibration summary is not one pin's k of n"
+# The verb scores the pairs (capsule-cli judge/judge.go): the pair rated not_evaluable is in neither k nor n and is
+# counted in the log, and the log's per-pin k and n are the sums of the sealed record's per-clause k of n.
+drawn=$(jq .drawn "$work/weekly.json")
+# (the stub judge itself says not_evaluable on some clauses, so the count is at least the one rated so)
+jq -e --argjson n "$drawn" '.agreement[0] | .not_evaluable_count >= 1 and .out_of_scope_count == 0
+    and .unrecognized_label_count == 0 and .n + .not_evaluable_count == $n and .k <= .n' "$work/weekly.json" >/dev/null \
+  || fail "the log's agreement does not count the not_evaluable pair apart from k of n ($(jq -c .agreement "$work/weekly.json"); drawn $drawn)"
+sealed=$("$CTL" get --profile tau2 --capsule-id "$(jq -r '.calibration_summaries[0]' "$work/weekly.json")" \
+  | jq -c '.artifacts[] | select(.name == "payload") | .content | if type == "string" then fromjson else . end')
+[[ $(jq -c '[.clauses[].agreement.k] | add' <<<"$sealed") == $(jq -c '.agreement[0].k' "$work/weekly.json") \
+  && $(jq -c '[.clauses[].agreement.n] | add' <<<"$sealed") == $(jq -c '.agreement[0].n' "$work/weekly.json") ]] \
+  || fail "the sealed summary's per-clause k of n does not add up to the log's per-pin k and n"
 [[ "$resumed" -eq 0 ]] && jq -e '.close.already_closed == false and .sample_manifest_reused' "$work/weekly.json" >/dev/null \
   || fail "the week across $day and $day2 did not close on its first sample (exit $resumed)"
 [[ $(jq -r .sample_manifest "$work/weekly.json") == $(jq -r .sample_manifest "$work/weekly-paused.json") ]] \
