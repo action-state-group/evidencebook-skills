@@ -703,6 +703,8 @@ class InstallFromMain(unittest.TestCase):
             git("init", "-q", "-b", "main", cwd=repo)
             git("add", ".", cwd=repo)
             git("commit", "-q", "-m", "one", cwd=repo)
+        self.tmp = self.t / "tmp"
+        self.tmp.mkdir()
         self.home = self.t / "home"
         self.installed = self.home / ".local/bin/capsulectl"
         self.installed.parent.mkdir(parents=True)
@@ -713,7 +715,7 @@ class InstallFromMain(unittest.TestCase):
 
     def install(self, **extra):
         env = {"PATH": f"{self.t / 'bin'}:{pathlib.Path(GIT).parent}:{pathlib.Path(JQ).parent}:/usr/bin:/bin",
-               "HOME": str(self.home), "GH_TOKEN": "not-for-a-build", **extra}
+               "HOME": str(self.home), "GH_TOKEN": "not-for-a-build", "TMPDIR": str(self.tmp), **extra}
         return subprocess.run([BASH, str(INSTALL), "--main", str(self.dir)], env=env, capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=60)
 
@@ -741,9 +743,10 @@ class InstallFromMain(unittest.TestCase):
         write_exe(self.t / "bin" / "go", 'echo "go: downloading example.com/m v1.0.0"; for i in 1 2 3; do echo "go: boom" >&2; done; exit 1\n')
 
         run = self.install()
-        logs = list(self.dir.glob("build-log.*/build.log"))
+        logs = list(self.tmp.glob("evidencebook-setup.*/build.log"))
         self.assertEqual(len(logs), 1, logs)
-        log = self.dir.resolve() / logs[0].parent.name / "build.log"  # the script names the folder as pwd -P resolves it
+        log = logs[0]
+        self.assertEqual(list(self.dir.glob("build*")), [])  # nothing is written into the user's folder
         self.assert_failed(run, "capsule-cli main (")
         self.assertIn(f"goes to {log}", run.stdout)
         self.assertNotIn("npm notice", run.stdout + run.stderr)
@@ -765,35 +768,13 @@ class InstallFromMain(unittest.TestCase):
         self.assertGreater(shown.index("go: boom"), shown.index("line 41"))  # the last occurrence is the one kept
 
     def test_a_log_that_cannot_be_written_stops_with_that_cause(self):
-        tmpdir = self.t / "tmp"
-        tmpdir.mkdir()
-        self.dir.chmod(0o555)
-        self.addCleanup(self.dir.chmod, 0o755)
-        if os.access(self.dir, os.W_OK):
-            self.skipTest("this user writes to a read-only folder (root)")
-        run = self.install(TMPDIR=str(tmpdir))
+        run = self.install(TMPDIR=str(self.t / "missing"))
         self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-        self.assertIn("could not write a build log", run.stderr)
+        self.assertIn("could not make a folder for the build log", run.stderr)
         self.assertEqual(self.installed.read_text(), "the one before\n")
-        self.assertEqual(list(tmpdir.iterdir()), [])  # no scratch folder is left behind
 
-    def test_a_folder_others_can_write_is_refused_naming_that_cause(self):
-        tmpdir = self.t / "tmp"
-        tmpdir.mkdir()
-        for mode in (0o775, 0o757):
-            with self.subTest(mode=oct(mode)):
-                self.dir.chmod(mode)
-                run = self.install(TMPDIR=str(tmpdir))
-                self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
-                self.assertIn("can be written by your group or others", run.stderr)
-                self.assertIn("chmod go-w", run.stderr)
-                self.assertEqual(list(self.dir.glob("build-log.*")), [])
-                self.assertEqual(self.installed.read_text(), "the one before\n")
-                self.assertEqual(list(tmpdir.iterdir()), [])
-        self.dir.chmod(0o755)  # the owner-only-writable folder is accepted (every other test runs in one)
-
-    def test_each_run_has_its_own_private_log_and_nothing_else_is_touched(self):
-        mine = self.dir / "build.log.backup"  # a user's own file with a similar name is left alone
+    def test_each_run_has_its_own_private_log_and_the_users_files_are_not_touched(self):
+        mine = self.dir / "build.log.backup"
         mine.write_text("mine\n")
         link = self.dir / "build.log"
         target = self.t / "precious"
@@ -803,7 +784,7 @@ class InstallFromMain(unittest.TestCase):
         self.install()
         self.assertEqual(mine.read_text(), "mine\n")
         self.assertEqual(target.read_text(), "keep me\n")
-        logs = list(self.dir.glob("build-log.*/build.log"))
+        logs = list(self.tmp.glob("evidencebook-setup.*/build.log"))
         self.assertEqual(len(logs), 2, logs)  # one folder per run
         for log in logs:
             self.assertEqual(log.parent.stat().st_mode & 0o777, 0o700)
