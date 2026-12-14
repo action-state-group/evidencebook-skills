@@ -210,7 +210,7 @@ PYEOF
 # design: Technical details' three sections for a bundle (capsule-viewer docs/design/sources/technical-details-v15.html;
 # its section 3, Terms, is a deal's), the case-set notice, and in each of the COUNT case cards the conversation once
 # (capsule-viewer#1081), or with PAYLOADS none its withheld-text line once. Chrome is driven over its debugging pipe,
-# since a card's body is built only when it is opened, which --dump-dom cannot do. A read has three outcomes besides a pass:
+# since a card's body is built only when it is opened, which --dump-dom cannot do. A read has four outcomes besides a pass:
 # a page that was drawn without a case card (status 3), a pipe that failed (4: Chrome closed it or stopped answering, #1227),
 # a read with nothing drawn at all (5: Chrome failed or the machine was too loaded, which the read cannot tell) and a drawn
 # page with the wrong design. Only the last, and the first when the Chrome logs show no crash, says the page does not carry
@@ -240,7 +240,7 @@ page_design() {
     fail "$1: Chrome gave no usable read of the page in $attempt reads (the Chrome logs are above); this is a Chrome failure, not a finding about the page"
   fi
   if [[ "$rc" -eq 5 ]]; then
-    fail "$1: Chrome drew nothing in $attempt reads and its logs show no crash (the logs are above); the cause is undecided, and it is not a finding about the page"
+    fail "$1: Chrome's last read (of $attempt) drew nothing and its log shows no crash (the logs are above); the cause is undecided, and it is not a finding about the page"
   fi
   [[ "$rc" -eq 0 ]] || fail "$1: the page does not carry the current design"
   echo "$1 page: current design ($2 case cards, each conversation once)"

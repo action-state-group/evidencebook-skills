@@ -455,7 +455,7 @@ class DesignReadTest(unittest.TestCase):
     def test_a_read_chrome_never_gave_is_made_again_and_never_called_a_design_failure(self):
         retries = ["chrome-design-eu", "chrome-design-eu-retry", "chrome-design-eu-retry2"]
         for what, bad, verdict in [
-                ("nothing drawn", NO_READ, "Chrome drew nothing in 3 reads and its logs show no crash"),
+                ("nothing drawn", NO_READ, "Chrome's last read (of 3) drew nothing and its log shows no crash"),
                 ("pipe closed", "EXIT", "Chrome gave no usable read of the page in 3 reads")]:
             with self.subTest(what + ", then a drawn page"):
                 status, out, launches = self.read([bad, DRAWN])
@@ -468,6 +468,13 @@ class DesignReadTest(unittest.TestCase):
                 self.assertIn(f"FAIL: eu: {verdict}", out)
                 self.assertIn("not a finding about the page", out)
                 self.assertNotIn("does not carry the current design", out)
+
+    def test_the_verdict_names_the_last_reads_evidence_not_the_mix_of_reads(self):
+        # a card-less read with a crash, a closed pipe, then nothing drawn and no crash: undecided, and only the last read said so
+        status, out, launches = self.read([NO_CARD, "EXIT", NO_READ], stderr=CRASH)
+        self.assertEqual(status, 1, out)
+        self.assertEqual(len(launches), 3, out)
+        self.assertIn("FAIL: eu: Chrome's last read (of 3) drew nothing and its log shows no crash", out)
 
     def test_nothing_drawn_with_a_crash_in_the_last_reads_log_is_a_chrome_failure(self):
         status, out, _ = self.read([NO_READ] * 3, stderr=CRASH, stderr_all=CRASH)
