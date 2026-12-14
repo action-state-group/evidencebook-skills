@@ -284,8 +284,10 @@ class BookProvider:
                 e.agent = self._bounded(lambda: self.make_agent(book.home), deadline)
                 # Building the agent stamps (the witness takes a checkpoint, and the chain moves on): that must be committed before the
                 # request can fail, or a refused request would put the book back behind the witness for good (409 for every guest)
+                # Under the whole limit: the stamp is already in the witness, so a refusal here would drop a stamp the witness accepted. The
+                # reserve holds one stamp's room beyond each pending request (``reserve``), so the whole limit never takes a decline's room.
                 if fingerprint(book.home, book.rels) != restored:
-                    self._bounded(lambda: self._commit(book, self._limit(book)), deadline)
+                    self._bounded(lambda: self._commit(book), deadline)
             except BaseException:
                 if charged:
                     self.new_book_refund(address)

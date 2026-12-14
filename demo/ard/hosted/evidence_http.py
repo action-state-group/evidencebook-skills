@@ -317,7 +317,7 @@ class EvidenceHttp:
                 return self._keep_refusal(store, requester, nonce, digest, doc, body, "capacity_exceeded")
             if doc.get("derivation") == ADJUDICATOR_COPY:  # on the wire only: its answer is no envelope this API carries
                 return self._keep_refusal(store, requester, nonce, digest, doc, body, "derivation_unsupported")
-            if store.over_bounds(requester) or _headroom(home, self.seller) < MAX_REPLY + PENDING_RESERVE * store.pending():
+            if store.over_bounds(requester) or _headroom(home, self.seller) < MAX_REPLY + _reserved(store.pending() + 1):
                 return self._keep_refusal(store, requester, nonce, digest, doc, body, "capacity_exceeded")
             return self._run(home, store, requester, nonce, digest, doc, body)
         return self._serve(requester, work, body)
@@ -460,7 +460,7 @@ class EvidenceHttp:
 def reserve_for(seller: str, clock: Callable[[], float] = time.time) -> Callable[[Path], int]:
     """The book's reserve (``BookProvider.reserve``): PENDING_RESERVE for each held request still waiting for its holder, so that no
     other write can take the room a decline needs."""
-    return lambda home: Store(home, seller, clock).pending() * PENDING_RESERVE
+    return lambda home: _reserved(Store(home, seller, clock).pending())
 
 
 def _is_reply(octets: bytes) -> bool:
@@ -471,6 +471,12 @@ def _is_reply(octets: bytes) -> bool:
     except ValueError:
         return False
     return isinstance(doc, dict) and ("artifact_digest" in doc) != ("reason" in doc)
+
+
+def _reserved(pending: int) -> int:
+    """What the book keeps free for ``pending`` held requests: PENDING_RESERVE each, and one more while any waits, for the stamp a restarted
+    instance makes when it builds its agent (that commit runs under the whole limit, so only this extra room keeps the replies' room)."""
+    return PENDING_RESERVE * (pending + 1) if pending else 0
 
 
 def _headroom(home: Path, seller: str) -> int:

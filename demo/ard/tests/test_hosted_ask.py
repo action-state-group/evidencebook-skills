@@ -637,25 +637,31 @@ def test_other_writes_cannot_take_the_room_a_held_requests_decline_needs(seller,
     assert status == 200 and json.loads(body)["reason"] == "policy_declined"
 
 
-def test_a_restarted_instances_own_startup_write_cannot_take_the_reserve_either(seller, tmp_path, monkeypatch):
-    """A new instance restores the book and its agent stamps at startup (the card is published again): that commit keeps the pending
-    request's reserve free too, so the holder's decline is still written afterwards."""
+def test_a_restarted_instances_startup_stamp_is_kept_and_leaves_the_declines_room(seller, tmp_path, monkeypatch):
+    """A new instance restores the book and its agent stamps at startup (the card is published again). That commit runs under the whole
+    limit (the witness already took the stamp, so it is never refused), and the extra stamp room the reserve keeps beside each pending
+    request means the holder's decline is still written afterwards."""
     seedfile, key = requester(tmp_path)
     code, report, _, rf = ask(seller, tmp_path, req(HELD_REQUEST), seedfile)
     location = urlparse(report["location"]).path
     used = len(state.pack(seller.provider.root / "books" / "shared", state.seller_paths(SELLER)))
     monkeypatch.setattr(bk, "MAX_BOOK_BYTES", used + eh.PENDING_RESERVE // 2)
 
-    class Stamping(FakeAgent):  # what the seller's agent does on startup, small enough for the book's limit, too big for it less the reserve
+    class Stamping(FakeAgent):  # what the seller's agent does on startup: a stamp that fits the limit, not the limit less the reserve
         def __init__(self, home):
             super().__init__(home)
             (Path(home) / SELLER / "startup-stamp").write_bytes(b"x" * (eh.PENDING_RESERVE // 4))
     seller.start("inst2")
     seller.provider.make_agent = Stamping
-    assert seller.get(location, key)[0] == 503  # the startup write is refused (retryable), not taken out of the reserve
+    assert seller.get(location, key)[0] == 204  # the stamp is committed, not refused
     seller.provider.make_agent = FakeAgent
-    assert seller.get(location, key)[0] == 204
     assert seller.decline(location)[0] == 200
+    assert json.loads(seller.get(location, key)[2])["reason"] == "policy_declined"
+
+
+def test_the_reserve_keeps_one_stamps_room_beside_each_pending_request():
+    assert eh._reserved(0) == 0
+    assert eh._reserved(1) == 2 * eh.PENDING_RESERVE and eh._reserved(3) == 4 * eh.PENDING_RESERVE
 
 
 # -- the pieces --------------------------------------------------------------------------------------------------------------------------
