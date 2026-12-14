@@ -179,6 +179,11 @@ def main(argv):
         if fail == "calibration-before-702":  # a capsulectl older than capsule-cli#702: no scored_count
             for row in pins.values():
                 del row["scored_count"]
+        st["summarize_calls"] = st.get("summarize_calls", 0) + 1
+        if fail == "calibration-second-group-miscounts" and st["summarize_calls"] == 2:
+            for row in pins.values():  # an answer that cannot be true of the files it was given
+                row["scored_count"] += 1
+                row["agreement_count"] += 1
         return out({"pins": [{"judge_pin_digest": pin, **row} for pin, row in sorted(pins.items())]})
     if argv[:2] == ["book", "close"]:
         day = opts["--date"]

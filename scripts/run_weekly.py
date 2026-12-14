@@ -858,7 +858,7 @@ def main(argv):
                 (gdir / "ratings.json").write_text(json.dumps(group_ratings))
                 tally, counts = checked_tally(
                     run(ctl, "calibration", "summarize", str(gdir / "sampled-reports.json"), str(gdir / "ratings.json")),
-                    pin, clause)
+                    pin, clause, reports, group_ratings)
                 tallies[(pin, clause)] = tally
                 for key, value in counts.items():
                     excluded.setdefault(pin, dict.fromkeys(EXCLUDED, 0))[key] += value

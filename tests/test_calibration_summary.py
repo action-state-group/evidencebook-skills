@@ -162,31 +162,49 @@ class RawFilesForTheVerb(unittest.TestCase):
         self.assertEqual([r["case_id"] for r in reports], ["capsule-x", "capsule-y"])
         self.assertEqual([r["case_id"] for r in ratings], ["capsule-x", "capsule-y"])
 
+    REPORTS = [{"case_id": f"r{i}"} for i in range(3)]
+    RATINGS = [{"case_id": f"r{i}"} for i in range(3)]
+
     def answer(self, **entry):
-        return {"pins": [{"judge_pin_digest": PIN_A, "evaluated_count": 3, "rated_count": 3, **entry}]}
+        counts = {"evaluated_count": 3, "rated_count": 3, "scored_count": 3, "agreement_count": 0,
+                  "not_evaluable_count": 0, "out_of_scope_count": 0, "unrecognized_label_count": 0}
+        return {"pins": [{"judge_pin_digest": PIN_A, **counts, **entry}]}
+
+    def tally(self, answer, pin=PIN_A, reports=None, ratings=None):
+        return checked_tally(answer, pin, "a.one", self.REPORTS if reports is None else reports,
+                             self.RATINGS if ratings is None else ratings)
 
     def test_a_scored_answer_gives_k_n_and_the_excluded_counts(self):
-        tally, excluded = checked_tally(self.answer(scored_count=2, agreement_count=1, not_evaluable_count=1), PIN_A, "a.one")
+        tally, excluded = self.tally(self.answer(scored_count=2, agreement_count=1, not_evaluable_count=1))
         self.assertEqual(tally, (1, 2))
         self.assertEqual(excluded, {"not_evaluable_count": 1, "out_of_scope_count": 0, "unrecognized_label_count": 0})
 
     def test_a_group_with_nothing_scored_is_zero_of_zero(self):
-        self.assertEqual(checked_tally(self.answer(scored_count=0, agreement_count=0, out_of_scope_count=3),
-                                       PIN_A, "a.one")[0], (0, 0))
+        self.assertEqual(self.tally(self.answer(scored_count=0, agreement_count=0, out_of_scope_count=3))[0], (0, 0))
 
     def test_an_answer_without_scored_count_is_refused_not_read_through_rated_count(self):
+        answer = self.answer(agreement_count=1)
+        del answer["pins"][0]["scored_count"]
         with self.assertRaisesRegex(ValueError, "a.one.*scored_count"):
-            checked_tally(self.answer(agreement_count=1), PIN_A, "a.one")
+            self.tally(answer)
 
     def test_an_unusable_answer_is_refused(self):
-        for answer in (None, {}, {"pins": []}, self.answer(scored_count=1, agreement_count=2),
-                       self.answer(scored_count="2", agreement_count=1), self.answer(scored_count=1, agreement_count=-1),
-                       self.answer(scored_count=1, agreement_count=1, not_evaluable_count=-1),
-                       {"pins": self.answer(scored_count=1, agreement_count=1)["pins"] * 2}):
+        for answer in (None, {}, {"pins": []}, self.answer(agreement_count=4),
+                       self.answer(scored_count="3"), self.answer(scored_count=-1, not_evaluable_count=4),
+                       self.answer(scored_count=2, not_evaluable_count=-1, agreement_count=0, out_of_scope_count=2),
+                       self.answer(evaluated_count=2), self.answer(rated_count=2, scored_count=2),
+                       self.answer(scored_count=2),  # rated 3 is not scored 2 plus nothing excluded
+                       {"pins": self.answer()["pins"] * 2}):
             with self.subTest(answer=answer), self.assertRaises(ValueError):
-                checked_tally(answer, PIN_A, "a.one")
+                self.tally(answer)
         with self.assertRaises(ValueError):
-            checked_tally(self.answer(scored_count=1, agreement_count=1), PIN_B, "a.one")
+            self.tally(self.answer(), pin=PIN_B)
+
+    def test_an_answer_that_scores_more_than_was_sent_is_refused(self):
+        # One report and one rating sent; the answer scores two pairs.
+        with self.assertRaises(ValueError):
+            self.tally(self.answer(evaluated_count=1, rated_count=1, scored_count=2, agreement_count=2),
+                       reports=self.REPORTS[:1], ratings=self.RATINGS[:1])
 
 
 if __name__ == "__main__":

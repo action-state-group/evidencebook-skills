@@ -40,29 +40,33 @@ def clause_groups(selected, rated):
     return dict(sorted(groups.items()))
 
 
-def checked_tally(answer, pin, clause):
+def checked_tally(answer, pin, clause, reports, ratings):
     """`capsulectl calibration summarize`'s answer for one group as ((k, n), excluded counts), or
-    or ValueError (the caller makes it EvidenceUnavailable). The answer must list exactly the group's pin once, with
-    integer `agreement_count` and `scored_count` and 0 <= agreement_count <= scored_count; a capsulectl
-    older than capsule-cli#702 has no `scored_count` and is refused, never read through `rated_count`,
-    which counts the excluded pairs too."""
+    ValueError (the caller makes it EvidenceUnavailable). `reports` and `ratings` are the group's two
+    files as sent. The answer must list exactly the group's pin once, with every count an integer (the verb
+    always emits them), `evaluated_count` and `rated_count` equal to what was sent, rated_count the sum of
+    scored_count and the three excluded counts, and 0 <= agreement_count <= scored_count. A capsulectl older
+    than capsule-cli#702 has no `scored_count` and is refused, never read through `rated_count`, which
+    counts the excluded pairs too."""
     where = f"calibration summarize for clause {clause!r} of pin {pin[:16]}"
     pins = answer.get("pins") if isinstance(answer, dict) else None
     if not isinstance(pins, list) or [p.get("judge_pin_digest") for p in pins if isinstance(p, dict)] != [pin]:
         raise ValueError(f"{where}: expected exactly that pin in its answer, got {answer!r}")
     (entry,) = pins
-    counts = {key: entry.get(key) for key in ("agreement_count", "scored_count")}
+    counts = {key: entry.get(key) for key in ("evaluated_count", "rated_count", "scored_count", "agreement_count", *EXCLUDED)}
     for key, value in counts.items():
-        if type(value) is not int:
-            raise ValueError(f"{where}: no integer {key} in its answer (a capsulectl without capsule-cli#702's "
-                             f"`scored_count` cannot calibrate): {entry!r}")
-    if not 0 <= counts["agreement_count"] <= counts["scored_count"]:
-        raise ValueError(f"{where}: agreement_count {counts['agreement_count']} is not within scored_count "
+        if type(value) is not int or value < 0:
+            raise ValueError(f"{where}: no non-negative integer {key} in its answer (a capsulectl without "
+                             f"capsule-cli#702's counts cannot calibrate): {entry!r}")
+    if counts["evaluated_count"] != len(reports) or counts["rated_count"] != len(ratings):
+        raise ValueError(f"{where}: it counts {counts['evaluated_count']} reports and {counts['rated_count']} ratings, "
+                         f"{len(reports)} and {len(ratings)} were sent")
+    if counts["rated_count"] != counts["scored_count"] + sum(counts[key] for key in EXCLUDED):
+        raise ValueError(f"{where}: rated_count {counts['rated_count']} is not scored_count plus the excluded counts: {entry!r}")
+    if counts["agreement_count"] > counts["scored_count"]:
+        raise ValueError(f"{where}: agreement_count {counts['agreement_count']} is more than scored_count "
                          f"{counts['scored_count']}")
-    excluded = {key: entry.get(key, 0) for key in EXCLUDED}
-    if any(type(v) is not int or v < 0 for v in excluded.values()):
-        raise ValueError(f"{where}: an excluded count is not a non-negative integer: {entry!r}")
-    return (counts["agreement_count"], counts["scored_count"]), excluded
+    return (counts["agreement_count"], counts["scored_count"]), {key: counts[key] for key in EXCLUDED}
 
 
 def calibration_summaries(selected, tallies, contract, week_key, computed_at):
