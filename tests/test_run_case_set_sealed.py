@@ -275,6 +275,8 @@ class RegradesSealed(_Shelf):
         self.assertIn("◆</span> 1 adjudication recorded", cell)
         # #1233: the cell's count is the pack's declared word ("{n} session"), not the viewer's default ("case")
         self.assertIn('<b class="cv-n">1</b><span class="cv-u"> session</span>', cell)
+        # Sherlock2 (#1233): the page keeps the pack README's "not a finding that the AI system complies" beside the calendar
+        self.assertIn("not a finding that the AI system complies", re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)))
         self.assertNotIn("data-adjudications", re.search(r'data-day="2025-11-20".*?</td>', text, flags=re.S).group(0))
         self.assertIn("1 record is dated on a day that did not run, so it is in no cell", text,
                       "the re-grade of the 20th, a day with no run, is counted as unplaced")
