@@ -323,7 +323,7 @@ class EvidenceHttp:
             return self._run(home, store, requester, nonce, digest, doc, body)
         return self._serve(requester, work, body)
 
-    def _serve(self, requester: str, work, octets: bytes | None, completes_hold: bool = False) -> Reply:
+    def _serve(self, requester: str, work, octets: bytes | None, completes_hold=None) -> Reply:
         import books as bk
         import state
         if not self.key_limiter.allow(requester):
@@ -441,8 +441,10 @@ class EvidenceHttp:
             return problem(401, "a signed POST is required")
         if holder != self.signer.key_id or not _TOKEN.fullmatch(token):
             return problem(404, "no such status resource")
+        completed = False  # whether this request finished a hold: only then may its commit go without the stamp room
 
         def work(home: Path) -> Reply:
+            nonlocal completed
             store = Store(home, self.seller, self.clock)
             store.prune()
             rid = store.token_id(token)
@@ -454,8 +456,9 @@ class EvidenceHttp:
                 reply = top_level(reply)
                 store.finish(rec, reply if _is_reply(reply) and len(reply) <= MAX_REPLY else
                              self.signer.refusal_of(rec["digest"], "policy_declined", self.clock()))
+                completed = True
             return _reply(200, b"{}", MEDIA)
-        return self._serve(holder, work, None, completes_hold=True)
+        return self._serve(holder, work, None, completes_hold=lambda: completed)
 
 
 def reserve_for(seller: str, clock: Callable[[], float] = time.time) -> Callable[[Path], int]:

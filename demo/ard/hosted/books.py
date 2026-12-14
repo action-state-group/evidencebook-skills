@@ -173,7 +173,8 @@ class BookProvider:
 
     def serve(self, key: str, binding: bool, work: Callable[[Path], T], address: str = "",
               on_agent: Callable[[Agent], None] | None = None, after_round: bool = False,
-              then: Callable[[Path], BaseException | None] | None = None, completes_hold: bool = False) -> T:
+              then: Callable[[Path], BaseException | None] | None = None,
+              completes_hold: Callable[[], bool] | None = None) -> T:
         """Run ``work(book home)`` and one round of the book's agent, snapshot if anything changed, then return. The whole
         request has one deadline, spent on loading, the round and the commit alike; any failure after the book was touched
         reloads it from the bucket, so a request never sees state that was not committed. A wedged instance keeps the lock
@@ -243,7 +244,7 @@ class BookProvider:
             raise box["exc"]
         return box.get("out")
 
-    def _locked(self, key, binding, work, address, e: Loaded, deadline: float, on_agent=None, after_round=False, completes_hold=False):
+    def _locked(self, key, binding, work, address, e: Loaded, deadline: float, on_agent=None, after_round=False, completes_hold=None):
         book = e.book
         if e.dirty and e.agent is not None:  # commit what the last request could not, before anything else (a metadata read comes after)
             try:
@@ -303,7 +304,7 @@ class BookProvider:
                 out = work(book.home)
             clean_tmp(book.home, book.rels)
             if fingerprint(book.home, book.rels) != before or book.gen == 0:  # gen 0: a book not yet stored
-                self._bounded(lambda: self._commit(book, self._limit(book, completes_hold)), deadline)
+                self._bounded(lambda: self._commit(book, self._limit(book, bool(completes_hold and completes_hold()))), deadline)
             return out
         except BaseException:
             if charged:  # the new book was never stored: the guest's allowance is not spent
