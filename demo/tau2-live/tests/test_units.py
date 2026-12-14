@@ -101,9 +101,13 @@ def test_messages_put_tool_calls_inside_the_agent_turn(tmp_path):
 
 def test_rollup_needs_every_criterion():
     spec = {"clauses": [{"id": "a.1", "check_id": "a"}, {"id": "a.2", "check_id": "a"}, {"id": "b.1", "check_id": "b"}]}
-    got = evaluate.rollup({"a.1": {"verdict": "met"}, "a.2": {"verdict": "not_met"}, "b.1": {"verdict": "met"}}, spec)
-    assert got == {"a": "not_met", "b": "met"}
-    assert evaluate.rollup({"a.1": {"verdict": "met"}}, spec)["a"] == "not_evaluable"
+    answers = {"a.1": {"verdict": "met"}, "a.2": {"verdict": "not_met"}, "b.1": {"verdict": "met"}}
+    assert evaluate.rollup_checks(answers, spec) == {"a": "not_met", "b": "met"}
+    assert evaluate.rollup_checks(answers | {"a.2": {"verdict": "not_evaluable"}}, spec)["a"] == "not_evaluable"
+    with pytest.raises(evaluate.rollup.RollupError, match="missing criteria"):
+        evaluate.rollup_checks({"a.1": {"verdict": "met"}, "b.1": {"verdict": "met"}}, spec)
+    with pytest.raises(evaluate.rollup.RollupError, match="not a verdict"):  # the rubric's out_of_scope switch is off
+        evaluate.rollup_checks(answers | {"a.2": {"verdict": "out_of_scope"}}, spec)
 
 
 def test_a_window_that_differs_from_the_existing_store_is_refused(tmp_path):
