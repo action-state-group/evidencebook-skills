@@ -989,6 +989,14 @@ class Hardening(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(compiled.read_text(), "earlier")
 
+    def test_a_link_loop_where_compiled_json_goes_is_refused_not_a_traceback_1224(self):
+        home = self.t / "h7"
+        code, res = self._publish_at(home)
+        compiled = pathlib.Path(res["compiled"])
+        compiled.unlink()
+        compiled.symlink_to(compiled)
+        self.assertEqual(self._publish_at(home)[0], 1)
+
     def test_publish_does_not_write_through_a_hard_link_1224(self):
         home = self.t / "h4"
         code, res = self._publish_at(home)
