@@ -968,6 +968,15 @@ class Hardening(unittest.TestCase):
         # the first line installs the first checker's bytes at the first pin's path
         self.assertEqual(pathlib.Path(pins[0]).read_bytes(), (ROOT / "scripts" / "studio" / "terms-checker").read_bytes())
 
+    def test_a_later_publish_from_another_home_leaves_the_earlier_install_line_working_1224(self):
+        code, first = self._publish_at(self.t / "home-a")
+        code, second = self._publish_at(self.t / "home-b")
+        self.assertNotEqual(first["rules_checker_pin"], second["rules_checker_pin"])
+        for res, home in ((first, "home-a"), (second, "home-b")):
+            pin = json.loads(pathlib.Path(res["rules_checker_pin"]).read_text())
+            self.assertEqual(pathlib.Path(pin["command"][0]).parent, self.t / home / ".local" / "lib" / "capsulectl" / "plugins")
+            self.assertEqual(self._install_steps(res)[1][4], pin["command"][0])
+
     def test_publish_does_not_write_through_a_hard_link_1224(self):
         home = self.t / "h4"
         code, res = self._publish_at(home)
@@ -1000,7 +1009,9 @@ class Hardening(unittest.TestCase):
         alias.symlink_to(home)
         root = home / ".local" / "lib" / "capsulectl" / "plugins"
         for name, spelled in (("a link", alias / ".local" / "lib" / "capsulectl" / "plugins"),
-                              ("a dot dot", home / "x" / ".." / ".local" / "lib" / "capsulectl" / "plugins")):
+                              ("a dot dot", home / "x" / ".." / ".local" / "lib" / "capsulectl" / "plugins"),
+                              # `..` is cleaned as text before links are followed, as capsulectl does
+                              ("a link then a dot dot", alias / "x" / ".." / ".local" / "lib" / "capsulectl" / "plugins")):
             with self.subTest(name), env(HOME=str(home), CAPSULECTL_PLUGIN_ROOTS=str(spelled)):
                 self.assertEqual(call("publish", SOURCE, "--workspace", self.t / "ws")[0], 0)
 

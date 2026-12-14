@@ -166,7 +166,8 @@ class Workspace(unittest.TestCase):
         code, pub = call("publish", self.src, "--workspace", self.ws)
         published = sorted(p.name for p in pathlib.Path(pub["published"]).iterdir())
         digest = hashlib.sha256((ROOT / "scripts" / "studio" / "terms-checker").read_bytes()).hexdigest()
-        self.assertEqual(published, ["compiled.json", "pack-source.yaml", f"rules-checker-{digest}.json", f"terms-checker-{digest}"])
+        pin_digest = hashlib.sha256(pathlib.Path(pub["rules_checker_pin"]).read_bytes()).hexdigest()
+        self.assertEqual(published, ["compiled.json", "pack-source.yaml", f"rules-checker-{pin_digest}.json", f"terms-checker-{digest}"])
 
     def test_history_and_checkout_find_the_pack_wherever_its_source_sits(self):
         drafts = self.ws / "drafts"

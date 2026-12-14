@@ -59,6 +59,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -717,8 +718,10 @@ def user_plugin_root():
     when pinned: say so before anything is printed (evidencebook-skills#1224)."""
     root = pathlib.Path.home() / ".local" / "lib" / "capsulectl" / "plugins"
     roots = os.environ.get("CAPSULECTL_PLUGIN_ROOTS")
-    # capsulectl makes each root absolute and follows its links before comparing, so the same is done here
-    if roots and root.resolve() not in [pathlib.Path(r).resolve() for r in roots.split(os.pathsep) if r]:
+    # capsulectl makes each root absolute (cleaning `..` as text) and then follows its links; the same order here
+    def settled(path):
+        return os.path.realpath(os.path.abspath(path))
+    if roots and settled(root) not in [settled(r) for r in roots.split(os.pathsep) if r]:
         raise TermsError(f"CAPSULECTL_PLUGIN_ROOTS ({roots}) leaves out {root}, the root the checker is installed "
                          "into; unset it, or add that folder to it, and publish again")
     return root
@@ -730,6 +733,20 @@ def rules_checker_pin(source, compiled_path, digest, checker):
     counterparty only when it states "deal"."""
     return {"command": [str(checker), str(compiled_path.resolve())],
             "timeout": "10s", "definition_digest": digest, "kind": source["scope"]["kind"]}
+
+
+def write_new(path, data, mode):
+    """`path` holds `data`: written to a file of its own in the same folder (so two publishes never share one) and
+    renamed over `path`, so a name that is a hard link to a file elsewhere is never written through."""
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            os.fchmod(handle.fileno(), mode)
+        os.replace(name, path)
+    except BaseException:
+        pathlib.Path(name).unlink(missing_ok=True)
+        raise
 
 
 def cmd_publish(args):
@@ -745,23 +762,22 @@ def cmd_publish(args):
     # command refers to.
     checker_bytes = CHECKER.read_bytes()
     checker_digest = hashlib.sha256(checker_bytes).hexdigest()
-    copy, pin_path = dest / f"terms-checker-{checker_digest}", dest / f"rules-checker-{checker_digest}.json"
-    for name in (dest / "compiled.json", dest / "pack-source.yaml", copy, pin_path):
+    copy = dest / f"terms-checker-{checker_digest}"
+    for name in (dest / "compiled.json", dest / "pack-source.yaml", copy):
         if name.is_symlink():
             raise TermsError(f"{name} is a link; refusing to write through it")
     (dest / "compiled.json").write_text(json.dumps(compiled, indent=2) + "\n", encoding="utf-8")
     shutil.copyfile(args.src, dest / "pack-source.yaml")
     installed = root / f"terms-checker-{checker_digest}"
     pin = rules_checker_pin(source, dest / "compiled.json", compiled["definition_digest"], installed)
-    # a new file, then a rename: a name that is a hard link to a file elsewhere is never written through
-    for path, data, mode in ((copy, checker_bytes, 0o755), (pin_path, (json.dumps(pin, indent=2) + "\n").encode(), 0o644)):
-        fresh = path.with_name(path.name + ".new")
-        fresh.unlink(missing_ok=True)
-        fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-        fresh.chmod(mode)
-        os.replace(fresh, path)
+    pin_bytes = (json.dumps(pin, indent=2) + "\n").encode()
+    # the pin file is named by its own bytes: it states the folder the checker goes to, so a publish with another
+    # home never rewrites the pin an earlier printed line reads
+    pin_path = dest / f"rules-checker-{hashlib.sha256(pin_bytes).hexdigest()}.json"
+    if pin_path.is_symlink():
+        raise TermsError(f"{pin_path} is a link; refusing to write through it")
+    write_new(copy, checker_bytes, 0o755)
+    write_new(pin_path, pin_bytes, 0o644)
     folder = inside(ws, ws / "packs" / source["pack_id"])
     folder.mkdir(parents=True, exist_ok=True)
     wsm.record(folder, args.src, compiled["definition_digest"], source["pack_version"],
