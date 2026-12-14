@@ -122,7 +122,12 @@ def build(ws, folder, current_digest=None):
             "history": wsm.history(folder)}
 
 
-_SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
+# SemVer 2.0.0's grammar (no leading zeros in numbers, no empty identifiers), ASCII only and anchored at \Z, so
+# a trailing newline fails; numbers are capped at 18 digits so int() stays cheap (a longer one reads as no version).
+_NUM = r"(?:0|[1-9][0-9]{0,17})"
+_PRE_ID = r"(?:0|[1-9][0-9]{0,17}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+_SEMVER = re.compile(rf"({_NUM})\.({_NUM})\.({_NUM})(?:-({_PRE_ID}(?:\.{_PRE_ID})*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z",
+                     re.ASCII)
 
 
 def _precedence(version):
@@ -156,7 +161,7 @@ def render(view, viewer):
     """The page for `view`, drawn by the capsule-viewer build at `viewer`."""
     if not viewer:
         raise StudioError(f"name a capsule-viewer build that has the Studio page: --viewer DIR or $CAPSULE_VIEWER "
-                          "(capsule-viewer {MIN_VIEWER} or later: the ts/ directory, holding dist/index.js, that `npm run build` makes)")
+                          f"(capsule-viewer {MIN_VIEWER} or later: the ts/ directory, holding dist/index.js, that `npm run build` makes)")
     if not (pathlib.Path(viewer) / "dist" / "index.js").is_file():
         raise StudioError(f"{viewer} holds no dist/index.js: build capsule-viewer first")
     _check_viewer_version(viewer)
@@ -171,7 +176,7 @@ def render(view, viewer):
     err = done.stderr.decode(errors="replace").strip()
     if done.returncode == 2:  # the bridge's own: StudioViewRefused, said in words
         hint = (f"; the build at {viewer} predates result_sha256: rebuild capsule-viewer (`npm run build`), {MIN_VIEWER} or later"
-                if "result_sha256" in err else "")
+                if re.search(r"packs\[\d+\]\.result_sha256", err) else "")
         raise StudioError("capsule-viewer refused the studio input: " + err + hint)
     if done.returncode != 0:
         raise StudioError(f"capsule-viewer at {viewer} could not draw the page: {err[:500]}")

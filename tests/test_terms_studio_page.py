@@ -1,13 +1,14 @@
 """`terms studio` (evidencebook-skills#143): the studio-view/v0 input built from workspace files, the
 page capsule-viewer draws from it, and `terms verify` on that page (the snapshot only).
 
-The input tests need no viewer. The page tests need a capsule-viewer build with the Studio page
-(capsule-viewer PR 304, `npm run build` in ts/) named by $CAPSULE_VIEWER, and skip without one; CI
+The input tests need no viewer. The page tests need a capsule-viewer build 0.38.0 or later
+(the version `studio_view.MIN_VIEWER` names; `npm run build` in ts/) named by $CAPSULE_VIEWER, and skip without one; CI
 (.github/workflows/fast.yml terms-studio-v1) and scripts/check.sh build capsule-viewer's main and fail on a skip.
 
     CAPSULE_VIEWER=~/Github/capsule-viewer/ts python3 -m unittest tests.test_terms_studio_page
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -166,7 +167,7 @@ class Input(Base):
 
     def test_no_viewer_named_is_said_in_words(self):
         self.run_pack(self.src)
-        with self.assertRaisesRegex(studio_view.StudioError, "--viewer DIR or \\$CAPSULE_VIEWER"):
+        with self.assertRaisesRegex(studio_view.StudioError, "--viewer DIR or \\$CAPSULE_VIEWER.*0\\.38\\.0 or later"):
             studio_view.render({}, None)
         with self.assertRaisesRegex(studio_view.StudioError, "no dist/index.js"):
             studio_view.render({}, self.tmp.name)
@@ -174,7 +175,8 @@ class Input(Base):
     def fake_viewer(self, version, refusal=None):
         """A viewer dir with a package.json and a dist/index.js, for the version gate; the bridge itself
         is only reached when the gate passes, and a refusal is made by a stub `node` on PATH."""
-        d = pathlib.Path(self.tmp.name) / f"viewer-{version}"
+        self._viewers = getattr(self, "_viewers", 0) + 1
+        d = pathlib.Path(self.tmp.name) / f"viewer-{self._viewers}"
         (d / "dist").mkdir(parents=True)
         (d / "dist" / "index.js").write_text("")
         if version is not None:
@@ -187,7 +189,7 @@ class Input(Base):
                 studio_view.render({}, self.fake_viewer(old))
 
     def test_a_viewer_with_no_readable_version_is_refused(self):
-        for bad in (None, "latest", "0.38"):
+        for bad in (None, "latest", "0.38", "00.38.0", "0.３８.0", "0.38.0+foo..bar", "0.38.0\n", "0.38.0-", "0.38.0-01", "9" * 5000 + ".0.0", 5):
             with self.subTest(bad), self.assertRaisesRegex(studio_view.StudioError, "no readable version.*0\\.38\\.0"):
                 studio_view.render({}, self.fake_viewer(bad))
 
@@ -207,7 +209,8 @@ class Input(Base):
         node = pathlib.Path(self.tmp.name) / "bin"
         node.mkdir()
         for msg, hinted in (("packs[0].result_sha256: is not a member of studio-view/v0", True),
-                            ("readiness: counts is missing", False)):
+                            ("readiness: counts is missing", False),
+                            ("readiness.result_sha256: is not a member of studio-view/v0", False)):
             (node / "node").write_text(f"#!/bin/sh\necho '{msg}' >&2\nexit 2\n")
             (node / "node").chmod(0o755)
             with self.subTest(msg), unittest.mock.patch.dict(os.environ, {"PATH": f"{node}{os.pathsep}{os.environ['PATH']}"}):
@@ -239,6 +242,10 @@ class Page(Base):
         refs = json.loads((self.ws / "runs/stickers/001/result.json").read_text())
         for digest in (refs["dataset_ref"]["digest"], refs["plan_ref"]["digest"]):
             self.assertIn(digest, text)  # the switch cites the Result's own refs
+        for pack in ("stickers", "late"):  # the label and digest the page shows beside each pack (#1237)
+            digest = hashlib.sha256((self.ws / f"runs/{pack}/001/result.json").read_bytes()).hexdigest()
+            self.assertRegex(text, rf"result SHA-256 <code>{digest}</code>")
+        self.assertNotRegex(text, r"(?i)bundle[ _]digest")
         declared, actual, view = studio_view.snapshot(text)
         self.assertEqual((declared, actual), (res["snapshot_sha256"], res["snapshot_sha256"]))
         self.assertEqual(view["active"], "stickers")
