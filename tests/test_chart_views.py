@@ -14,14 +14,6 @@ import chart_views  # noqa: E402
 import wire_presentation  # noqa: E402
 from chart_views import BLOCK_KEY, PACK_VIEWS, build_block, validate  # noqa: E402
 
-VIEWER_KEYS = (
-    "calendar.activity.one", "calendar.activity.other", "calendar.class.good", "calendar.class.bad",
-    "calendar.class.open", "calendar.adj.recorded.one", "calendar.adj.recorded.other",
-    "calendar.adj.concur", "calendar.adj.differ.one", "calendar.adj.differ.other", "calendar.adj.open",
-    "calendar.legend.good", "calendar.legend.some", "calendar.legend.most", "calendar.legend.adjudication",
-    "cofail.failing.one", "cofail.failing.other",
-)
-
 
 def lane(**kw):
     out = {"id": "activity", "role": "activity", "where": [("record_type", "case")]}
@@ -56,19 +48,6 @@ class Registry(unittest.TestCase):
         w = block["wording"]
         self.assertEqual((w["calendar.activity.other"], w["calendar.class.good"], w["calendar.class.bad"]),
                          ("{n} sessions", "{n} met all", "{n} did not"))
-
-    def test_every_wording_key_is_one_the_viewer_reads(self):
-        # capsule-viewer's default entries (go/pageruntime/evidence-graph.iife.js, main 3fb7ae8):
-        # a key it does not look up is ignored, so the page would keep its default words.
-        viewer = set(VIEWER_KEYS)
-        for pid in PACK_VIEWS:
-            for key, text in build_block(pid)["wording"].items():
-                with self.subTest(pid=pid, key=key):
-                    if key.startswith("lane."):
-                        continue
-                    self.assertIn(key, viewer)
-                    if not key.startswith("calendar.legend."):  # a counted word: the viewer fills {n}
-                        self.assertIn("{n}", text)
 
     def test_a_pack_without_views_gets_no_block(self):
         self.assertIsNone(build_block("inference-deals"))

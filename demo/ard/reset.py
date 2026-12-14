@@ -205,7 +205,8 @@ def _cwd(pid: int) -> Path | None:
 
 def _started_for(pid: int, home: Path) -> bool:
     """Whether ``pid`` is our script for this home with no lock to show it (a stage started before stages held one):
-    its arguments name this home, or its script is this checkout's own, whatever commit started it."""
+    its arguments name this home, or its script is this checkout's own, whatever commit started it. A stage that names a
+    home serves that one: another home's stage from this checkout is not ours."""
     argv = _argv(pid)
     i = _script_at(argv)
     if i is None:
@@ -225,10 +226,11 @@ def _started_for(pid: int, home: Path) -> bool:
         except (RuntimeError, OSError):
             return None
 
-    if (script := path(argv[i])) is not None and script.parent == HERE:
+    script, target = path(argv[i]), home.resolve()
+    named = [a for a in argv[i + 1:] if not a.startswith("-")]
+    if script is not None and script.parent == HERE and not (script.name == "stage.py" and named):
         return True
-    target = home.resolve()
-    return any(path(a) == target for a in argv[i + 1:] if not a.startswith("-"))
+    return any(path(a) == target for a in named)
 
 
 def _lock_holders(home: Path) -> set[int]:

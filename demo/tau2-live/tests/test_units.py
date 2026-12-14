@@ -375,10 +375,29 @@ def test_the_report_links_the_deals_own_page_and_says_which_check_is_which(monke
     assert '<a href="receipt-keep.html">' in page and "not_due</code></td>" not in page  # no second table of rows
     assert "That page is a separate snapshot" in page and "carries its own check" in page
     assert "The verdict above is of <code>bundle-keep.json</code>, not of that page." in page
-    assert "capsulectl deal verify: <b>VALID</b>" in page and "a separate model's judgment" in page
+    assert "capsulectl deal verify: <b>VALID</b>" in page and "the verdicts below are the evaluator's" in page
     assert "<b>Example.</b> A run recorded on 2026-11-24." in page
     summary["bundles"]["keep"]["report"]["rows"][0]["status"] = "met"
     assert "falls due a week after" not in report.page(SAMPLE, summary)
+
+
+def test_a_refused_receipt_page_leaves_the_last_one_in_place(tmp_path, monkeypatch):
+    out = tmp_path / "report"
+    out.mkdir()
+    (out / "receipt-keep.html").write_text("the last run's page")
+
+    class Store:
+        def run(self, *args, **kw):
+            if "--html" in args:
+                raise records.RecordError("refused")
+            return {}
+    monkeypatch.setattr(report.records, "load_case",
+                        lambda *a: type("Case", (), {"deal_id": "d", "book": "b", "window": "w"})())
+    monkeypatch.setattr(report, "checkpoint_now", lambda *a: {})
+    monkeypatch.setattr(report, "verify", lambda *a, **kw: {})
+    with pytest.raises(records.RecordError, match="refused"):
+        report.build(Store(), tmp_path)
+    assert (out / "receipt-keep.html").read_text() == "the last run's page"
 
 
 def test_the_sample_report_page_is_a_fresh_render_that_fits_a_phone(monkeypatch, viewer_script):

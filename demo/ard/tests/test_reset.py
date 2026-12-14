@@ -373,6 +373,22 @@ def test_a_stranger_on_the_stage_port_refuses_before_anything_is_stopped(mac, tm
     assert home.exists() and len(list(hashes.glob("*.hash"))) == 3
 
 
+@needs_lsof
+def test_another_homes_stage_from_this_checkout_is_refused_not_stopped(mac, tmp_path, monkeypatch):
+    """Two homes whose port bases are 20 apart: the other's registry sits on this one's MCP port."""
+    home, _, _ = mac
+    folder = tmp_path / "scripts" / "checkout-demo-ard"
+    monkeypatch.setattr(reset, "HERE", folder.resolve())
+    port = reset.demo_ports()[3]
+    theirs = _holder(tmp_path, "stage.py", str(tmp_path / "another-home"), listen=port, folder_name="checkout-demo-ard")
+    try:
+        with pytest.raises(reset.ResetRefused, match=f"pid {theirs.pid} .*on port {port}"):
+            reset.reset(home, say=lambda *_: None)
+        assert theirs.poll() is None and home.exists()
+    finally:
+        _done(theirs)
+
+
 def test_the_demo_ports_are_the_five_the_stage_listens_on(monkeypatch):
     monkeypatch.setenv("ARD_STAGE_PORT", "30000")
     assert reset.demo_ports() == [30000, 30010, 30011, 30020, 30021]

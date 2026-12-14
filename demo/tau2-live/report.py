@@ -126,9 +126,10 @@ def build(store: records.Store, case_dir: Path, judge_label: str = "tau2 evaluat
         bundles[level] = {"file": path.name, "report": result.get("report"), "verify": verify(store, path),
                           "core_verify": verify(store, path, deal=False)}
         if level == "keep":  # before the share below adds a record after the checkpoint
-            receipt = out / "receipt-keep.html"
-            receipt.unlink(missing_ok=True)  # capsulectl refuses an existing file
-            store.run("deal", "report", "--deal", case.deal_id, "--html", str(receipt), profile=case.book)
+            receipt, fresh = out / "receipt-keep.html", out / "receipt-keep.new.html"
+            fresh.unlink(missing_ok=True)  # capsulectl refuses an existing file
+            store.run("deal", "report", "--deal", case.deal_id, "--html", str(fresh), profile=case.book)
+            fresh.replace(receipt)  # a refusal above leaves the last run's page, and its link, in place
             bundles[level]["page"] = receipt.name
         (out / f"verify-{level}.json").write_text(json.dumps(bundles[level]["verify"], indent=1))
         (out / f"core-verify-{level}.json").write_text(json.dumps(bundles[level]["core_verify"], indent=1))
@@ -202,6 +203,7 @@ def page(case_dir: Path, summary: dict) -> str:
 
     acts_html = "".join(f"<li><code>{e(a['tool'])}</code> perform <code>{e(a['perform'][:12])}</code> on span <code>{e(a.get('span_id'))}</code> (trace <code>{e(str(a.get('trace_id'))[:12])}…</code>), confirmed by message <code>{e(a['confirmation'][:12])}</code>{unstamped(a)}</li>" for a in acts) or "<li>no database change in this case</li>"
     eval_html = "<p>not evaluated yet</p>" if evaluation is None else (
+        "<p class=\"note\">Two different sources: the row statuses are capsulectl's, read from the sealed records; the verdicts below are the evaluator's.</p>"
         f"<p>signed by the evaluator's own key, record <code>{e(evaluation['evaluation_capsule_id'])}</code>; evaluator's model <code>{e(evaluation['judge_model_id'])}</code></p>"
         + (f"<p class=\"note\">{UNPINNED_NOTE.format(e('goose:<provider>:<model>'))}</p>"
            if isinstance(evaluation['judge_model_id'], str) and evaluation['judge_model_id'] in UNPINNED_GOOSE_IDS else "")
@@ -223,8 +225,7 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #e6e9
 <h1>Support case report: a fictional airline, tau2 airline task {e(task['id'])}</h1>
 {example}<p>Deal store <code>{e(summary['book'])}</code>, window <code>{e(summary.get('window'))}</code>, deal <code>{e(summary['deal_id'])}</code>. A live role-play between two agents, sealed as it happened: not a replay of a benchmark transcript.</p>
 <div class="levels">{column('keep')}{column('adjudicator')}</div>
-<h2>The evaluator's verdict (side by side, not merged)</h2>
-<p class="note">Two different sources: the row statuses are capsulectl's, read from the sealed records; the verdicts below are a separate model's judgment.</p>{eval_html}
+<h2>The evaluator's verdict (side by side, not merged)</h2>{eval_html}
 <h2>Acts and their OTel spans</h2><ul>{acts_html}</ul>
 <p class="note">{span_note}
 Every act shows <code>person_signature: missing</code>: no person's own signature format exists yet (agent-action-capsule#627).

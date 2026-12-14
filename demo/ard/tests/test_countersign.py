@@ -86,9 +86,10 @@ def test_with_no_covers_from_capsulectl_the_line_says_nothing_about_coverage(cov
 
 
 def test_countersigned_in_part_names_the_records_after_it():
-    part = {**COUNTERSIGNED, "rung": "countersigned_in_part", "through_step": 4, "steps": 6}
+    covers = COUNTERSIGNED["covers"].replace("record 4 of 4", "record 4 of 6")
+    part = {**COUNTERSIGNED, "rung": "countersigned_in_part", "through_step": 4, "steps": 6, "covers": covers}
     line = receipt.countersign_line(part, "Maya", "Alder Print Co.")
-    assert COUNTERSIGNED["covers"] in line and line.endswith(" Records 5 to 6 are not countersigned yet.")
+    assert "record 4 of 6" in line and line.endswith(" Records 5 to 6 are not countersigned yet.")
 
 
 def test_before_the_step():
