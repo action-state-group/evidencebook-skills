@@ -28,6 +28,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 import records
@@ -115,10 +116,10 @@ def build(store: records.Store, case_dir: Path, judge_label: str = "tau2 evaluat
     tick = checkpoint_now(store, case.book)
     # The deal's own page is built first and moved into place last, so if capsulectl refuses it, the last run's files
     # stay as they were. It is written under its final name: capsulectl puts that name in the page's verify command.
-    receipt, staging = out / "receipt-keep.html", out / ".receipt-new"
-    staging.mkdir(exist_ok=True)
-    (staging / receipt.name).unlink(missing_ok=True)  # capsulectl refuses an existing file
-    store.run("deal", "report", "--deal", case.deal_id, "--html", str(staging / receipt.name), profile=case.book)
+    receipt = out / "receipt-keep.html"
+    staging = tempfile.TemporaryDirectory(dir=out, prefix=".receipt-")  # this run's own; capsulectl needs a new file
+    fresh = Path(staging.name) / receipt.name
+    store.run("deal", "report", "--deal", case.deal_id, "--html", str(fresh), profile=case.book)
     sealed_path = out / "report-sealed.json"
     if sealed_path.exists():
         sealed_path.unlink()  # a re-run seals a new report as of its own checkpoint
@@ -136,8 +137,8 @@ def build(store: records.Store, case_dir: Path, judge_label: str = "tau2 evaluat
     bundles["keep"]["page"] = receipt.name
     summary = {"book": case.book, "window": case.window, "deal_id": case.deal_id, "tick": tick, "sealed": sealed_path.name, "bundles": bundles}
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
-    (staging / receipt.name).replace(receipt)
-    staging.rmdir()
+    fresh.replace(receipt)
+    staging.cleanup()
     (out / "report.html").write_text(page(case_dir, summary))
     return summary
 
