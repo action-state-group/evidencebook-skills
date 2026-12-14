@@ -36,7 +36,7 @@ class Registry(unittest.TestCase):
         self.assertNotIn("wording", block)
         w = chart_views.declared_wording("airline-support-outcomes")
         self.assertEqual((w["calendar.activity.other"], w["calendar.class.good"], w["calendar.class.bad"]),
-                         ("{n} conversations", "{n} met all checks", "{n} did not"))
+                         ("{n} conversations", "{n} met every check that applied", "{n} did not"))
 
     def test_eu_pack_has_the_four_timeline_lanes_and_no_cofailure(self):
         block = build_block("eu-ai-act-obligations")
@@ -49,7 +49,7 @@ class Registry(unittest.TestCase):
                                   "Close-out adjudications"])
         self.assertEqual({l["mark"] for l in views["timeline"]["lanes"]}, {"tick", "diamond"})
         self.assertEqual((w["calendar.activity.other"], w["calendar.class.good"], w["calendar.class.bad"]),
-                         ("{n} sessions", "{n} met all", "{n} did not"))
+                         ("{n} sessions", "{n} met every deciding test", "{n} did not"))
 
     def test_a_pack_without_views_gets_no_block(self):
         self.assertIsNone(build_block("inference-deals"))
