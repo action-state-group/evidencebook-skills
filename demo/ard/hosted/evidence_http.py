@@ -59,6 +59,7 @@ RETRY_AFTER_S = 5
 MAX_KEPT_REFUSALS = 200  #: refusals this API made itself and keeps for a retry (a flood past it is refused unkept, never allowed to grow the book)
 MAX_DEADLINE_S = 7 * 86400  #: a request naming a deadline further off is refused (its reply would be kept 24 h past it)
 PENDING_RESERVE = 64 << 10  #: room each held request keeps in the book's size limit for its final reply
+STAMP_ROOM = 256 << 10  #: room kept besides, while a request is held, for the stamps instances make when they start (a few KiB each)
 #: Bounds on the book's growth from this API (each answer is a record in capsulectl's journal, each request a few files here)
 MAX_NEW_PER_REQUESTER_DAY = 20
 MAX_NEW_PER_DAY = 200
@@ -302,6 +303,7 @@ class EvidenceHttp:
         digest = request_digest(body)
 
         def work(home: Path) -> Reply:
+            self._deciding(False)
             store = Store(home, self.seller, self.clock)
             store.prune()
             rec = store.request(Store.rid(requester, digest))
@@ -337,6 +339,11 @@ class EvidenceHttp:
             return problem(404, "no such request")
         except bk.Unavailable:
             return problem(503, "unavailable, retry", Retry_After=str(RETRY_AFTER_S))
+
+    def _deciding(self, on: bool) -> None:
+        reserve = getattr(self.provider, "reserve", None)
+        if isinstance(reserve, Reserve):
+            reserve.deciding = on
 
     def _party(self, home: Path):
         import party as pt
@@ -449,6 +456,7 @@ class EvidenceHttp:
             if rec is None:
                 return problem(404, "no such status resource")
             if rec["state"] == "pending":
+                self._deciding(True)  # until the next request's work: the commit after this one releases the hold's own reserve
                 reply = self._decline(home, rec["digest"], rec["requester"])
                 reply = top_level(reply)
                 store.finish(rec, reply if _is_reply(reply) and len(reply) <= MAX_REPLY else
@@ -460,7 +468,7 @@ class EvidenceHttp:
 def reserve_for(seller: str, clock: Callable[[], float] = time.time) -> Callable[[Path], int]:
     """The book's reserve (``BookProvider.reserve``): PENDING_RESERVE for each held request still waiting for its holder, so that no
     other write can take the room a decline needs."""
-    return lambda home: _reserved(Store(home, seller, clock).pending())
+    return Reserve(seller, clock)
 
 
 def _is_reply(octets: bytes) -> bool:
@@ -473,10 +481,22 @@ def _is_reply(octets: bytes) -> bool:
     return isinstance(doc, dict) and ("artifact_digest" in doc) != ("reason" in doc)
 
 
-def _reserved(pending: int) -> int:
-    """What the book keeps free for ``pending`` held requests: PENDING_RESERVE each, and one more while any waits, for the stamp a restarted
-    instance makes when it builds its agent (that commit runs under the whole limit, so only this extra room keeps the replies' room)."""
-    return PENDING_RESERVE * (pending + 1) if pending else 0
+def _reserved(pending: int, stamps: bool = True) -> int:
+    """What the book keeps free for ``pending`` held requests: PENDING_RESERVE each, and STAMP_ROOM more while any waits, for the stamps
+    restarted instances make when they build their agent (that commit runs under the whole limit, so only this extra room keeps the
+    replies' room). The commit that completes a hold passes ``stamps=False``: the stamps already took their room, and its own reserve,
+    which the decision releases, is what holds the reply."""
+    return PENDING_RESERVE * pending + (STAMP_ROOM if stamps and pending else 0)
+
+
+class Reserve:
+    """``BookProvider.reserve`` for one seller. ``deciding`` is set while a holder's decision runs (under the book lock, so one at a time)."""
+
+    def __init__(self, seller: str, clock: Callable[[], float]):
+        self.seller, self.clock, self.deciding = seller, clock, False
+
+    def __call__(self, home: Path) -> int:
+        return _reserved(Store(home, self.seller, self.clock).pending(), stamps=not self.deciding)
 
 
 def _headroom(home: Path, seller: str) -> int:

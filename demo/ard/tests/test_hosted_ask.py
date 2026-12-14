@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import uuid
 import os
 import socket
 import subprocess
@@ -661,7 +662,35 @@ def test_a_restarted_instances_startup_stamp_is_kept_and_leaves_the_declines_roo
 
 def test_the_reserve_keeps_one_stamps_room_beside_each_pending_request():
     assert eh._reserved(0) == 0
-    assert eh._reserved(1) == 2 * eh.PENDING_RESERVE and eh._reserved(3) == 4 * eh.PENDING_RESERVE
+    assert eh._reserved(1) == eh.PENDING_RESERVE + eh.STAMP_ROOM and eh._reserved(3) == 3 * eh.PENDING_RESERVE + eh.STAMP_ROOM
+    assert eh._reserved(2, stamps=False) == 2 * eh.PENDING_RESERVE  # the commit that completes a hold: the stamps already took their room
+
+
+def test_two_holds_and_two_restarts_still_leave_each_decline_its_room(seller, tmp_path, monkeypatch):
+    """Each restart's stamp is committed under the whole limit and eats the stamp room; completing a hold must not need that room back,
+    or the first decline of two would be refused and the hold stuck."""
+    a_seed, a_key = requester(tmp_path)
+    _, report_a, _, _ = ask(seller, tmp_path, req(HELD_REQUEST), a_seed)
+    b_dir = tmp_path / "b"
+    b_dir.mkdir()
+    b_seed, b_key = requester(b_dir)
+    _, report_b, _, _ = ask(seller, b_dir, req(HELD_REQUEST), b_seed)
+    loc_a, loc_b = urlparse(report_a["location"]).path, urlparse(report_b["location"]).path
+    used = len(state.pack(seller.provider.root / "books" / "shared", state.seller_paths(SELLER)))
+    monkeypatch.setattr(bk, "MAX_BOOK_BYTES", used + 2 * eh.PENDING_RESERVE + eh.STAMP_ROOM)
+
+    class Stamping(FakeAgent):
+        def __init__(self, home):
+            super().__init__(home)
+            Path(home, SELLER, f"stamp-{uuid.uuid4().hex}").write_bytes(b"x" * (eh.PENDING_RESERVE // 2))
+    for name in ("inst2", "inst3"):
+        seller.start(name)
+        seller.provider.make_agent = Stamping
+        assert seller.get(loc_a, a_key)[0] == 204
+    seller.provider.make_agent = FakeAgent
+    assert seller.decline(loc_a)[0] == 200 and seller.decline(loc_b)[0] == 200
+    assert json.loads(seller.get(loc_a, a_key)[2])["reason"] == "policy_declined"
+    assert json.loads(seller.get(loc_b, b_key)[2])["reason"] == "policy_declined"
 
 
 # -- the pieces --------------------------------------------------------------------------------------------------------------------------
