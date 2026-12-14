@@ -38,6 +38,18 @@ TRADES = ROOT / "tests" / "fixtures" / "sticker-sale" / "trades.json"
 GENERATED = "2026-11-04T12:00:00Z"
 
 
+@contextlib.contextmanager
+def env(**kw):
+    """HOME and the like set for the block; a value of None unsets the variable."""
+    with unittest.mock.patch.dict(os.environ):
+        for k, v in kw.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        yield
+
+
 def call(*argv):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -549,9 +561,11 @@ class RulesChecker(unittest.TestCase):
         self.res = res
         self.tmp_path = pathlib.Path(self.tmp.name)
         self.pin = json.loads((pathlib.Path(res["published"]) / "rules-checker.json").read_text())
+        # the pin names where the install command puts the checker; here it runs from the published copy
+        self.checker = pathlib.Path(res["published"]) / "terms-checker"
 
     def run_checker(self, doc):
-        p = subprocess.run(self.pin["command"], input=json.dumps(doc), capture_output=True, text=True)
+        p = subprocess.run([str(self.checker), *self.pin["command"][1:]], input=json.dumps(doc), capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 
@@ -563,7 +577,7 @@ class RulesChecker(unittest.TestCase):
     def test_the_pin_states_the_packs_own_kind(self):
         self.assertEqual(self.pin["kind"], "deal")
         # a pack of another kind states that kind, never "deal"
-        other = terms.rules_checker_pin({"scope": {"kind": "live"}}, pathlib.Path(self.tmp.name) / "c.json", "0" * 64)
+        other = terms.rules_checker_pin({"scope": {"kind": "live"}}, pathlib.Path(self.tmp.name) / "c.json", "0" * 64, self.checker)
         self.assertEqual(other["kind"], "live")
         # and publish refuses a non-deal pack before it writes any pin
         text = SOURCE.read_text().replace("kind: deal", "kind: live")
@@ -577,7 +591,7 @@ class RulesChecker(unittest.TestCase):
         import shutil
         lone = self.tmp_path / "lone" / "terms-checker"
         lone.parent.mkdir()
-        shutil.copy(self.pin["command"][0], lone)
+        shutil.copy(self.checker, lone)
         self.pin["command"][0] = str(lone)
         res = self.run_checker(check_input("deal-a", 150, 150))
         self.assertEqual(res["verdict"], "allow")
@@ -742,7 +756,7 @@ class RulesChecker(unittest.TestCase):
         import shutil
         lone = self.tmp_path / "lone" / "terms-checker"
         lone.parent.mkdir()
-        shutil.copy(self.pin["command"][0], lone)
+        shutil.copy(self.checker, lone)
         # -I -S: no site-packages on sys.path; the environment is the one capsulectl gives a pinned checker
         p = subprocess.run([sys.executable, "-I", "-S", str(lone), self.pin["command"][1]],
                            input=V1_COMMIT.read_bytes(), capture_output=True,
@@ -871,6 +885,65 @@ class Hardening(unittest.TestCase):
         code, res = call("publish", SOURCE, "--workspace", ws)
         import shlex
         self.assertEqual(shlex.split(res["install"])[-1], res["rules_checker_pin"])
+
+    def _install_steps(self, res):
+        import shlex
+        return [shlex.split(step) for step in res["install"].split(" && ")]
+
+    def test_the_install_line_places_the_checker_under_the_user_root_then_pins_it_1224(self):
+        home = self.t / "my home"
+        home.mkdir()
+        with env(HOME=str(home), CAPSULECTL_PLUGIN_ROOTS=None):
+            code, res = call("publish", SOURCE, "--workspace", self.t / "ws")
+        self.assertEqual(code, 0, res)
+        root = home / ".local" / "lib" / "capsulectl" / "plugins"
+        mkdir, copy, pin = self._install_steps(res)
+        self.assertEqual(mkdir, ["install", "-d", "-m", "755", str(root)])
+        pin_file = json.loads(pathlib.Path(res["rules_checker_pin"]).read_text())
+        installed = pathlib.Path(pin_file["command"][0])
+        self.assertEqual(installed.parent, root)
+        digest = hashlib.sha256((ROOT / "scripts" / "studio" / "terms-checker").read_bytes()).hexdigest()[:12]
+        self.assertEqual(installed.name, f"terms-checker-{digest}")
+        self.assertEqual(copy[:3], ["install", "-m", "755"])
+        self.assertEqual(copy[4], str(installed))
+        self.assertEqual(pin[0], "capsulectl")
+        self.assertEqual(pin[-1], res["rules_checker_pin"])
+        # run the copy steps as written (the pin step needs capsulectl): the installed file is the published checker
+        for step in (mkdir, copy):
+            subprocess.run(step, check=True)
+        self.assertEqual(installed.read_bytes(), pathlib.Path(copy[3]).read_bytes())
+        self.assertTrue(os.access(installed, os.X_OK))
+        self.assertEqual(copy[3], str(pathlib.Path(res["published"]) / "terms-checker"))
+
+    def test_the_install_line_stops_before_the_pin_when_the_copy_fails_1224(self):
+        home = self.t / "h"
+        home.mkdir()
+        with env(HOME=str(home), CAPSULECTL_PLUGIN_ROOTS=None):
+            code, res = call("publish", SOURCE, "--workspace", self.t / "ws")
+        root = home / ".local" / "lib" / "capsulectl" / "plugins"
+        root.parent.mkdir(parents=True)
+        root.write_text("a file where the root should be")
+        marker = self.t / "pinned"
+        fake = self.t / "bin"
+        fake.mkdir()
+        (fake / "capsulectl").write_text(f"#!/bin/sh\ntouch {marker}\n")
+        (fake / "capsulectl").chmod(0o755)
+        done = subprocess.run(["sh", "-c", res["install"]], env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"},
+                              capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertFalse(marker.exists())
+
+    def test_publish_refuses_plugin_roots_that_leave_out_the_user_root_1224(self):
+        home = self.t / "h2"
+        home.mkdir()
+        with env(HOME=str(home), CAPSULECTL_PLUGIN_ROOTS=str(self.t / "elsewhere")):
+            code, res = call("publish", SOURCE, "--workspace", self.t / "ws")
+        self.assertEqual(code, 1)
+        self.assertIn("CAPSULECTL_PLUGIN_ROOTS", json.dumps(res))
+        self.assertFalse((self.t / "ws" / "published").exists())
+        root = home / ".local" / "lib" / "capsulectl" / "plugins"
+        with env(HOME=str(home), CAPSULECTL_PLUGIN_ROOTS=f"/x{os.pathsep}{root}"):
+            self.assertEqual(call("publish", SOURCE, "--workspace", self.t / "ws")[0], 0)
 
     def test_verify_and_compare_refuse_malformed_records(self):
         code, res = call("run", SOURCE, "--deals", TRADES, "--workspace", self.t / "ws", "--generated-at", GENERATED)

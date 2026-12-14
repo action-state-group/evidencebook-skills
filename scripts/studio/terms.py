@@ -708,39 +708,63 @@ def install_verb():
     return ["deal", "pin"] if "--rules-checker" in done.stdout else ["profile", "update"]
 
 
-def rules_checker_pin(source, compiled_path, digest):
-    """The pin file `--rules-checker` reads (:func:`install_verb`). `kind` is the
-    pack's own scope.kind, never assumed: capsulectl shares a pin with the
+CHECKER = pathlib.Path(__file__).resolve().parent / "terms-checker"
+
+
+def user_plugin_root():
+    """capsulectl's per-user trusted plugin root, the only one a person can write without a system step.
+    A CAPSULECTL_PLUGIN_ROOTS that leaves it out replaces the default roots, so a checker copied there is refused
+    when pinned: say so before anything is printed (evidencebook-skills#1224)."""
+    root = pathlib.Path.home() / ".local" / "lib" / "capsulectl" / "plugins"
+    roots = os.environ.get("CAPSULECTL_PLUGIN_ROOTS")
+    if roots and root not in [pathlib.Path(r) for r in roots.split(os.pathsep) if r]:
+        raise TermsError(f"CAPSULECTL_PLUGIN_ROOTS ({roots}) leaves out {root}, the root the checker is installed "
+                         "into; unset it, or add that folder to it, and publish again")
+    return root
+
+
+def rules_checker_pin(source, compiled_path, digest, checker):
+    """The pin file `--rules-checker` reads (:func:`install_verb`). `command` names `checker`, where the install
+    command puts it. `kind` is the pack's own scope.kind, never assumed: capsulectl shares a pin with the
     counterparty only when it states "deal"."""
-    return {"command": [str(pathlib.Path(__file__).resolve().parent / "terms-checker"), str(compiled_path.resolve())],
+    return {"command": [str(checker), str(compiled_path.resolve())],
             "timeout": "10s", "definition_digest": digest, "kind": source["scope"]["kind"]}
 
 
 def cmd_publish(args):
     source = load_pack(args.src)
     ws = workspace_of(args)
+    root = user_plugin_root()
     compiled = deal_pack.compiled(source)
     dest = inside(ws, ws / "published" / source["pack_id"] / compiled["definition_digest"][:12])
     dest.mkdir(parents=True, exist_ok=True)
-    for name in ("compiled.json", "pack-source.yaml", "rules-checker.json"):
+    for name in ("compiled.json", "pack-source.yaml", "rules-checker.json", "terms-checker"):
         if (dest / name).is_symlink():
             raise TermsError(f"{dest / name} is a link; refusing to write through it")
     (dest / "compiled.json").write_text(json.dumps(compiled, indent=2) + "\n", encoding="utf-8")
     shutil.copyfile(args.src, dest / "pack-source.yaml")
-    # The pin file `--rules-checker` reads (the executable must
-    # also sit under a trusted plugin root): the checker, the compiled pack it reads, the digest.
-    pin = rules_checker_pin(source, dest / "compiled.json", compiled["definition_digest"])
+    # capsulectl runs a checker only from a trusted plugin root, and pins it by its bytes: the checker is copied
+    # here, and the printed `install` copies this file, named by its own digest so the name always says which
+    # bytes a pin hashed (a later checker never lands on an older pin's path).
+    checker_bytes = CHECKER.read_bytes()
+    (dest / "terms-checker").write_bytes(checker_bytes)
+    (dest / "terms-checker").chmod(0o755)
+    installed = root / f"terms-checker-{hashlib.sha256(checker_bytes).hexdigest()[:12]}"
+    pin = rules_checker_pin(source, dest / "compiled.json", compiled["definition_digest"], installed)
     (dest / "rules-checker.json").write_text(json.dumps(pin, indent=2) + "\n")
     folder = inside(ws, ws / "packs" / source["pack_id"])
     folder.mkdir(parents=True, exist_ok=True)
     wsm.record(folder, args.src, compiled["definition_digest"], source["pack_version"],
                wsm.now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"), published=dest.relative_to(ws).as_posix())
+    # One line, each step only when the one before succeeded: the person (or the agent, after the seller's yes)
+    # runs it; it is the only write outside the workspace.
+    steps = [["install", "-d", "-m", "755", str(root)],
+             ["install", "-m", "755", str(dest / "terms-checker"), str(installed)],
+             ["capsulectl", *install_verb(), "--profile", "deal", "--rules-checker", str(dest / "rules-checker.json")]]
     return out({"pack_id": source["pack_id"], "pack_version": source["pack_version"],
                 "definition_digest": compiled["definition_digest"], "published": str(dest),
                 "compiled": str(dest / "compiled.json"), "rules_checker_pin": str(dest / "rules-checker.json"),
-                "in_force": False,
-                "install": shlex.join(["capsulectl", *install_verb(), "--profile", "deal", "--rules-checker",
-                                       str(dest / "rules-checker.json")])})
+                "in_force": False, "install": " && ".join(shlex.join(step) for step in steps)})
 
 
 def pack_folder(args):

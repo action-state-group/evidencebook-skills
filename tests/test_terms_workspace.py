@@ -158,7 +158,7 @@ class Workspace(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(kept.parent.stat().st_mode), 0o700)
         code, pub = call("publish", self.src, "--workspace", self.ws)
         published = sorted(p.name for p in pathlib.Path(pub["published"]).iterdir())
-        self.assertEqual(published, ["compiled.json", "pack-source.yaml", "rules-checker.json"])
+        self.assertEqual(published, ["compiled.json", "pack-source.yaml", "rules-checker.json", "terms-checker"])
 
     def test_history_and_checkout_find_the_pack_wherever_its_source_sits(self):
         drafts = self.ws / "drafts"
