@@ -848,7 +848,8 @@ def main(argv):
         # 5. Agreement as k of n over the drawn sample; nothing else. The verb owns which pairs count
         # (capsule-cli judge/judge.go summarizeCalibration), so it gets every drawn report and every rating,
         # unfiltered, once per (pin, clause) group: it answers per pin and the record carries k of n per
-        # clause. Every answer is checked before anything of this run is sealed, the new ratings included.
+        # clause. Every answer is checked before this run seals its new human-rating records, the summaries or the
+        # weekly Close (the case set the resume path refreshes above is sealed earlier, as before).
         tallies, excluded = {}, {}
         try:
             for (pin, clause), (reports, group_ratings) in clause_groups(selected, rated).items():

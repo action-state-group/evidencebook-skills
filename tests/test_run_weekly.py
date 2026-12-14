@@ -257,7 +257,7 @@ class Weekly(WeeklyRun):
 
     def test_an_impossible_answer_from_a_later_group_seals_nothing_new(self):
         # The first group's answer is fine and the second's is not (it scores a pair that was never sent):
-        # nothing of this run is sealed, the ratings included.
+        # no rating, summary or weekly Close is sealed.
         self.judge({"1|policy-followed|judge/1": "met", "1|second-clause|judge/1": "not_met"})
         self.daily("a", OCT)
         paused = self.weekly("a")
