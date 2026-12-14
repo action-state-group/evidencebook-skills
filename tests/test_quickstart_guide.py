@@ -453,18 +453,26 @@ class DesignReadTest(unittest.TestCase):
         self.assertIn('"notices": 0', out)
 
     def test_a_read_chrome_never_gave_is_made_again_and_never_called_a_design_failure(self):
-        for what, bad in {"nothing drawn": NO_READ, "pipe closed": "EXIT"}.items():
+        retries = ["chrome-design-eu", "chrome-design-eu-retry", "chrome-design-eu-retry2"]
+        for what, bad, verdict in [
+                ("nothing drawn", NO_READ, "Chrome drew nothing in 3 reads and its logs show no crash"),
+                ("pipe closed", "EXIT", "Chrome gave no usable read of the page in 3 reads")]:
             with self.subTest(what + ", then a drawn page"):
                 status, out, launches = self.read([bad, DRAWN])
                 self.assertEqual(status, 0, out)
-                self.assertEqual(launches, ["chrome-design-eu", "chrome-design-eu-retry"], out)
+                self.assertEqual(launches, retries[:2], out)
             with self.subTest(what + ", three times"):
                 status, out, launches = self.read([bad, bad, bad])
                 self.assertEqual(status, 1, out)
-                self.assertEqual(launches, ["chrome-design-eu", "chrome-design-eu-retry", "chrome-design-eu-retry2"], out)
-                self.assertIn("FAIL: eu: Chrome gave no usable read of the page in 3 reads", out)
-                self.assertIn("a Chrome failure, not a finding about the page", out)
+                self.assertEqual(launches, retries, out)
+                self.assertIn(f"FAIL: eu: {verdict}", out)
+                self.assertIn("not a finding about the page", out)
                 self.assertNotIn("does not carry the current design", out)
+
+    def test_nothing_drawn_with_a_crash_in_the_last_reads_log_is_a_chrome_failure(self):
+        status, out, _ = self.read([NO_READ] * 3, stderr=CRASH, stderr_all=CRASH)
+        self.assertEqual(status, 1, out)
+        self.assertIn("FAIL: eu: Chrome gave no usable read of the page in 3 reads", out)
 
     def test_a_card_less_page_whose_last_read_crashed_is_a_chrome_failure(self):
         status, out, launches = self.read([NO_CARD] * 3, stderr=CRASH, stderr_all=CRASH)

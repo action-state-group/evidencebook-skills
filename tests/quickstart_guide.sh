@@ -211,18 +211,18 @@ PYEOF
 # its section 3, Terms, is a deal's), the case-set notice, and in each of the COUNT case cards the conversation once
 # (capsule-viewer#1081), or with PAYLOADS none its withheld-text line once. Chrome is driven over its debugging pipe,
 # since a card's body is built only when it is opened, which --dump-dom cannot do. A read has three outcomes besides a pass:
-# a page that was drawn without a case card (status 3), a read Chrome never gave (status 4: it closed the pipe, stopped
-# answering, or drew nothing at all, which a loaded or crashing Chrome does, #1227) and a drawn page with the wrong design.
-# Only the last, and the first once the Chrome logs show no crash, says the page does not carry the current design. A read
-# Chrome never gave, and a card-less page whose logs say Chrome crashed, is made again with a fresh profile, up to three
-# reads; the verdict then rests on the last read's own evidence, never on an earlier read's log (#1176, #1227).
+# a page that was drawn without a case card (status 3), a pipe that failed (4: Chrome closed it or stopped answering, #1227),
+# a read with nothing drawn at all (5: Chrome failed or the machine was too loaded, which the read cannot tell) and a drawn
+# page with the wrong design. Only the last, and the first when the Chrome logs show no crash, says the page does not carry
+# the current design. A 4, a 5 and a card-less page whose logs say Chrome crashed are read again with a fresh profile, up to
+# three reads; the verdict then rests on the last read's own evidence, never on an earlier read's log (#1176, #1227).
 CHROME_CRASH='Network service crashed or was terminated'
 page_design() {
   local dump=$work/chrome-$1.log profile=$work/chrome-design-$1 rc=0 attempt=1 suffix='' crashed=0 logs
   while :; do
     rc=0
     design_read "$@" "$profile$suffix" || rc=$?
-    [[ "$rc" -eq 3 || "$rc" -eq 4 ]] || break  # a pass, or a drawn page with the wrong design: no new read helps
+    [[ "$rc" -eq 3 || "$rc" -eq 4 || "$rc" -eq 5 ]] || break  # a pass, or a drawn page with the wrong design: no new read helps
     logs=("$profile$suffix.log"); [[ "$attempt" -gt 1 ]] || logs+=("$dump")  # the dump's log belongs to the first read only
     if [[ "$attempt" -eq 1 ]]; then
       chrome_log "$1: the dump's Chrome log" "$dump"
@@ -231,13 +231,16 @@ page_design() {
       chrome_log "$1: the retry's Chrome log (read $attempt)" "$profile$suffix.log"
     fi
     crashed=0; ! grep -qF "$CHROME_CRASH" "${logs[@]}" || crashed=1
-    [[ "$rc" -eq 4 || "$crashed" -eq 1 ]] || break  # a page drawn with no card, and no crash: the page's own failing
+    [[ "$rc" -ge 4 || "$crashed" -eq 1 ]] || break  # a page drawn with no card, and no crash: the page's own failing
     [[ "$attempt" -lt 3 ]] || break
     echo "$1: Chrome gave no usable read (or reported a crash), so the page is read again with a fresh profile (read $((attempt + 1)) of 3)"
     attempt=$((attempt + 1)); suffix=-retry; [[ "$attempt" -eq 2 ]] || suffix=-retry2
   done
-  if [[ "$rc" -eq 4 || ( "$rc" -eq 3 && "$crashed" -eq 1 ) ]]; then
+  if [[ "$rc" -eq 4 || ( "$rc" -ge 3 && "$crashed" -eq 1 ) ]]; then
     fail "$1: Chrome gave no usable read of the page in $attempt reads (the Chrome logs are above); this is a Chrome failure, not a finding about the page"
+  fi
+  if [[ "$rc" -eq 5 ]]; then
+    fail "$1: Chrome drew nothing in $attempt reads and its logs show no crash (the logs are above); the cause is undecided, and it is not a finding about the page"
   fi
   [[ "$rc" -eq 0 ]] || fail "$1: the page does not carry the current design"
   echo "$1 page: current design ($2 case cards, each conversation once)"
@@ -252,7 +255,8 @@ chrome_log() {
 }
 
 # design_read NAME COUNT PAYLOADS PROFILE: one read of the page in a Chrome of its own; status 3 when the page was drawn
-# (its Technical details sections are there) with no case card, 4 when Chrome gave no usable read of it
+# (its Technical details sections are there) with no case card, 4 when Chrome's pipe failed (closed, no answer in time), 5 when
+# the read came back with nothing drawn at all
 design_read() {
   python3 - "$CHROME" "file://$work/w/$1/report.html" "$4" "$2" "$3" <<'PYEOF'
 import json, os, select, subprocess, sys, time
@@ -316,7 +320,10 @@ def call(method, params, session=None):
     global buf, sent
     sent += 1
     message = {"id": sent, "method": method, "params": params, **({"sessionId": session} if session else {})}
-    os.write(to_w, json.dumps(message).encode() + b"\0")
+    try:
+        os.write(to_w, json.dumps(message).encode() + b"\0")
+    except OSError:  # Chrome is gone before it reads the command
+        no_read("Chrome closed its debugging pipe before the command")
     while True:
         while b"\0" not in buf:
             left = deadline - time.monotonic()
@@ -347,7 +354,8 @@ try:
             if seen and seen.get("sections"):  # the page was drawn, so a card-less read is a finding about it
                 print(f"the page drew no case card: {json.dumps(got)[:500]}", file=sys.stderr)
                 sys.exit(3)
-            no_read(f"Chrome gave no read of a drawn page (no case card and no Technical details section): {json.dumps(got)[:500]}")
+            print(f"Chrome drew nothing (no case card and no Technical details section): {json.dumps(got)[:500]}", file=sys.stderr)
+            sys.exit(5)
 finally:
     proc.kill()
     proc.wait()
