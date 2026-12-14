@@ -4,8 +4,8 @@
 > [action-state-group/evidencebook](https://github.com/action-state-group/evidencebook), under `compiler/`, `judge/`, `packs/`,
 > `skills/`, `examples/`, `docs/skills/`, `vectors/skills/` and `scripts/`. Commit hashes changed in the move; the path map and the
 > commit map are in [evidencebook#1292](https://github.com/action-state-group/evidencebook/issues/1292#issuecomment-7673628548).
-> Its open issues were moved there too. Please open new issues and pull requests in `evidencebook`; open pull requests here are
-> re-opened there by their authors. The history here stays for old links.
+> Its open issues were moved there too. Please open new issues and pull requests in `evidencebook`; pull requests opened here will
+> not be merged. The history here stays for old links.
 
 The skills and scripts that author, judge and report outcome packs over recorded agent runs.
 A person goes from a **value proposition** to a judged report with one skill,
