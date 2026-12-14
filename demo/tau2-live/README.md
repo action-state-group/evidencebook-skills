@@ -115,20 +115,27 @@ From `demo/tau2-live`, in a shell with the `export` line above:
 
 ```sh
 uv sync
-uv run python roleplay.py --task 40          # one live case; prints the case directory
+uv run python roleplay.py --task 40
 CASE=$(ls -dt state/cases/* | head -1)
-uv run python evaluate.py "$CASE"            # the signed verdict of the evaluator
-(set -e   # one failure stops the rest, so an earlier report is never verified or opened as this one
+uv run python evaluate.py "$CASE"
+(set -e
   mkdir -p state/viewer
   bash ../ard/release_set.sh pinned state/viewer/set.json
-  bash ../ard/release_set.sh viewer state/viewer/set.json state/viewer   # the script that words the statuses of the report
-  ARD_VIEWER_SET="$PWD/state/viewer" uv run python report.py "$CASE"     # stamps the store, then seals and verifies the report
-  capsulectl deal verify --bundle "$CASE/report/bundle-keep.json"        # one JSON line; its top-level "verdict":"VALID" sits near the end
-  capsulectl deal verify --bundle "$CASE/report/bundle-adjudicator.json" # one JSON line; its top-level "verdict":"VALID" sits near the end
-  open "$CASE/report/report.html"              # its own-view column links report/receipt-keep.html
-  uv run python export_walkthrough.py "$CASE"  # then open walkthrough/index.html
+  bash ../ard/release_set.sh viewer state/viewer/set.json state/viewer
+  ARD_VIEWER_SET="$PWD/state/viewer" uv run python report.py "$CASE"
+  capsulectl deal verify --bundle "$CASE/report/bundle-keep.json"
+  capsulectl deal verify --bundle "$CASE/report/bundle-adjudicator.json"
+  open "$CASE/report/report.html"
+  uv run python export_walkthrough.py "$CASE"
 )
 ```
+
+`roleplay.py` runs one live case and prints its directory; `evaluate.py` writes the evaluator's signed verdict. In the
+parenthesized block one failure stops the rest, so an earlier report is never verified or opened as this one.
+`release_set.sh viewer` fetches the script that words the report's statuses, and `report.py` stamps the store, then seals
+and verifies the report. Each `deal verify` prints one JSON line whose top-level `"verdict":"VALID"` sits near the end.
+The opened page's own-view column links `report/receipt-keep.html`. After the export, open `walkthrough/index.html`.
+(The notes are here, not in the block: a default macOS zsh passes a pasted `#` comment to the command.)
 
 `--task` takes any tau² airline task id from 0 to 49. Task 40 (a passenger name change) has
 one confirmed write, so it shows the gate, the act and the span join. A live run differs each
