@@ -273,6 +273,8 @@ class RegradesSealed(_Shelf):
         cell = re.search(r'data-day="2025-11-04".*?</td>', text, flags=re.S).group(0)
         self.assertIn('data-adjudications="1"', cell)
         self.assertIn("◆</span> 1 adjudication recorded", cell)
+        # #1233: the cell's count is the pack's declared word ("{n} session"), not the viewer's default ("case")
+        self.assertRegex(cell, r"\b1 session\b", cell)
         self.assertNotIn("data-adjudications", re.search(r'data-day="2025-11-20".*?</td>', text, flags=re.S).group(0))
         self.assertIn("1 record is dated on a day that did not run, so it is in no cell", text,
                       "the re-grade of the 20th, a day with no run, is counted as unplaced")

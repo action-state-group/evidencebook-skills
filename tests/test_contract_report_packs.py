@@ -17,6 +17,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import chart_views  # noqa: E402
 import evidence_contract as ec  # noqa: E402
 import pack_compile  # noqa: E402
 import pack_schema  # noqa: E402
@@ -85,7 +86,9 @@ class ShippedPacks(unittest.TestCase):
     def test_every_key_is_one_section_3_defines(self):
         for name in DIGESTS:
             with self.subTest(name):
-                self.assertEqual([k for k in entries_of(name) if not SECTION_3.fullmatch(k)], [])
+                # a pack's chart words are the one other kind of key: exactly the ones it declares (#1233)
+                declared = chart_views.declared_wording(name)
+                self.assertEqual([k for k in entries_of(name) if not SECTION_3.fullmatch(k) and k not in declared], [])
 
     def test_every_check_and_rule_of_the_source_has_its_words(self):
         for name, layout in LAYOUTS.items():

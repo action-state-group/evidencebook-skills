@@ -1,7 +1,8 @@
 """The calendar, timeline and co-failure views a pack declares for its report
 page, and the wording that goes with them (evidencebook-skills#94).
 
-    chart_views.build_block(pack_id) -> the "chart-views/v1" block, or None
+    chart_views.build_block(pack_id) -> the "chart-views/v1" block ({"charts": [...]}), or None
+    chart_views.declared_wording(pack_id) -> the wording-pack entries for those views (#1233)
 
 Format: capsule-viewer docs/design/report-views.md, "Calendar cells, timeline and
 co-failure", over the closed Vega-Lite subset of docs/design/chart-spec.md. The
@@ -241,10 +242,17 @@ PACK_VIEWS = {
 
 
 def build_block(pack_id):
+    """The "chart-views/v1" block: the charts only. The pack's chart words are wording-pack entries
+    (declared_wording), which pack_compile.py writes into the pack's own wording pack."""
     decl = PACK_VIEWS.get(pack_id)
     if decl is None:
         return None
-    return {"charts": build_charts(decl), "wording": dict(decl.get("wording", {}))}
+    return {"charts": build_charts(decl)}
+
+
+def declared_wording(pack_id):
+    """The wording-pack entries the pack declares for its chart views ({} when it declares none)."""
+    return dict((PACK_VIEWS.get(pack_id) or {}).get("wording", {}))
 
 
 def check_registry():

@@ -1118,6 +1118,15 @@ def build_wording_pack(source, contract_ref):
     its claims cite: the page draws these words only for that contract."""
     entries = REPORT_TEMPLATES[source["report"]["template"]](source)
     entries["report.contract_ref"] = contract_ref
+    # The pack's chart words (calendar.*, lane.<id>.title) are read by the viewer only from the wording pack
+    # (capsule-viewer docs/design/report-views.md, "Calendar cells, timeline and co-failure"), so the
+    # declaration is folded in here and nowhere else (evidencebook-skills#1233).
+    for key, word in chart_views.declared_wording(source.get("pack_id")).items():
+        if key in entries and entries[key] != word:
+            raise ValueError(f"the pack's chart wording {key!r} collides with the report template's own entry")
+        if not wording_pack.KEY.fullmatch(key) or wording_pack.invisible(word):
+            raise ValueError(f"the pack's chart wording {key!r} is not a wording-pack entry the page accepts")
+        entries[key] = word
     return {
         "wording_pack_version": wording_pack.VERSION,
         "id": f"evidencebook-skills.wording.{source['pack_id']}/v0",
@@ -1143,6 +1152,9 @@ def compile_pack(source, out_rel):
 
 def write_pack(source, out_dir, out_rel):
     compiled, axes, prompt, presentation = compile_pack(source, out_rel)
+    # Built before anything is written: a refusal leaves the existing compiled files as they were.
+    words = (None if axes is None else
+             (json.dumps(build_wording_pack(source, compiled["contract_ref"]), indent=2) + "\n").encode())
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "compiled.json").write_text(json.dumps(compiled, indent=2) + "\n")
     if axes is None:
@@ -1150,7 +1162,6 @@ def write_pack(source, out_dir, out_rel):
     (out_dir / "axes.json").write_text(json.dumps(axes, indent=2) + "\n")
     (out_dir / "judge-prompt.md").write_text(prompt)
     (out_dir / "presentation.json").write_text(json.dumps(presentation, indent=2) + "\n")
-    words = (json.dumps(build_wording_pack(source, compiled["contract_ref"]), indent=2) + "\n").encode()
     (out_dir / wire_presentation.WORDING_FILE).write_bytes(words)
     (out_dir / wire_presentation.WORDING_DIGEST_FILE).write_text(hashlib.sha256(words).hexdigest() + "\n")
     return compiled
