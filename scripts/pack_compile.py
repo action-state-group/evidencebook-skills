@@ -801,7 +801,7 @@ def _wording_issues(entries):
     it would stop every report on, so it is refused before anything is written."""
     issues = []
     for key, word in entries.items():
-        if not wording_pack.KEY.fullmatch(key):
+        if not isinstance(key, str) or not wording_pack.KEY.fullmatch(key):
             issues.append(f"{key!r} is not a wording key: check and criterion ids must be lowercase "
                           "letters, digits, '.', '_' or '-'")
         elif key.startswith("core."):
@@ -819,7 +819,9 @@ def _folded_wording(source, template_entries):
     entries = dict(template_entries)
     issues = []
     for key, word in chart_views.declared_wording(source.get("pack_id")).items():
-        if key in entries and entries[key] != word:
+        # report.contract_ref is the compiler's own (build_wording_pack adds it after the template), so a pack
+        # never declares it, whatever its value
+        if key == "report.contract_ref" or (key in entries and entries[key] != word):
             issues.append(f"the pack's chart wording {key!r} collides with the report template's own entry")
         else:
             entries[key] = word

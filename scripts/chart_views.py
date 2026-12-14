@@ -233,6 +233,11 @@ PACK_VIEWS = {
             "calendar.legend.good": "all, or all but one, met every deciding test",
             "calendar.legend.some": "some did not or are undecided",
             "calendar.legend.most": "most did not",
+            # Sherlock2 (evidencebook#1845): under the card's title, so a reader of "met every deciding test" in a
+            # calendar cell also reads what the counts do not claim. Declared here, not in pack-source.yaml: a
+            # presentation-only field there would move pack_source_digest and the judge pin.
+            "report.summary": "A count of what was observed, per test. Not a finding that the AI system complies, "
+                              "or does not comply, with the EU AI Act.",
             "lane.routed.title": "Routed to a person",
             "lane.effects_unconfirmed.title": "Effects not confirmed",
             "lane.incident_flags.title": "Incident flags",

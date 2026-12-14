@@ -87,6 +87,25 @@ class DeclaredWordingIsInThePageWordingPack(unittest.TestCase):
                 # `validate` says so too, so the compile CLI answers with its JSON issues, not a traceback
                 self.assertTrue(any(why in i for i in pack_compile.validate_source(source)))
 
+    def test_validate_and_compile_agree_on_every_bad_declaration(self):
+        """The same class of defect came back in two rounds (a key or word the page refuses, found only by
+        compile): one differential check over the whole class, through `validate` and through the compile CLI."""
+        source = source_of("airline-support-outcomes")
+        bad = [{"Calendar.Bad": "x"}, {1: "x"}, {"core.foo": "x"}, {"calendar.activity.one": ""},
+               {"calendar.activity.one": ["x"]}, {"calendar.activity.one": None}, {"calendar.activity.one": " "},
+               {"calendar.activity.one": "a\u202eb"}, {"report.contract_ref": "bad"},
+               {"report.contract_ref": "airline-support-outcomes@1.6.1"}, {"layout.grouping": "groups"}]
+        for wording in bad:
+            with self.subTest(wording), declaring("airline-support-outcomes", wording):
+                issues = pack_compile.validate_source(source)
+                self.assertTrue(issues, "validate accepts it")
+                with self.assertRaises(ValueError):
+                    pack_compile.build_wording_pack(source, "airline-support-outcomes@1.6.1")
+        good = {"calendar.activity.one": "{n} chat", "layout.grouping": "lines"}  # an equal template value is no collision
+        with declaring("airline-support-outcomes", good):
+            self.assertEqual(pack_compile.validate_source(source), [])
+            pack_compile.build_wording_pack(source, "airline-support-outcomes@1.6.1")
+
     def test_a_chart_key_colliding_with_the_template_is_a_validation_issue(self):
         source = source_of("airline-support-outcomes")
         with declaring("airline-support-outcomes", {"layout.grouping": "groups"}):
