@@ -977,6 +977,18 @@ class Hardening(unittest.TestCase):
             self.assertEqual(pathlib.Path(pin["command"][0]).parent, self.t / home / ".local" / "lib" / "capsulectl" / "plugins")
             self.assertEqual(self._install_steps(res)[1][4], pin["command"][0])
 
+    def test_a_publish_refused_for_a_link_changes_nothing_1224(self):
+        home = self.t / "h6"
+        code, res = self._publish_at(home)
+        pin = pathlib.Path(res["rules_checker_pin"])
+        compiled = pathlib.Path(res["compiled"])
+        pin.unlink()
+        pin.symlink_to(self.t / "nowhere")
+        compiled.write_text("earlier")
+        code, res = self._publish_at(home)
+        self.assertEqual(code, 1)
+        self.assertEqual(compiled.read_text(), "earlier")
+
     def test_publish_does_not_write_through_a_hard_link_1224(self):
         home = self.t / "h4"
         code, res = self._publish_at(home)
@@ -1007,11 +1019,16 @@ class Hardening(unittest.TestCase):
         home.mkdir()
         alias = self.t / "alias"
         alias.symlink_to(home)
+        # a link into another tree: `..` after it is cleaned as text first (back to self.t), not followed through it
+        far = self.t / "far" / "deep"
+        far.mkdir(parents=True)
+        far_alias = self.t / "far_alias"
+        far_alias.symlink_to(far)
         root = home / ".local" / "lib" / "capsulectl" / "plugins"
         for name, spelled in (("a link", alias / ".local" / "lib" / "capsulectl" / "plugins"),
                               ("a dot dot", home / "x" / ".." / ".local" / "lib" / "capsulectl" / "plugins"),
                               # `..` is cleaned as text before links are followed, as capsulectl does
-                              ("a link then a dot dot", alias / "x" / ".." / ".local" / "lib" / "capsulectl" / "plugins")):
+                              ("a link then a dot dot", far_alias / ".." / home.name / ".local" / "lib" / "capsulectl" / "plugins")):
             with self.subTest(name), env(HOME=str(home), CAPSULECTL_PLUGIN_ROOTS=str(spelled)):
                 self.assertEqual(call("publish", SOURCE, "--workspace", self.t / "ws")[0], 0)
 

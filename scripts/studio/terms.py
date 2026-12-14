@@ -763,19 +763,18 @@ def cmd_publish(args):
     checker_bytes = CHECKER.read_bytes()
     checker_digest = hashlib.sha256(checker_bytes).hexdigest()
     copy = dest / f"terms-checker-{checker_digest}"
-    for name in (dest / "compiled.json", dest / "pack-source.yaml", copy):
-        if name.is_symlink():
-            raise TermsError(f"{name} is a link; refusing to write through it")
-    (dest / "compiled.json").write_text(json.dumps(compiled, indent=2) + "\n", encoding="utf-8")
-    shutil.copyfile(args.src, dest / "pack-source.yaml")
     installed = root / f"terms-checker-{checker_digest}"
     pin = rules_checker_pin(source, dest / "compiled.json", compiled["definition_digest"], installed)
     pin_bytes = (json.dumps(pin, indent=2) + "\n").encode()
     # the pin file is named by its own bytes: it states the folder the checker goes to, so a publish with another
     # home never rewrites the pin an earlier printed line reads
     pin_path = dest / f"rules-checker-{hashlib.sha256(pin_bytes).hexdigest()}.json"
-    if pin_path.is_symlink():
-        raise TermsError(f"{pin_path} is a link; refusing to write through it")
+    # every link is refused before anything is written, so a refused publish changes nothing
+    for name in (dest / "compiled.json", dest / "pack-source.yaml", copy, pin_path):
+        if name.is_symlink():
+            raise TermsError(f"{name} is a link; refusing to write through it")
+    (dest / "compiled.json").write_text(json.dumps(compiled, indent=2) + "\n", encoding="utf-8")
+    shutil.copyfile(args.src, dest / "pack-source.yaml")
     write_new(copy, checker_bytes, 0o755)
     write_new(pin_path, pin_bytes, 0o644)
     folder = inside(ws, ws / "packs" / source["pack_id"])
