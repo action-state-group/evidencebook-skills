@@ -373,7 +373,7 @@ def test_the_report_links_the_deals_own_page_and_says_which_check_is_which(monke
     summary["bundles"]["keep"]["page"] = "receipt-keep.html"
     page = report.page(SAMPLE, summary)
     assert '<a href="receipt-keep.html">' in page and "not_due</code></td>" not in page  # no second table of rows
-    assert "That page is a separate snapshot" in page and "carries its own check" in page
+    assert "That page is a separate snapshot with its own verifier built in." in page
     assert "The verdict above is of <code>bundle-keep.json</code>, not of that page." in page
     assert "capsulectl deal verify: <b>VALID</b>" in page and "the verdicts below are the evaluator's" in page
     assert "<b>Example.</b> A run recorded on 2026-11-24." in page

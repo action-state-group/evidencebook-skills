@@ -135,8 +135,8 @@ one confirmed write, so it shows the gate, the act and the span join. A live run
 time: the agents are models.
 
 The airline's own column links `report/receipt-keep.html`, capsulectl's own report page for the
-deal (`deal report --html`). That page is a snapshot of its own with its own check; the
-`VALID` beside the link is of `bundle-keep.json`. The sample was recorded before this page, so its
+deal (`deal report --html`). That page is a separate snapshot with its own verifier built in;
+the verdict beside the link is of `bundle-keep.json`. The sample was recorded before this page, so its
 column still lists the rows.
 
 `report.py` stamps the store first, because a report rests on a checkpoint that covers the

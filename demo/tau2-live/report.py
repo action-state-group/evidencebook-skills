@@ -178,7 +178,7 @@ def page(case_dir: Path, summary: dict) -> str:
         if b.get("page"):
             return f"""{head}
 <p><a href="{e(b['page'])}">capsulectl’s own report page for this deal, with its row statuses</a></p>
-<p class="note">That page is a separate snapshot, sealed on its own, and carries its own check. The verdict above is of <code>{e(b['file'])}</code>, not of that page.</p>
+<p class="note">That page is a separate snapshot with its own verifier built in. The verdict above is of <code>{e(b['file'])}</code>, not of that page.</p>
 {foot}"""
         state = rep.get('rows_state', 'none')
         why = f": {e(WITHHELD_NOTE)}" if state == "withheld" else ""
