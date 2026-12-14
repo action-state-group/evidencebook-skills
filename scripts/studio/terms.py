@@ -52,7 +52,6 @@ import datetime
 import hashlib
 import html
 import json
-import math
 import os
 import pathlib
 import re
@@ -287,7 +286,9 @@ def _count(value):
     +-(2**53 - 1), 2.0 and 2e0 included. A bool is not a number there, though Python's True == 1."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return value if math.isfinite(value) and value == int(value) and abs(value) <= 2**53 - 1 else None
+    if abs(value) > 2**53 - 1 or isinstance(value, float) and not value.is_integer():
+        return None  # the range first: a 310-digit int cannot go through float() (OverflowError); inf and nan fail it
+    return value
 
 
 def backfill_only(result):

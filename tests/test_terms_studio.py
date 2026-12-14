@@ -1545,8 +1545,11 @@ class BackfillOnlyVectors(unittest.TestCase):
                 {"contemporaneous_count": 0, "backfilled_count": total, "record_count": total}]}]}}
         self.assertTrue(terms.backfill_only(one(2.0)))
         self.assertTrue(terms.backfill_only(one(2**53 - 1)))
-        for total in (2.5, 2**53, -1, float("inf"), float("nan"), "2", None):
+        for total in (2.5, 2**53, -1, float("inf"), float("nan"), "2", None, 10**310, 1e300):
             self.assertFalse(terms.backfill_only(one(total)), total)
+        for field in ("contemporaneous_count", "backfilled_count", "record_count"):
+            source = {"contemporaneous_count": 0, "backfilled_count": 1, "record_count": 1, field: 10**310}
+            self.assertFalse(terms.backfill_only({"coverage_report": {"requirements": [{"sources": [source]}]}}), field)
 
     def test_a_malformed_shape_is_not_backfill_only_and_never_raises(self):
         for document in (None, [], "x", {"coverage_report": []}, {"coverage_report": {"requirements": {"x": {}}}},
