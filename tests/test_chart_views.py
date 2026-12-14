@@ -12,7 +12,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "scripts"))
 
 import chart_views  # noqa: E402
 import wire_presentation  # noqa: E402
-from chart_views import BLOCK_KEY, PACK_VIEWS, WORDING_KEYS, build_block, validate  # noqa: E402
+from chart_views import BLOCK_KEY, PACK_VIEWS, build_block, validate  # noqa: E402
 
 VIEWER_KEYS = (
     "calendar.activity.one", "calendar.activity.other", "calendar.class.good", "calendar.class.bad",
@@ -67,7 +67,7 @@ class Registry(unittest.TestCase):
                     if key.startswith("lane."):
                         continue
                     self.assertIn(key, viewer)
-                    if WORDING_KEYS[key]:
+                    if not key.startswith("calendar.legend."):  # a counted word: the viewer fills {n}
                         self.assertIn("{n}", text)
 
     def test_a_pack_without_views_gets_no_block(self):
@@ -118,18 +118,17 @@ class Validate(unittest.TestCase):
             "non-empty list of (field, value)": {"calendar": [lane(where=[])]},
             "cofail needs id": {"cofail": {"id": "c", "where": [("a", "b")], "key": "k"}},
             "is not a view member": {"calendar": [lane()], "extra": 1},
-            "is not a wording key the views read": {"calendar": [lane()], "wording": {"calendar.activity": "{n} x"}},
             "names no timeline lane": {"calendar": [lane()], "wording": {"lane.zz.title": "x"}},
-            "must carry {n}": {"calendar": [lane()], "wording": {"calendar.class.good": "resolved"}},
             "must map keys to non-empty": {"calendar": [lane()], "wording": {"calendar.legend.good": " "}},
         }
         for fragment, decl in cases.items():
             with self.subTest(fragment):
                 self.assertTrue(any(fragment in i for i in validate(decl)), validate(decl))
 
-    def test_the_viewers_plural_and_counted_words_are_accepted(self):
-        w = {"calendar.activity.one": "{n} case", "cofail.failing.other": "{n} cases failing",
-             "calendar.legend.most": "most not met"}
+    def test_which_wording_keys_are_drawn_is_the_viewers_to_say(self):
+        # no key list here (evidencebook-skills#780): a misspelled key passes, and the viewer, which looks up only
+        # its own keys, keeps its default words for that entry
+        w = {"calendar.activity.one": "{n} case", "calendar.activty.other": "{n} cases"}
         self.assertEqual(validate(self.ok(wording=w)), [])
 
 
