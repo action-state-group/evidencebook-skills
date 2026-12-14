@@ -74,12 +74,23 @@ class DeclaredWordingIsInThePageWordingPack(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "collides"):
                 pack_compile.build_wording_pack(source, "x@1")
 
-    def test_a_key_the_page_would_refuse_is_refused(self):
+    def test_a_key_or_word_the_page_would_refuse_is_refused(self):
         source = source_of("airline-support-outcomes")
-        for key, word in (("Calendar.Bad", "{n}"), ("calendar.activity.other", "{n}​ sessions")):
-            with self.subTest(key), declaring("airline-support-outcomes", {key: word}):
-                with self.assertRaisesRegex(ValueError, "not a wording-pack entry"):
+        for key, word, why in (("Calendar.Bad", "{n}", "not a wording key"),
+                               ("calendar.activity.other", "{n}\u200b sessions", "invisible"),
+                               ("core.foo", "x", "reserved"),
+                               ("calendar.activity.one", "", "non-empty"),
+                               ("calendar.activity.one", ["x"], "non-empty")):
+            with self.subTest(key, word=word), declaring("airline-support-outcomes", {key: word}):
+                with self.assertRaisesRegex(ValueError, why):
                     pack_compile.build_wording_pack(source, "x@1")
+                # `validate` says so too, so the compile CLI answers with its JSON issues, not a traceback
+                self.assertTrue(any(why in i for i in pack_compile.validate_source(source)))
+
+    def test_a_chart_key_colliding_with_the_template_is_a_validation_issue(self):
+        source = source_of("airline-support-outcomes")
+        with declaring("airline-support-outcomes", {"layout.grouping": "groups"}):
+            self.assertTrue(any("collides" in i for i in pack_compile.validate_source(source)))
 
     def test_a_refused_compile_leaves_the_existing_files_as_they_were(self):
         source = source_of("airline-support-outcomes")

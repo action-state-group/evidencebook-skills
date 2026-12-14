@@ -796,24 +796,46 @@ def validate_source(source, base_dir=None):
     return issues or _validate_wording(source)
 
 
-def _validate_wording(source):
-    """The words the report template would compile from an otherwise valid
-    source, checked as the page's wording pack will be: a key or word the pack
-    check refuses would stop every report, so it is refused here, before
-    anything is written."""
-    report = source.get("report")
-    template = report.get("template") if isinstance(report, dict) else None
-    if source.get("evaluator") is not None or template not in REPORT_TEMPLATES:
-        return []
+def _wording_issues(entries):
+    """What the page's wording pack check (scripts/wording_pack.py check) refuses in `entries`: a key or word
+    it would stop every report on, so it is refused before anything is written."""
     issues = []
-    for key, word in REPORT_TEMPLATES[template](source).items():
+    for key, word in entries.items():
         if not wording_pack.KEY.fullmatch(key):
             issues.append(f"{key!r} is not a wording key: check and criterion ids must be lowercase "
                           "letters, digits, '.', '_' or '-'")
+        elif key.startswith("core."):
+            issues.append(f"{key!r} is a reserved key: `core.` is the core's own text")
         elif not isinstance(word, str) or not word.strip() or wording_pack.invisible(word):
             issues.append(f"the word for {key!r} must be non-empty text with no invisible format characters, "
                           f"got {word!r}")
     return issues
+
+
+def _folded_wording(source, template_entries):
+    """(entries, issues): the report template's entries with the pack's declared chart wording folded in
+    (evidencebook#1845), and every issue in the result. A chart key that the template also writes, with another
+    value, is an issue: neither silently wins."""
+    entries = dict(template_entries)
+    issues = []
+    for key, word in chart_views.declared_wording(source.get("pack_id")).items():
+        if key in entries and entries[key] != word:
+            issues.append(f"the pack's chart wording {key!r} collides with the report template's own entry")
+        else:
+            entries[key] = word
+    return entries, issues + _wording_issues(entries)
+
+
+def _validate_wording(source):
+    """The words the report template would compile from an otherwise valid
+    source, with the pack's chart wording, checked as the page's wording pack
+    will be: a key or word the pack check refuses would stop every report, so
+    it is refused here, before anything is written."""
+    report = source.get("report")
+    template = report.get("template") if isinstance(report, dict) else None
+    if source.get("evaluator") is not None or template not in REPORT_TEMPLATES:
+        return []
+    return _folded_wording(source, REPORT_TEMPLATES[template](source))[1]
 
 
 def _is_iso_date(value):
@@ -1120,13 +1142,10 @@ def build_wording_pack(source, contract_ref):
     entries["report.contract_ref"] = contract_ref
     # The pack's chart words (calendar.*, lane.<id>.title) are read by the viewer only from the wording pack
     # (capsule-viewer docs/design/report-views.md, "Calendar cells, timeline and co-failure"), so the
-    # declaration is folded in here and nowhere else (evidencebook-skills#1233).
-    for key, word in chart_views.declared_wording(source.get("pack_id")).items():
-        if key in entries and entries[key] != word:
-            raise ValueError(f"the pack's chart wording {key!r} collides with the report template's own entry")
-        if not wording_pack.KEY.fullmatch(key) or wording_pack.invisible(word):
-            raise ValueError(f"the pack's chart wording {key!r} is not a wording-pack entry the page accepts")
-        entries[key] = word
+    # declaration is folded in here and nowhere else (evidencebook#1845).
+    entries, issues = _folded_wording(source, entries)
+    if issues:
+        raise ValueError("; ".join(issues))
     return {
         "wording_pack_version": wording_pack.VERSION,
         "id": f"evidencebook-skills.wording.{source['pack_id']}/v0",

@@ -18,7 +18,8 @@ before the viewer checks the chart. A spec emitted here is otherwise complete.
 The views live here, keyed by pack_id, and not in pack-source.yaml: the judge pin
 carries pack_source_digest, so a presentation-only field in a pack source would
 move the pin of work already judged. Adding a pack's views changes
-presentation.json only.
+presentation.json, and its wording changes wording.en.json and its digest (the
+viewer reads those words from the page's wording pack, evidencebook#1845).
 
 The record field paths below are the dataset rows' (statement.* is a record's
 statement, record_type its type). They are the viewer's fixture shape; the
