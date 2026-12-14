@@ -688,7 +688,10 @@ def test_two_holds_and_two_restarts_still_leave_each_decline_its_room(seller, tm
         seller.provider.make_agent = Stamping
         assert seller.get(loc_a, a_key)[0] == 204
     seller.provider.make_agent = FakeAgent
-    assert seller.decline(loc_a)[0] == 200 and seller.decline(loc_b)[0] == 200
+    assert seller.decline(loc_a)[0] == 200
+    with pytest.raises(state.TooLarge):  # an ordinary write after the first decision may not take the stamp room back
+        seller.provider.serve("x", False, lambda home: Path(home, SELLER, "other").write_bytes(b"x" * (eh.STAMP_ROOM // 2 + eh.PENDING_RESERVE)))
+    assert seller.decline(loc_b)[0] == 200
     assert json.loads(seller.get(loc_a, a_key)[2])["reason"] == "policy_declined"
     assert json.loads(seller.get(loc_b, b_key)[2])["reason"] == "policy_declined"
 

@@ -303,7 +303,6 @@ class EvidenceHttp:
         digest = request_digest(body)
 
         def work(home: Path) -> Reply:
-            self._deciding(False)
             store = Store(home, self.seller, self.clock)
             store.prune()
             rec = store.request(Store.rid(requester, digest))
@@ -324,13 +323,13 @@ class EvidenceHttp:
             return self._run(home, store, requester, nonce, digest, doc, body)
         return self._serve(requester, work, body)
 
-    def _serve(self, requester: str, work, octets: bytes | None) -> Reply:
+    def _serve(self, requester: str, work, octets: bytes | None, completes_hold: bool = False) -> Reply:
         import books as bk
         import state
         if not self.key_limiter.allow(requester):
             return problem(429, "too many requests", Retry_After=str(RETRY_AFTER_S))
         try:
-            return self.provider.serve(requester, False, work)
+            return self.provider.serve(requester, False, work, completes_hold=completes_hold)
         except bk.Busy:
             return problem(503, "busy, retry later", Retry_After=str(RETRY_AFTER_S))
         except state.TooLarge:  # the book would pass its size limit: nothing was stored, so no refusal can be kept for a retry (the book is reloaded)
@@ -339,11 +338,6 @@ class EvidenceHttp:
             return problem(404, "no such request")
         except bk.Unavailable:
             return problem(503, "unavailable, retry", Retry_After=str(RETRY_AFTER_S))
-
-    def _deciding(self, on: bool) -> None:
-        reserve = getattr(self.provider, "reserve", None)
-        if isinstance(reserve, Reserve):
-            reserve.deciding = on
 
     def _party(self, home: Path):
         import party as pt
@@ -456,13 +450,12 @@ class EvidenceHttp:
             if rec is None:
                 return problem(404, "no such status resource")
             if rec["state"] == "pending":
-                self._deciding(True)  # until the next request's work: the commit after this one releases the hold's own reserve
                 reply = self._decline(home, rec["digest"], rec["requester"])
                 reply = top_level(reply)
                 store.finish(rec, reply if _is_reply(reply) and len(reply) <= MAX_REPLY else
                              self.signer.refusal_of(rec["digest"], "policy_declined", self.clock()))
             return _reply(200, b"{}", MEDIA)
-        return self._serve(holder, work, None)
+        return self._serve(holder, work, None, completes_hold=True)
 
 
 def reserve_for(seller: str, clock: Callable[[], float] = time.time) -> Callable[[Path], int]:
@@ -490,13 +483,13 @@ def _reserved(pending: int, stamps: bool = True) -> int:
 
 
 class Reserve:
-    """``BookProvider.reserve`` for one seller. ``deciding`` is set while a holder's decision runs (under the book lock, so one at a time)."""
+    """``BookProvider.reserve`` for one seller; ``completes_hold`` is the one commit of a holder's decision (``serve(completes_hold=True)``)."""
 
     def __init__(self, seller: str, clock: Callable[[], float]):
-        self.seller, self.clock, self.deciding = seller, clock, False
+        self.seller, self.clock = seller, clock
 
-    def __call__(self, home: Path) -> int:
-        return _reserved(Store(home, self.seller, self.clock).pending(), stamps=not self.deciding)
+    def __call__(self, home: Path, completes_hold: bool = False) -> int:
+        return _reserved(Store(home, self.seller, self.clock).pending(), stamps=not completes_hold)
 
 
 def _headroom(home: Path, seller: str) -> int:
