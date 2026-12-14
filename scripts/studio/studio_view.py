@@ -122,10 +122,11 @@ def build(ws, folder, current_digest=None):
             "history": wsm.history(folder)}
 
 
-# SemVer 2.0.0's grammar (no leading zeros in numbers, no empty identifiers), ASCII only and anchored at \Z, so
-# a trailing newline fails; numbers are capped at 18 digits so int() stays cheap (a longer one reads as no version).
-_NUM = r"(?:0|[1-9][0-9]{0,17})"
-_PRE_ID = r"(?:0|[1-9][0-9]{0,17}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+# SemVer 2.0.0's grammar (no leading zeros in numbers, no empty identifiers), ASCII only and anchored at \Z, so a
+# trailing newline fails. Numbers are compared as (length, digits), which is exact without leading zeros and
+# needs no integer conversion, so an arbitrarily long one is valid and cannot raise.
+_NUM = r"(?:0|[1-9][0-9]*)"
+_PRE_ID = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
 _SEMVER = re.compile(rf"({_NUM})\.({_NUM})\.({_NUM})(?:-({_PRE_ID}(?:\.{_PRE_ID})*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\Z",
                      re.ASCII)
 
@@ -137,8 +138,8 @@ def _precedence(version):
         return None
     pre = m.group(4)
     # a release outranks any of its pre-releases; numeric identifiers rank below alphanumeric ones
-    ids = ((0, int(i), "") if i.isdigit() else (1, 0, i) for i in pre.split(".")) if pre else ()
-    return tuple(int(m.group(n)) for n in (1, 2, 3)), (1,) if not pre else (0, tuple(ids))
+    ids = ((0, len(i), i) if i.isdecimal() else (1, 0, i) for i in pre.split(".")) if pre else ()
+    return tuple((len(m.group(n)), m.group(n)) for n in (1, 2, 3)), (1,) if not pre else (0, tuple(ids))
 
 
 def _check_viewer_version(viewer):
@@ -176,7 +177,7 @@ def render(view, viewer):
     err = done.stderr.decode(errors="replace").strip()
     if done.returncode == 2:  # the bridge's own: StudioViewRefused, said in words
         hint = (f"; the build at {viewer} predates result_sha256: rebuild capsule-viewer (`npm run build`), {MIN_VIEWER} or later"
-                if re.search(r"packs\[\d+\]\.result_sha256", err) else "")
+                if re.search(r"(?<![\w.\]])input\.packs\[\d+\]\.result_sha256\b", err) else "")
         raise StudioError("capsule-viewer refused the studio input: " + err + hint)
     if done.returncode != 0:
         raise StudioError(f"capsule-viewer at {viewer} could not draw the page: {err[:500]}")

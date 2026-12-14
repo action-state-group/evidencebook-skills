@@ -189,12 +189,12 @@ class Input(Base):
                 studio_view.render({}, self.fake_viewer(old))
 
     def test_a_viewer_with_no_readable_version_is_refused(self):
-        for bad in (None, "latest", "0.38", "00.38.0", "0.３８.0", "0.38.0+foo..bar", "0.38.0\n", "0.38.0-", "0.38.0-01", "9" * 5000 + ".0.0", 5):
+        for bad in (None, "latest", "0.38", "00.38.0", "0.３８.0", "0.38.0+foo..bar", "0.38.0\n", "0.38.0-", "0.38.0-01", 5):
             with self.subTest(bad), self.assertRaisesRegex(studio_view.StudioError, "no readable version.*0\\.38\\.0"):
                 studio_view.render({}, self.fake_viewer(bad))
 
     def test_the_minimum_and_newer_builds_pass_the_gate(self):
-        for ok in ("0.38.0", "0.38.1", "0.39.0-rc.1", "1.0.0", "0.100.0", "0.38.0+build5"):
+        for ok in ("0.38.0", "0.38.1", "0.39.0-rc.1", "1.0.0", "0.100.0", "0.38.0+build5", "0.39.0-1234567890123456789", "9" * 5000 + ".0.0"):
             with self.subTest(ok):
                 studio_view._check_viewer_version(self.fake_viewer(ok))
 
@@ -208,9 +208,10 @@ class Input(Base):
         v = self.fake_viewer("0.38.0")
         node = pathlib.Path(self.tmp.name) / "bin"
         node.mkdir()
-        for msg, hinted in (("packs[0].result_sha256: is not a member of studio-view/v0", True),
+        for msg, hinted in (("input.packs[0].result_sha256: is not a member of studio-view/v0", True),
                             ("readiness: counts is missing", False),
-                            ("readiness.result_sha256: is not a member of studio-view/v0", False)):
+                            ("input.readiness.result_sha256: is not a member of studio-view/v0", False),
+                            ("input.readiness.packs[0].result_sha256: is not a member of studio-view/v0", False)):
             (node / "node").write_text(f"#!/bin/sh\necho '{msg}' >&2\nexit 2\n")
             (node / "node").chmod(0o755)
             with self.subTest(msg), unittest.mock.patch.dict(os.environ, {"PATH": f"{node}{os.pathsep}{os.environ['PATH']}"}):
