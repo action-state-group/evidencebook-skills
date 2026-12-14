@@ -194,6 +194,11 @@ def main() -> None:
           and on_disk["evaluation_capsule_id"] == result["evaluation_capsule_id"] and on_disk["cited_by"] == result["cited_by"],
           "evaluations.jsonl joins the verdict to the record that cites it")
     summary = report.build(store, case.dir)
+    receipt = case.dir / "report" / "receipt-keep.html"
+    check(receipt.is_file() and summary["bundles"]["keep"]["page"] == receipt.name, "the deal's own report page is written")
+    first = receipt.read_bytes()
+    summary = report.build(store, case.dir)
+    check(receipt.is_file() and receipt.read_bytes() != first, "a re-run replaces the deal's own report page")
     for level in ("keep", "adjudicator"):
         v = summary["bundles"][level]["verify"]
         check(v.get("verdict") == "VALID" and v["exit_code"] == 0, f"bundle {level}: capsulectl deal verify VALID")

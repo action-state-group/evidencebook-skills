@@ -125,7 +125,7 @@ uv run python evaluate.py "$CASE"            # the signed verdict of the evaluat
   ARD_VIEWER_SET="$PWD/state/viewer" uv run python report.py "$CASE"     # stamps the store, then seals and verifies the report
   capsulectl deal verify --bundle "$CASE/report/bundle-keep.json"        # one JSON line; its top-level "verdict":"VALID" sits near the end
   capsulectl deal verify --bundle "$CASE/report/bundle-adjudicator.json" # one JSON line; its top-level "verdict":"VALID" sits near the end
-  open "$CASE/report/report.html"
+  open "$CASE/report/report.html"              # its own-view column links report/receipt-keep.html
   uv run python export_walkthrough.py "$CASE"  # then open walkthrough/index.html
 )
 ```
@@ -133,6 +133,11 @@ uv run python evaluate.py "$CASE"            # the signed verdict of the evaluat
 `--task` takes any tau² airline task id from 0 to 49. Task 40 (a passenger name change) has
 one confirmed write, so it shows the gate, the act and the span join. A live run differs each
 time: the agents are models.
+
+The airline's own column links `report/receipt-keep.html`, capsulectl's own report page for the
+deal (`deal report --html`). That page is a snapshot of its own with its own check; the
+`VALID` beside the link is of `bundle-keep.json`. The sample was recorded before this page, so its
+column still lists the rows.
 
 `report.py` stamps the store first, because a report rests on a checkpoint that covers the
 whole case; the store is made with `--no-witness`, so the stamp is a local checkpoint only and no outside party sees it. Ctrl-C during `roleplay.py` (or a Goose error) stops the case: the turns said so far stay sealed, the case is
@@ -254,7 +259,7 @@ checks both. What it does not show:
 | `records.py` | The airline's windowed deal store and its x-deal-v1 records through capsulectl: offer, admission, intent, agreement, messages, check, perform. |
 | `telemetry.py` | OpenTelemetry setup: spans as JSON lines, the capsule reference on a span. |
 | `evaluate.py` | The evaluator: the repository's contract path on the case, a signed verdict in its own book, cited by the airline. |
-| `report.py` | The sealed report, the two bundles, verify, and `report.html`. |
+| `report.py` | The sealed report, the two bundles, verify, the deal's own report page (`receipt-keep.html`), and `report.html`. |
 | `export_walkthrough.py`, `walkthrough/` | The walkthrough's data file and page. |
 | `goose_judge.py` | The default judge command: `scripts/judges/goose_judge.py`, as an unpinned experiment unless pinned with `--provider`, `--model` and `--goose-version`. |
 | `sample/task-40-2026-11-24/` | One recorded case from a run of the steps above, laid out as the scripts write it: the offer and agreement, the rubric the offer cites (`rubric.json`), transcript, tool calls, spans, the evaluator's verdict, and under `report/` the sealed report, both bundles, their verify results and `report.html`. `walkthrough/data.js` is exported from it. |
