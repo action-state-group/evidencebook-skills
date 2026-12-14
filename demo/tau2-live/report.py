@@ -113,6 +113,12 @@ def build(store: records.Store, case_dir: Path, judge_label: str = "tau2 evaluat
     out = case_dir / "report"
     out.mkdir(exist_ok=True)
     tick = checkpoint_now(store, case.book)
+    # The deal's own page is built first and moved into place last, so if capsulectl refuses it, the last run's files
+    # stay as they were. It is written under its final name: capsulectl puts that name in the page's verify command.
+    receipt, staging = out / "receipt-keep.html", out / ".receipt-new"
+    staging.mkdir(exist_ok=True)
+    (staging / receipt.name).unlink(missing_ok=True)  # capsulectl refuses an existing file
+    store.run("deal", "report", "--deal", case.deal_id, "--html", str(staging / receipt.name), profile=case.book)
     sealed_path = out / "report-sealed.json"
     if sealed_path.exists():
         sealed_path.unlink()  # a re-run seals a new report as of its own checkpoint
@@ -125,16 +131,13 @@ def build(store: records.Store, case_dir: Path, judge_label: str = "tau2 evaluat
         result = store.run("deal", "report", "--deal", case.deal_id, *extra, "--bundle", str(path), profile=case.book)
         bundles[level] = {"file": path.name, "report": result.get("report"), "verify": verify(store, path),
                           "core_verify": verify(store, path, deal=False)}
-        if level == "keep":  # before the share below adds a record after the checkpoint
-            receipt, fresh = out / "receipt-keep.html", out / "receipt-keep.new.html"
-            fresh.unlink(missing_ok=True)  # capsulectl refuses an existing file
-            store.run("deal", "report", "--deal", case.deal_id, "--html", str(fresh), profile=case.book)
-            fresh.replace(receipt)  # a refusal above leaves the last run's page, and its link, in place
-            bundles[level]["page"] = receipt.name
         (out / f"verify-{level}.json").write_text(json.dumps(bundles[level]["verify"], indent=1))
         (out / f"core-verify-{level}.json").write_text(json.dumps(bundles[level]["core_verify"], indent=1))
+    bundles["keep"]["page"] = receipt.name
     summary = {"book": case.book, "window": case.window, "deal_id": case.deal_id, "tick": tick, "sealed": sealed_path.name, "bundles": bundles}
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
+    (staging / receipt.name).replace(receipt)
+    staging.rmdir()
     (out / "report.html").write_text(page(case_dir, summary))
     return summary
 

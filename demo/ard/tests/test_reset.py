@@ -382,7 +382,7 @@ def test_another_homes_stage_from_this_checkout_is_refused_not_stopped(mac, tmp_
     port = reset.demo_ports()[3]
     theirs = _holder(tmp_path, "stage.py", str(tmp_path / "another-home"), listen=port, folder_name="checkout-demo-ard")
     try:
-        with pytest.raises(reset.ResetRefused, match=f"pid {theirs.pid} .*on port {port}"):
+        with pytest.raises(reset.ResetRefused, match=f"pid {theirs.pid} .*on port {port}.*It is not the stage of {home}"):
             reset.reset(home, say=lambda *_: None)
         assert theirs.poll() is None and home.exists()
     finally:

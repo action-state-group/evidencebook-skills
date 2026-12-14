@@ -384,7 +384,9 @@ def test_the_report_links_the_deals_own_page_and_says_which_check_is_which(monke
 def test_a_refused_receipt_page_leaves_the_last_one_in_place(tmp_path, monkeypatch):
     out = tmp_path / "report"
     out.mkdir()
-    (out / "receipt-keep.html").write_text("the last run's page")
+    kept = ("receipt-keep.html", "bundle-keep.json", "report-sealed.json", "report.html")
+    for name in kept:
+        (out / name).write_text(f"the last run's {name}")
 
     class Store:
         def run(self, *args, **kw):
@@ -397,7 +399,7 @@ def test_a_refused_receipt_page_leaves_the_last_one_in_place(tmp_path, monkeypat
     monkeypatch.setattr(report, "verify", lambda *a, **kw: {})
     with pytest.raises(records.RecordError, match="refused"):
         report.build(Store(), tmp_path)
-    assert (out / "receipt-keep.html").read_text() == "the last run's page"
+    assert [(out / n).read_text() for n in kept] == [f"the last run's {n}" for n in kept]
 
 
 def test_the_sample_report_page_is_a_fresh_render_that_fits_a_phone(monkeypatch, viewer_script):

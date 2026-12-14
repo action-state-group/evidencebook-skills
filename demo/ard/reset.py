@@ -456,8 +456,8 @@ def _refuse_on(others: dict[int, str], inside: set[int], home: Path, ours: set[i
     listening = {pid: port for pid, port in _listeners().items() if pid not in ours and _there(pid)}
     if listening:
         listed = "; ".join(f"pid {pid} ({_command(pid) or 'gone'}) on port {port}" for pid, port in sorted(listening.items()))
-        raise ResetRefused(f"something that is not this demo's stage listens on the stage's ports: {listed}. It neither "
-                           f"names {home} nor runs from {HERE}, so reset leaves it alone: stop it, then reset again.")
+        raise ResetRefused(f"something that is not this demo's stage listens on the stage's ports: {listed}. It is not "
+                           f"the stage of {home}, so reset leaves it alone: stop it, then reset again.")
     if others:
         listed = "; ".join(f"pid {pid} ({_command(pid) or 'gone'}) holds {name}" for pid, name in sorted(others.items()))
         raise ResetRefused(f"other processes hold files under {home}: {listed}. Close them, then reset again. An app "

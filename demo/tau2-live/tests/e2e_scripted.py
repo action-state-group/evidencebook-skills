@@ -200,8 +200,9 @@ def main() -> None:
     summary = report.build(store, case.dir)
     check(receipt.is_file() and receipt.read_bytes() != first, "a re-run replaces the deal's own report page")
     boot = receipt.read_text().split("capsulectlDealPage = Object.freeze(", 1)[1]
-    check(json.JSONDecoder().raw_decode(boot)[0]["verifier_report"].get("verdict") == "VALID",
-          "the deal's own report page carries a VALID check of its own")
+    boot = json.JSONDecoder().raw_decode(boot)[0]
+    check(boot["verifier_report"].get("verdict") == "VALID", "the deal's own report page carries a VALID check of its own")
+    check(boot["verify_command"].endswith(f"--bundle {receipt.name}"), "its verify command names the file it is")
     for level in ("keep", "adjudicator"):
         v = summary["bundles"][level]["verify"]
         check(v.get("verdict") == "VALID" and v["exit_code"] == 0, f"bundle {level}: capsulectl deal verify VALID")
