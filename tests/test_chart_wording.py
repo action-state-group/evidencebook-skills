@@ -48,6 +48,15 @@ class DeclaredWordingIsInThePageWordingPack(unittest.TestCase):
                 entries = json.loads(committed(name, "wording.en.json").read_text())["entries"]
                 self.assertEqual({k: entries.get(k) for k in declared}, declared)
 
+    def test_the_eu_page_says_what_its_counts_do_not_claim(self):
+        """Sherlock2 (#1845): the EU pack's wording pack carries report.summary, which the viewer draws under the card's title."""
+        entries = json.loads(committed("eu-ai-act-obligations", "wording.en.json").read_text())["entries"]
+        self.assertEqual(entries["report.summary"],
+                         "A count of what was observed, per test. Not a finding that the AI system complies, "
+                         "or does not comply, with the EU AI Act.")
+        airline = json.loads(committed("airline-support-outcomes", "wording.en.json").read_text())["entries"]
+        self.assertNotIn("report.summary", airline)
+
     def test_the_block_carries_the_charts_alone(self):
         for name in PACKS_WITH_VIEWS:
             with self.subTest(name):
