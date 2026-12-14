@@ -75,7 +75,8 @@ class Input(Base):
         self.assertEqual(entry["pack_digest"], run["pack_digest"])
         self.assertEqual(entry["page"], "runs/stickers/001/report.html")
         self.assertEqual(entry["shared"], {"dataset_ref": result["dataset_ref"]["digest"], "plan_ref": result["plan_ref"]["digest"]})
-        self.assertEqual(entry["bundle_digest"], run["result_sha256"])
+        self.assertEqual(entry["result_sha256"], run["result_sha256"])
+        self.assertNotIn("bundle_digest", entry)  # a terms Result is in no book: no false "bundle digest" (#1237)
         self.assertNotIn("judge", entry)
         self.assertEqual(view["readiness"], json.loads((self.src.parent / "readiness.json").read_text()))
         self.assertEqual(view["history"], [json.loads(l) for l in (self.src.parent / "history.jsonl").read_text().splitlines()])
@@ -88,13 +89,13 @@ class Input(Base):
         self.assertEqual([p["pack_id"] for p in view["packs"]], ["late", "stickers"])
         self.assertNotIn("never-run", [p["pack_id"] for p in view["packs"]])
         self.assertEqual(len({json.dumps(p["shared"]) for p in view["packs"]}), 1)  # one dataset and plan, cited by both pages
-        self.assertEqual(len({p["bundle_digest"] for p in view["packs"]}), 2)  # two Results, two bundles
+        self.assertEqual(len({p["result_sha256"] for p in view["packs"]}), 2)  # two Results, two bundles
 
-    def test_bundle_digest_is_the_digest_the_report_page_prints_for_its_own_record(self):
+    def test_result_sha256_is_the_digest_the_report_page_prints_for_its_own_record(self):
         run = self.run_pack(self.src, "--dry-run")
         report = (pathlib.Path(run["run"]) / "report.html").read_text()
         (entry,) = studio_view.build(self.ws, self.src.parent)["packs"]
-        self.assertIn(f'id="result-digest">{entry["bundle_digest"]}<', report)
+        self.assertIn(f'id="result-digest">{entry["result_sha256"]}<', report)
 
     def test_a_deleted_report_is_said_in_words(self):
         run = self.run_pack(self.src)
@@ -169,6 +170,51 @@ class Input(Base):
             studio_view.render({}, None)
         with self.assertRaisesRegex(studio_view.StudioError, "no dist/index.js"):
             studio_view.render({}, self.tmp.name)
+
+    def fake_viewer(self, version, refusal=None):
+        """A viewer dir with a package.json and a dist/index.js, for the version gate; the bridge itself
+        is only reached when the gate passes, and a refusal is made by a stub `node` on PATH."""
+        d = pathlib.Path(self.tmp.name) / f"viewer-{version}"
+        (d / "dist").mkdir(parents=True)
+        (d / "dist" / "index.js").write_text("")
+        if version is not None:
+            (d / "package.json").write_text(json.dumps({"version": version}))
+        return d
+
+    def test_a_viewer_older_than_the_minimum_is_refused_naming_it(self):
+        for old in ("0.37.0", "0.34.9", "0.38.0-rc.1", "0.38.0-0", "0.9.0"):
+            with self.subTest(old), self.assertRaisesRegex(studio_view.StudioError, "too old.*0\\.38\\.0 or later"):
+                studio_view.render({}, self.fake_viewer(old))
+
+    def test_a_viewer_with_no_readable_version_is_refused(self):
+        for bad in (None, "latest", "0.38"):
+            with self.subTest(bad), self.assertRaisesRegex(studio_view.StudioError, "no readable version.*0\\.38\\.0"):
+                studio_view.render({}, self.fake_viewer(bad))
+
+    def test_the_minimum_and_newer_builds_pass_the_gate(self):
+        for ok in ("0.38.0", "0.38.1", "0.39.0-rc.1", "1.0.0", "0.100.0", "0.38.0+build5"):
+            with self.subTest(ok):
+                studio_view._check_viewer_version(self.fake_viewer(ok))
+
+    def test_semver_precedence(self):
+        order = ["0.38.0-0", "0.38.0-alpha", "0.38.0-alpha.1", "0.38.0-alpha.beta", "0.38.0-rc.1", "0.38.0", "0.38.1", "0.100.0"]
+        keys = [studio_view._precedence(v) for v in order]
+        self.assertEqual(keys, sorted(keys))
+        self.assertEqual(len(set(keys)), len(keys))
+
+    def test_a_refusal_naming_result_sha256_says_to_rebuild_and_another_refusal_does_not(self):
+        v = self.fake_viewer("0.38.0")
+        node = pathlib.Path(self.tmp.name) / "bin"
+        node.mkdir()
+        for msg, hinted in (("packs[0].result_sha256: is not a member of studio-view/v0", True),
+                            ("readiness: counts is missing", False)):
+            (node / "node").write_text(f"#!/bin/sh\necho '{msg}' >&2\nexit 2\n")
+            (node / "node").chmod(0o755)
+            with self.subTest(msg), unittest.mock.patch.dict(os.environ, {"PATH": f"{node}{os.pathsep}{os.environ['PATH']}"}):
+                with self.assertRaises(studio_view.StudioError) as c:
+                    studio_view.render({}, v)
+                self.assertIn(msg, str(c.exception))
+                self.assertEqual("rebuild capsule-viewer" in str(c.exception), hinted)
 
 
 @unittest.skipUnless(HAVE_VIEWER, "needs CAPSULE_VIEWER: a capsule-viewer build with the Studio page")
