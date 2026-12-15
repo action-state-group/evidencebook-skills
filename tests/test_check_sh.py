@@ -664,18 +664,13 @@ class PullRequestCoverage(unittest.TestCase):
         self.assertEqual({s["if"] for s in tau2 if "if" in s}, {"github.event_name != 'pull_request'"})
 
 
-class CIStillRunsIt(unittest.TestCase):
-    """What the local check runs only with --full, CI still runs: tests.yml holds both end-to-end jobs, runs nightly,
-    and runs on a push to main that changes either demo."""
+class MovedRepositorySchedulesNothing(unittest.TestCase):
+    """The repository moved to evidencebook, which runs the heavy jobs nightly and on main: tests.yml here keeps
+    only the pull request and by-hand runs (evidencebook#1873)."""
 
-    def test_tests_yml_runs_both_nightly_and_on_main(self):
-        workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text()
-        self.assertRegex(workflow, r"(?m)^  schedule:\n    - cron: ")
-        self.assertRegex(workflow, r"(?m)^  push:\n    branches: \[main\]$")
-        filters = re.findall(r'"([^"]+)"', re.search(r"^    paths: \[(.*)\]$", workflow, re.M).group(1))
-        for job, path in (("ard-demo", "demo/ard/**"), ("tau2-live", "demo/tau2-live/**")):
-            self.assertRegex(workflow, rf"(?m)^  {job}:$")
-            self.assertIn(path, filters)
+    def test_tests_yml_has_no_schedule_and_no_push_run(self):
+        doc = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text())
+        self.assertEqual(set(doc.get(True) or doc.get("on")), {"pull_request", "workflow_dispatch"})
 
 
 if __name__ == "__main__":

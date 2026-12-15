@@ -52,11 +52,6 @@ class WorkflowsUseThePinnedShellcheck(unittest.TestCase):
             self.assertNotIn("SHELLCHECK_VERSION", path.read_text(), path.name)
             self.assertNotIn("koalaman/shellcheck", path.read_text(), path.name)
 
-    def test_tests_yml_main_push_filter_names_the_helper(self):
-        doc = load("tests.yml")
-        paths = (doc.get(True) or doc.get("on"))["push"]["paths"]
-        self.assertIn(".github/scripts/use-shellcheck.sh", paths)
-
 
 class Helper(unittest.TestCase):
     def setUp(self):

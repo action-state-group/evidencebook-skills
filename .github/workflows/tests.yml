@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # The suites over about five minutes: the ARD demo end to end and the live tau2
-# demo. They
-# run nightly, on a push to main that changes their inputs, and by hand (workflow_dispatch, also on a branch)
-# (asg-agent-team-ethan#409). A pull request runs only ard-demo's and tau2-live's unit tests and macos-bash3, which the light local
+# demo. They run only by hand (workflow_dispatch, also on a branch) and, as unit tests, on a pull request. The nightly and
+# push-to-main runs were retired here: this repository moved to action-state-group/evidencebook (evidencebook#1292),
+# whose skills.yml runs these jobs
+# nightly and on main. A pull request runs only ard-demo's and tau2-live's unit tests and macos-bash3, which the light local
 # check no longer runs in full (evidencebook-skills#1032); the end-to-end steps are skipped there.
 # `scripts/check.sh --full` runs all of it locally (evidencebook-skills#425). The file keeps its
 # name so the pinned refs below stay where open branches edit them. Nothing
@@ -10,14 +11,6 @@
 name: heavy tests
 on:
   pull_request:
-  schedule:
-    - cron: "30 7 * * *"
-  push:
-    branches: [main]
-    # Both jobs' inputs: this file, the demos, the repository code and data they
-    # read (the skills, the pack compiler and packs, the scripts, their schemas,
-    # vocabulary, wording and contracts) and the requirements manifest.
-    paths: [".github/workflows/tests.yml", ".github/scripts/report-failure.sh", ".github/scripts/use-node-headers.sh", ".github/scripts/use-shellcheck.sh", "requirements.txt", "demo/ard/**", "demo/tau2-live/**", "airline-data/**", "skills/**", "scripts/**", "packs/**", "schemas/**", "vocab/**", "wording/**", "contracts/**"]
   workflow_dispatch:
     inputs:
       report-hosted:
@@ -82,7 +75,7 @@ jobs:
     # starts (capsule-anchor's ci/local-witness/start.sh), as scripts/check.sh does, so a
     # push to main does not wait on a shared service: on 2026-11-26 the hosted witness took 8-9 s a stamp for one
     # profile and up to 59 s, or none within 120 s, for six at once, and the test runs several parties at once.
-    # `hosted`, nightly and by hand only, one run at a time: the path a person's run takes, on Action State's hosted
+    # `hosted`, by hand only, one run at a time: the path a person's run takes, on Action State's hosted
     # witness (network); a probe times its stamps against the receipt page's own wait (receipt.PAGE_WAIT_S) and gates
     # the leg, and the end-to-end test then runs on it, reported but not gating (see its step).
     name: ard-demo (${{ matrix.witness }} witness)
