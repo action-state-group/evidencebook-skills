@@ -22,8 +22,8 @@
 # ard-demo and tau2-live, the
 # end-to-end runs of tests.yml's two jobs, do: ard-demo takes about 8 minutes on its own (tau2-live under
 # a minute since #431), and the check before every push stays well under 10
-# (evidencebook-skills#425). CI's tests.yml runs both nightly and on every push
-# to main that changes their inputs. The exit status is non-zero when any job
+# (evidencebook-skills#425). CI no longer schedules them
+# here: the repository moved to evidencebook, whose skills.yml runs both. The exit status is non-zero when any job
 # that ran failed.
 #
 # The jobs see none of this shell's ARD_* variables, and each runs with fresh,

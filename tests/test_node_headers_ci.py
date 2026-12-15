@@ -36,11 +36,6 @@ class WorkflowsUseNodeHeaders(unittest.TestCase):
                                      f"{path.name} job {name}: the step after setup-node must run `{RUN_HELPER}`")
         self.assertEqual(seen, 3, "the jobs with setup-node: terms-studio-v1, obligations-report-part, ard-demo")
 
-    def test_tests_yml_main_push_filter_names_the_helper(self):
-        doc = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text())
-        paths = (doc.get(True) or doc.get("on"))["push"]["paths"]
-        self.assertIn(".github/scripts/use-node-headers.sh", paths)
-
 
 class Helper(unittest.TestCase):
     def run_helper(self, node_root, env_file):
