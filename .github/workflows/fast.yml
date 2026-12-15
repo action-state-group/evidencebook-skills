@@ -4,7 +4,7 @@
 # Runs the pull request's own code on `pull_request`, which receives no
 # secrets; nothing here needs one (no model runs: the end-to-end report takes
 # the no-judge path). The suites over about five minutes (ard-demo, tau2-live)
-# are in tests.yml and run nightly and on main; on pull requests tests.yml runs
+# are in tests.yml and run by hand (evidencebook runs them nightly and on main); on pull requests tests.yml runs
 # only their unit tests (asg-agent-team-ethan#409, evidencebook-skills#1032). Locally, `scripts/check.sh` runs this set and the
 # unit tests of tests.yml's jobs; `scripts/check.sh --full` adds their
 # end-to-end runs (evidencebook-skills#425).

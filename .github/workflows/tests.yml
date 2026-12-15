@@ -75,7 +75,7 @@ jobs:
     # starts (capsule-anchor's ci/local-witness/start.sh), as scripts/check.sh does, so a
     # push to main does not wait on a shared service: on 2026-11-26 the hosted witness took 8-9 s a stamp for one
     # profile and up to 59 s, or none within 120 s, for six at once, and the test runs several parties at once.
-    # `hosted`, nightly and by hand only, one run at a time: the path a person's run takes, on Action State's hosted
+    # `hosted`, by hand only, one run at a time: the path a person's run takes, on Action State's hosted
     # witness (network); a probe times its stamps against the receipt page's own wait (receipt.PAGE_WAIT_S) and gates
     # the leg, and the end-to-end test then runs on it, reported but not gating (see its step).
     name: ard-demo (${{ matrix.witness }} witness)

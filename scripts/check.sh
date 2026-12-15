@@ -3,7 +3,7 @@
 # The local check before a push (asg-agent-team-ethan#409): every job of the
 # two CI workflows, with the commands and flags CI runs, on this machine.
 #
-#   scripts/check.sh          every job but the three tests.yml runs after merge
+#   scripts/check.sh          every job but the two end-to-end runs of tests.yml
 #                             (ard-demo, tau2-live): the pull
 #                             request set (fast.yml, all but its `report`
 #                             job; hosted-image only for a change CI's own
@@ -40,7 +40,7 @@
 # main, resolved by each job when it starts (main_sha, which prints each commit) and cached by that commit (evidencebook-skills#513,
 # #892); the judge pin in requirements.txt stays. ard-demo's end-to-end test stamps on a witness started on
 # this machine, as CI's local leg does (local_witness below, evidencebook-skills#371,
-# #378); CI's hosted leg, nightly only, is not run here. Pinned checkouts,
+# #378); CI's hosted leg, by hand only, is not run here. Pinned checkouts,
 # built binaries and Python environments are kept in
 # ~/.cache/evidencebook-skills-check (CHECK_DEPS) and reused. A short path: pip and uv write a console script's
 # shebang only when its interpreter path is short, and the live-engine test
@@ -87,7 +87,7 @@ jobs=(unit hosted-unit hosted-image admission-engine live-engine report-grades o
   obligations-guide terms-studio-v1 contracts neutrality release-set
   ard-demo-unit tau2-live-unit ard-demo tau2-live)
 
-# The jobs tests.yml runs after merge (the two end-to-end runs, #500), run only with --full.
+# The two end-to-end runs of tests.yml's jobs (#500), run only with --full.
 e2e=(ard-demo tau2-live)
 
 # hosted_changed: whether this tree changes what fast.yml's hosted-image job checks, by CI's own rule (its "Did this
@@ -570,7 +570,7 @@ PY
 # The witness ard-demo's end-to-end test stamps on, here as in CI's local leg (evidencebook-skills#371, #378):
 # capsule-anchor at the run's commit of its main (#892), started by that commit's own ci/local-witness/start.sh (#118)
 # on https://localhost:<free port> with a throwaway key, an in-memory store and a self-signed certificate that
-# capsulectl trusts through SSL_CERT_FILE. CI's hosted leg (nightly and by hand) keeps the hosted witness's path
+# capsulectl trusts through SSL_CERT_FILE. CI's hosted leg (by hand) keeps the hosted witness's path
 # covered; the local check never loads it.
 
 # local_witness DIR SHA: start that witness from capsule-anchor at SHA with its files under DIR; prints the url=,
